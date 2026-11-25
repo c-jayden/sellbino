@@ -1,0 +1,242 @@
+'use client';
+
+import React from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { ArrowUpRight, Check, Copy, FileCode2, Zap } from 'lucide-react';
+import { HarnessMessage, HarnessRunStatus } from '@/lib/harness/protocol';
+import { GenerativeUIRenderer } from '../GenerativeUI';
+import { Tooltip } from '../Tooltip';
+import {
+  dedupeToolCards,
+  formatMessageTime,
+  normalizeCjkMarkdown,
+  stripMarkdownToPlainText,
+} from './message-utils';
+
+/** 单条对话消息渲染组件（含大盘卡片去重、时间戳、纯文字/Markdown 复制与智能追问） */
+export function MessageItem({
+  msg,
+  isLatest,
+  busy,
+  status,
+  hasPendingApproval,
+  copiedActionKey,
+  onCopy,
+  onOpenSandbox,
+  onSelectFollowup,
+}: {
+  msg: HarnessMessage;
+  isLatest: boolean;
+  busy: boolean;
+  status: HarnessRunStatus;
+  hasPendingApproval: boolean;
+  copiedActionKey: string | null;
+  onCopy: (key: string, text: string) => void;
+  onOpenSandbox: () => void;
+  onSelectFollowup: (prompt: string) => void;
+}) {
+  if (msg.isCompactionBoundary) {
+    return (
+      <div className="max-w-3xl mx-auto flex items-center gap-3 py-1 animate-sb-enter">
+        <div className="flex-1 h-px" style={{ background: 'var(--sb-divider)' }} />
+        <span className="text-[11px] text-[var(--sb-text-subtle)] px-2.5 py-0.5 rounded-full glass-card">
+          上下文已优化
+        </span>
+        <div className="flex-1 h-px" style={{ background: 'var(--sb-divider)' }} />
+      </div>
+    );
+  }
+
+  const isWaitingForContent =
+    msg.role === 'assistant' &&
+    isLatest &&
+    busy &&
+    !msg.content &&
+    (!msg.toolCalls || msg.toolCalls.length === 0);
+
+  const isWaitingAfterTools =
+    msg.role === 'assistant' &&
+    isLatest &&
+    busy &&
+    !msg.content &&
+    Boolean(
+      msg.toolCalls &&
+        msg.toolCalls.length > 0 &&
+        msg.toolCalls.every((t) => t.status === 'completed')
+    );
+
+  const hasVisibleToolCard = Boolean(
+    msg.toolCalls?.some((t) => t.status === 'pending' || Boolean(t.uiComponent))
+  );
+
+  if (
+    msg.role === 'assistant' &&
+    !msg.content &&
+    !hasVisibleToolCard &&
+    !isWaitingForContent &&
+    !isWaitingAfterTools
+  ) {
+    return null;
+  }
+
+  const isStreamingThis = msg.role === 'assistant' && isLatest && busy;
+  const timeText = formatMessageTime(msg.createdAt);
+  const plainCopyKey = `${msg.id}:plain`;
+  const mdCopyKey = `${msg.id}:md`;
+
+  return (
+    <div
+      className={`group max-w-3xl mx-auto flex flex-col animate-sb-enter ${
+        msg.role === 'user' ? 'items-end' : 'items-start'
+      }`}
+    >
+      <div
+        className={`min-w-0 ${
+          msg.role === 'user'
+            ? 'max-w-[90%] sm:max-w-[82%] rounded-2xl rounded-tr-sm px-3.5 sm:px-4 py-2.5 text-sm'
+            : 'w-full'
+        }`}
+        style={
+          msg.role === 'user'
+            ? { background: 'var(--sb-user-bubble-bg)', color: 'var(--sb-user-bubble-text)' }
+            : undefined
+        }
+      >
+        {msg.isSelfHeal && (
+          <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#c47a7a]/12 text-[#c47a7a] text-[10px] font-medium mb-2">
+            <Zap className="w-3 h-3" />
+            Sandbox Self-Healing 自动修复轮次
+          </div>
+        )}
+
+        {dedupeToolCards(msg.toolCalls).map((call, cIdx, arr) => {
+          const isLastAndNoText = !msg.content && cIdx === arr.length - 1;
+          return (
+            <div
+              key={call.callId}
+              className={`animate-sb-enter ${isLastAndNoText ? '' : 'mb-3'}`}
+            >
+              <GenerativeUIRenderer call={call} onOpenSandbox={onOpenSandbox} />
+            </div>
+          );
+        })}
+
+        {(isWaitingForContent || isWaitingAfterTools) && (
+          <div className="inline-flex items-center gap-2.5 glass-card rounded-2xl px-4 py-2.5 text-xs text-[var(--sb-text-muted)] animate-sb-enter">
+            <div className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+            </div>
+            <span>
+              {status === 'self_healing'
+                ? '正在自动修复沙盒看板代码...'
+                : isWaitingAfterTools
+                ? '数据已获取，正在整理分析结论...'
+                : '正在分析你的问题并准备数据...'}
+            </span>
+          </div>
+        )}
+
+        {msg.content && (
+          <div
+            className={
+              msg.role === 'user'
+                ? 'whitespace-pre-wrap'
+                : 'glass-card rounded-2xl px-4 py-3 text-sm text-[var(--sb-text)] leading-relaxed sb-markdown animate-sb-enter'
+            }
+          >
+            {msg.role === 'user' ? (
+              msg.content
+            ) : (
+              <div className="overflow-x-auto">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {normalizeCjkMarkdown(msg.content)}
+                </ReactMarkdown>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 常驻快捷复制图标 + 悬浮显现的内侧时间戳（工具卡片消息也支持悬浮显示时间） */}
+      {!isStreamingThis && (msg.content || (hasVisibleToolCard && timeText)) && (
+        <div
+          className={`mt-1 px-1 flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] ${
+            msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'
+          }`}
+        >
+          {msg.content && (
+            <>
+              <Tooltip content={copiedActionKey === plainCopyKey ? '已复制纯文字' : '复制纯文字'}>
+                <button
+                  type="button"
+                  aria-label="复制纯文字"
+                  onClick={() =>
+                    onCopy(
+                      plainCopyKey,
+                      msg.role === 'assistant' ? stripMarkdownToPlainText(msg.content) : msg.content
+                    )
+                  }
+                  className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                >
+                  {copiedActionKey === plainCopyKey ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </Tooltip>
+
+              {msg.role === 'assistant' && (
+                <Tooltip content={copiedActionKey === mdCopyKey ? '已复制 Markdown' : '复制 Markdown'}>
+                  <button
+                    type="button"
+                    aria-label="复制 Markdown"
+                    onClick={() => onCopy(mdCopyKey, msg.content)}
+                    className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                  >
+                    {copiedActionKey === mdCopyKey ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    ) : (
+                      <FileCode2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+            </>
+          )}
+
+          {timeText && (
+            <span className="font-mono px-0.5 opacity-75 md:opacity-0 md:group-hover:opacity-80 [@media(hover:none)]:opacity-75 transition-opacity duration-150 select-none">
+              {timeText}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* AI 回复完毕后的智能追问建议胶囊 */}
+      {msg.role === 'assistant' &&
+        isLatest &&
+        !busy &&
+        !hasPendingApproval &&
+        msg.followups &&
+        msg.followups.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5 animate-sb-enter">
+            {msg.followups.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => onSelectFollowup(suggestion)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl glass-card glass-card-interactive text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer text-left"
+              >
+                <span>{suggestion}</span>
+                <ArrowUpRight className="w-3 h-3 opacity-60 shrink-0" />
+              </button>
+            ))}
+          </div>
+        )}
+    </div>
+  );
+}

@@ -1,0 +1,125 @@
+import { AdsSearchTermsReport30d } from '../db/reports-cache-db';
+import { AmazonSkuRecord } from '../harness/store';
+
+export type AmazonRegion = 'NA' | 'EU' | 'FE';
+
+export interface AmazonLiveConfig {
+  region: AmazonRegion;
+  marketplaceId: string;
+  dryRun: boolean;
+  /** SP-API LWA 凭证 */
+  spClientId?: string;
+  spClientSecret?: string;
+  spRefreshToken?: string;
+  /** Amazon Ads API LWA 凭证 */
+  adsClientId?: string;
+  adsClientSecret?: string;
+  adsRefreshToken?: string;
+  adsProfileId?: string;
+}
+
+export interface BidUpdateResult {
+  campaignId: string;
+  campaignName: string;
+  sku: string;
+  before: { bid: number; dailyBudget: number };
+  after: { bid: number; dailyBudget: number };
+  dryRun: boolean;
+  updatedAt: string;
+}
+
+export interface CampaignPauseResult {
+  campaignId: string;
+  campaignName: string;
+  sku: string;
+  beforeStatus: string;
+  afterStatus: string;
+  fbaStock: number;
+  dryRun: boolean;
+  updatedAt: string;
+}
+
+/**
+ * AmazonConnector — 平台数据源与执行层统一适配器接口
+ *
+ * 架构解耦：
+ * 上层 Agent Harness、Tool Gateway、HITL、Generative UI 只依赖此接口，
+ * 底层可在 Mock / Live (SP-API + Ads API) / CSV Bulk 模式间零代码改动热切换。
+ */
+export interface CampaignListItem {
+  campaignId: string;
+  name: string;
+  state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
+  dailyBudget: number;
+}
+
+export interface CompetitorItem {
+  asin: string;
+  brand: string;
+  title: string;
+}
+
+export interface ProductAdMapping {
+  adId: string;
+  campaignId: string;
+  campaignName?: string;
+  asin: string;
+  sku: string;
+  state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
+}
+
+export interface CampaignMutationResult {
+  action: 'adjust_budget_bid' | 'pause' | 'enable';
+  campaignId: string;
+  campaignName: string;
+  sku: string;
+  before: { bid: number; dailyBudget: number; status: string };
+  after: { bid: number; dailyBudget: number; status: string };
+  dryRun: boolean;
+  updatedAt: string;
+}
+
+export interface InboundShipmentItem {
+  sku: string;
+  quantityShipped: number;
+  quantityReceived: number;
+  remainingToReceive: number;
+}
+
+export interface InboundShipmentRecord {
+  shipmentId: string;
+  shipmentName: string;
+  status: string;
+  statusLabel: string;
+  destinationFc: string;
+  /** 预计送达时间窗（来自 SP-API v2024-03-20 selectedDeliveryWindow，如 12/13~12/19） */
+  deliveryWindow?: string;
+  items: InboundShipmentItem[];
+}
+
+export interface AmazonConnector {
+  readonly mode: 'mock' | 'live';
+  fetchSkuRecords(skuFilter?: string): Promise<AmazonSkuRecord[]>;
+  fetchStoreTotalSales30d?(): Promise<number | null>;
+  fetchStoreAdsSummary30d?(): Promise<{
+    status: 'ready' | 'syncing' | 'not_configured';
+    totalAdSpend30d?: number;
+    totalAdSales30d?: number;
+    startDate?: string;
+    endDate?: string;
+  }>;
+  fetchInboundShipments(skuFilter?: string): Promise<InboundShipmentRecord[]>;
+  fetchSearchTerms30d(campaignFilter?: string): Promise<{
+    status: 'ready' | 'syncing' | 'not_configured';
+    report?: AdsSearchTermsReport30d;
+  }>;
+  fetchCampaigns(onlyEnabled?: boolean): Promise<CampaignListItem[]>;
+  fetchProductAds(campaignIds?: string[]): Promise<ProductAdMapping[]>;
+  searchCompetitors(keywords: string): Promise<CompetitorItem[]>;
+  mutateCampaign(params: {
+    action: 'adjust_budget_bid' | 'pause' | 'enable';
+    campaignId: string;
+    newBid?: number;
+    newDailyBudget?: number;
+  }): Promise<CampaignMutationResult>;
+}

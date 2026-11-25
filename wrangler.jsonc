@@ -1,0 +1,31 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "sellbino",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-03-01",
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "sellbino"
+		}
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "sellbino-db",
+			"database_id": "527de8a9-fdf1-4bb9-9dff-e14c58fad8d3",
+			"migrations_dir": "migrations"
+		}
+	],
+	"observability": {
+		"enabled": true
+	}
+}

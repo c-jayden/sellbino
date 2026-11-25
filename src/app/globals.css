@@ -1,26 +1,336 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --sb-bg: #f4f6f9;
+  --sb-text: #1e293b;
+  --sb-text-muted: #64748b;
+  --sb-text-subtle: #94a3b8;
+  --sb-accent: #3B66D4;
+  --sb-accent-soft: rgba(59, 102, 212, 0.10);
+
+  /* 低饱和语义状态色（浅色态：温润克制，不刺眼） */
+  --sb-danger: #a85c62;
+  --sb-danger-soft: rgba(168, 92, 98, 0.09);
+  --sb-warn: #9c7a44;
+  --sb-warn-soft: rgba(156, 122, 68, 0.10);
+  --sb-success: #467d6a;
+  --sb-success-soft: rgba(70, 125, 106, 0.09);
+  --sb-info: #53788f;
+  --sb-info-soft: rgba(83, 120, 143, 0.09);
+
+  /* 毛玻璃面板：低饱和、0.5px 极细贴色边框、无大阴影 */
+  --sb-panel-bg: rgba(255, 255, 255, 0.64);
+  --sb-panel-border: rgba(30, 41, 59, 0.055);
+  --sb-panel-inner-highlight: rgba(255, 255, 255, 0.85);
+
+  --sb-card-bg: rgba(255, 255, 255, 0.72);
+  --sb-card-hover: rgba(255, 255, 255, 0.92);
+  --sb-card-border: rgba(30, 41, 59, 0.05);
+
+  --sb-input-bg: rgba(255, 255, 255, 0.86);
+  --sb-input-border: rgba(30, 41, 59, 0.07);
+  --sb-divider: rgba(30, 41, 59, 0.055);
+
+  --sb-pill-bg: rgba(30, 41, 59, 0.04);
+  --sb-pill-active-bg: rgba(255, 255, 255, 0.96);
+  --sb-user-bubble-bg: #334155;
+  --sb-user-bubble-text: #f8fafc;
+
+  /* 低饱和柔和弥散光（呼应克制钴蓝主色） */
+  --sb-glow-1: rgba(59, 102, 212, 0.13);
+  --sb-glow-2: rgba(125, 174, 194, 0.18);
+  --sb-glow-3: rgba(176, 158, 198, 0.15);
+  --sb-glow-4: rgba(132, 184, 178, 0.14);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sb-bg: #0a0a0a;
+  --sb-text: #ededed;
+  --sb-text-muted: #999999;
+  --sb-text-subtle: #666666;
+  --sb-accent: #5B86F0;
+  --sb-accent-soft: rgba(91, 134, 240, 0.14);
+
+  /* 低饱和语义状态色（深色态：柔和发光感） */
+  --sb-danger: #cf8a90;
+  --sb-danger-soft: rgba(207, 138, 144, 0.12);
+  --sb-warn: #ccab72;
+  --sb-warn-soft: rgba(204, 171, 114, 0.12);
+  --sb-success: #79b39f;
+  --sb-success-soft: rgba(121, 179, 159, 0.12);
+  --sb-info: #85afc7;
+  --sb-info-soft: rgba(133, 175, 199, 0.12);
+
+  /* 纯中性炭黑毛玻璃（R=G=B 零蓝调，绝不发蓝） */
+  --sb-panel-bg: rgba(19, 19, 19, 0.78);
+  --sb-panel-border: rgba(255, 255, 255, 0.07);
+  --sb-panel-inner-highlight: rgba(255, 255, 255, 0.035);
+
+  --sb-card-bg: rgba(26, 26, 26, 0.76);
+  --sb-card-hover: rgba(36, 36, 36, 0.88);
+  --sb-card-border: rgba(255, 255, 255, 0.06);
+
+  --sb-input-bg: rgba(18, 18, 18, 0.90);
+  --sb-input-border: rgba(255, 255, 255, 0.08);
+  --sb-divider: rgba(255, 255, 255, 0.065);
+
+  --sb-pill-bg: rgba(255, 255, 255, 0.045);
+  --sb-pill-active-bg: rgba(255, 255, 255, 0.10);
+  --sb-user-bubble-bg: #262626;
+  --sb-user-bubble-text: #f5f5f5;
+
+  /* 100% 纯中性微光（彻底去除蓝色光晕） */
+  --sb-glow-1: rgba(255, 255, 255, 0.028);
+  --sb-glow-2: rgba(255, 255, 255, 0.020);
+  --sb-glow-3: rgba(255, 255, 255, 0.018);
+  --sb-glow-4: rgba(255, 255, 255, 0.015);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html,
+body {
+  background-color: var(--sb-bg);
+  color: var(--sb-text);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  transition: background-color 0.3s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
+}
+
+.sellbino-ambient {
+  position: relative;
+  background-color: var(--sb-bg);
+  background-image:
+    radial-gradient(62% 52% at 12% 10%, var(--sb-glow-1) 0%, transparent 72%),
+    radial-gradient(52% 46% at 88% 12%, var(--sb-glow-2) 0%, transparent 72%),
+    radial-gradient(56% 52% at 76% 88%, var(--sb-glow-3) 0%, transparent 74%),
+    radial-gradient(46% 46% at 14% 86%, var(--sb-glow-4) 0%, transparent 72%);
+  background-attachment: fixed;
+}
+
+.glass-panel {
+  background: var(--sb-panel-bg);
+  backdrop-filter: blur(26px) saturate(145%);
+  -webkit-backdrop-filter: blur(26px) saturate(145%);
+  border: 0.5px solid var(--sb-panel-border);
+  box-shadow: inset 0 0.5px 0 0 var(--sb-panel-inner-highlight);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.glass-card {
+  background: var(--sb-card-bg);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 0.5px solid var(--sb-card-border);
+  transition: background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, transform 0.22s ease;
+}
+
+.glass-card-interactive:hover {
+  background: var(--sb-card-hover);
+  border-color: rgba(120, 140, 180, 0.22);
+}
+
+/* 悬浮弹层/菜单专用：更高不透明度与强磨砂，避免嵌套 backdrop-filter 导致底层文字透字 */
+.glass-popover {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  border: 0.5px solid var(--sb-panel-border);
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.10);
+}
+[data-theme="dark"] .glass-popover {
+  background: rgba(20, 25, 37, 0.95);
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.45);
+}
+
+.hairline-b {
+  border-bottom: 0.5px solid var(--sb-divider);
+}
+
+.hairline-t {
+  border-top: 0.5px solid var(--sb-divider);
+}
+
+.hairline-input {
+  background: var(--sb-input-bg);
+  border: 0.5px solid var(--sb-input-border);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.hairline-input:focus-within,
+.hairline-input:focus {
+  border-color: rgba(100, 120, 165, 0.38);
+}
+
+/* 彻底隐藏浏览器丑陋的原生数字微调箭头 */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 优雅进场微过渡（消灭元素突然闪现的突兀感） */
+@keyframes sb-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.animate-sb-enter {
+  animation: sb-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* AI 思考等待三点呼吸动效 */
+@keyframes sb-dot-pulse {
+  0%, 80%, 100% {
+    opacity: 0.25;
+    transform: scale(0.82);
+  }
+  40% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+.sb-dot {
+  animation: sb-dot-pulse 1.3s ease-in-out infinite;
+}
+.sb-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.sb-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+/* Markdown 优雅排版 */
+.sb-markdown table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 10px 0;
+  border: 0.5px solid var(--sb-divider);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.sb-markdown th,
+.sb-markdown td {
+  border-bottom: 0.5px solid var(--sb-divider);
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+.sb-markdown tr:last-child td {
+  border-bottom: none;
+}
+.sb-markdown th {
+  background: var(--sb-pill-bg);
+  color: var(--sb-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sb-markdown tbody tr:hover td {
+  background: var(--sb-pill-bg);
+}
+.sb-markdown td:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sb-markdown strong {
+  font-weight: 600;
+  color: var(--sb-text);
+}
+.sb-markdown code {
+  background: var(--sb-pill-bg);
+  color: var(--sb-accent);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.sb-markdown h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+.sb-markdown h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 10px 0 4px;
+}
+.sb-markdown p {
+  margin: 6px 0;
+}
+.sb-markdown ol {
+  padding-left: 20px;
+  list-style: decimal;
+}
+.sb-markdown ul {
+  padding-left: 20px;
+  list-style: disc;
+}
+.sb-markdown li {
+  margin: 4px 0;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
+}
+
+.sb-scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sb-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sb-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sb-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-sb-slide-left {
+  animation: sb-slide-in-left 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-sb-slide-right {
+  animation: sb-slide-in-right 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 公网域名（非 localhost / 127.0.0.1）访问开发态服务时自动隐藏 Next.js 左下角 Dev 浮标 */
+:root[data-public-host='1'] nextjs-portal {
+  display: none !important;
 }
