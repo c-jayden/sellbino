@@ -1,3 +1,5 @@
+import { getCurrentRequestUser } from '@/lib/auth/session';
+import { recordUsageEvent } from '@/lib/db/usage-db';
 import { HarnessGuardrails } from '../guardrails';
 import { HarnessRequestPayload, ToolCallRecord } from '../protocol';
 import { consumeSuspendedRun } from '../suspend-store';
@@ -22,6 +24,26 @@ export async function handleApprovalBatchResume(
 
   const approvedCount = batch.decisions.filter((d) => d.approved).length;
   const rejectedCount = batch.decisions.length - approvedCount;
+
+  const reqUser = getCurrentRequestUser();
+  if (reqUser && reqUser.role !== 'demo') {
+    if (approvedCount > 0) {
+      await recordUsageEvent({
+        workspaceUserId: reqUser.workspaceUserId,
+        actorUserId: reqUser.id,
+        eventType: 'approval_approved',
+        valueNum: approvedCount,
+      });
+    }
+    if (rejectedCount > 0) {
+      await recordUsageEvent({
+        workspaceUserId: reqUser.workspaceUserId,
+        actorUserId: reqUser.id,
+        eventType: 'approval_rejected',
+        valueNum: rejectedCount,
+      });
+    }
+  }
 
   emit({
     type: 'thought',
@@ -120,9 +142,9 @@ export async function handleApprovalBatchResume(
     finalMessage,
     totalTokens: guardrails.getStats().totalTokens,
     followups: [
+      '帮我分析近 30 天广告搜索词，找出烧钱 0 出单的否定词',
+      '帮我调研竞品高频词根并生成原创 Listing 优化方案',
       '帮我生成一个交互式的广告调价利润模拟器',
-      '帮我调研竞品高频词根并生成原创 Listing 优化提案',
-      '请演示当大模型陷入重复调用死循环时，Guardrail 护栏如何熔断',
     ],
   });
 }

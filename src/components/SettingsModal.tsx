@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Cpu, KeyRound, Radar, SlidersHorizontal, X } from 'lucide-react';
+import { BarChart3, Cpu, KeyRound, Radar, SlidersHorizontal, X } from 'lucide-react';
 import {
   ModelProfile,
   ModelRegistrySavePayload,
@@ -12,6 +12,7 @@ import { AmazonSettingsTab } from './AmazonSettingsTab';
 import { ModelEditorForm, ModelEditorState } from './settings/ModelEditorForm';
 import { ModelListView } from './settings/ModelListView';
 import { PatrolSettingsTab } from './settings/PatrolSettingsTab';
+import { UsageOverviewTab } from './settings/UsageOverviewTab';
 import { Tooltip } from './Tooltip';
 
 /**
@@ -30,7 +31,7 @@ export function SettingsModal({
   onOpenPatrolSession?: (sessionId: string) => void;
   onClose: () => void;
 }) {
-  const [navSection, setNavSection] = useState<'model' | 'amazon' | 'patrol'>('model');
+  const [navSection, setNavSection] = useState<'model' | 'amazon' | 'patrol' | 'usage'>('model');
   const [modelsState, setModelsState] = useState<ModelRegistryState>(registry);
   const [editor, setEditor] = useState<ModelEditorState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -291,7 +292,7 @@ export function SettingsModal({
               style={
                 navSection === 'patrol' ? { background: 'var(--sb-pill-active-bg)' } : undefined
               }
-              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer ${
+              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer shrink-0 ${
                 navSection === 'patrol'
                   ? 'text-[var(--sb-text)]'
                   : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -302,6 +303,31 @@ export function SettingsModal({
                 <div className="text-xs md:text-[13px] font-semibold truncate">主动巡检</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   异常规则与群推送
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setNavSection('usage');
+                setEditor(null);
+                setStatusMsg(null);
+              }}
+              style={
+                navSection === 'usage' ? { background: 'var(--sb-pill-active-bg)' } : undefined
+              }
+              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer shrink-0 ${
+                navSection === 'usage'
+                  ? 'text-[var(--sb-text)]'
+                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs md:text-[13px] font-semibold truncate">使用概览</div>
+                <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
+                  本地活跃与能力统计
                 </div>
               </div>
             </button>
@@ -321,6 +347,8 @@ export function SettingsModal({
                 }}
               />
             </div>
+          ) : navSection === 'usage' ? (
+            <UsageOverviewTab />
           ) : editor ? (
             <ModelEditorForm
               editor={editor}

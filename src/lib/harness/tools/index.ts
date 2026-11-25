@@ -1,3 +1,5 @@
+import { getCurrentRequestUser } from '@/lib/auth/session';
+import { recordUsageEvent } from '@/lib/db/usage-db';
 import { analyzeSearchTermsTool } from './analyze-search-terms';
 import { checkInboundShipmentsTool } from './check-inbound-shipments';
 import { checkInventoryRiskTool } from './check-inventory';
@@ -56,6 +58,17 @@ export async function executeToolViaGateway(
   const start = Date.now();
   const result = await tool.execute(parsed.data);
   const durationMs = Date.now() - start;
+
+  const reqUser = getCurrentRequestUser();
+  if (reqUser && reqUser.role !== 'demo') {
+    await recordUsageEvent({
+      workspaceUserId: reqUser.workspaceUserId,
+      actorUserId: reqUser.id,
+      eventType: 'tool_call',
+      eventKey: toolName,
+      valueNum: 1,
+    });
+  }
 
   return {
     result,

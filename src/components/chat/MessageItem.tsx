@@ -111,11 +111,12 @@ export function MessageItem({
         )}
 
         {dedupeToolCards(msg.toolCalls).map((call, cIdx, arr) => {
-          const isLastAndNoText = !msg.content && cIdx === arr.length - 1;
+          const isLastBlockInMsg =
+            !msg.content && !isWaitingForContent && !isWaitingAfterTools && cIdx === arr.length - 1;
           return (
             <div
               key={call.callId}
-              className={`animate-sb-enter ${isLastAndNoText ? '' : 'mb-3'}`}
+              className={`animate-sb-enter ${isLastBlockInMsg ? '' : 'mb-3'}`}
             >
               <GenerativeUIRenderer call={call} onOpenSandbox={onOpenSandbox} />
             </div>
@@ -160,12 +161,12 @@ export function MessageItem({
         )}
       </div>
 
-      {/* 常驻快捷复制图标 + 悬浮显现的内侧时间戳（工具卡片消息也支持悬浮显示时间） */}
+      {/* 常驻快捷复制图标 + 悬浮显现的内侧时间戳（纯工具卡片消息桌面端不额外占位，避免卡片间距过大） */}
       {!isStreamingThis && (msg.content || (hasVisibleToolCard && timeText)) && (
         <div
-          className={`mt-1 px-1 flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] ${
+          className={`px-1 flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] ${
             msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'
-          }`}
+          } ${msg.content ? 'mt-1' : 'mt-1 md:mt-0.5 md:h-0 md:overflow-visible'}`}
         >
           {msg.content && (
             <>

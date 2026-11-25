@@ -508,6 +508,19 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
               : m
           )
         );
+        setTraces((prev) =>
+          prev.map((t) =>
+            t.id === `tr-${event.callId}`
+              ? {
+                  ...t,
+                  status: 'success',
+                  detail: t.detail
+                    ? `${t.detail} | 耗时: ${event.durationMs}ms`
+                    : `耗时: ${event.durationMs}ms`,
+                }
+              : t
+          )
+        );
         // 若工具触发了后台 Amazon Ads 异步报表同步，则开启后台监听，完成后主动发消息通知用户
         if (
           event.result &&
@@ -572,6 +585,35 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       case 'token_usage':
         setTotalTokens((prev) => prev + event.tokens);
         break;
+
+      case 'context_compacted': {
+        const boundaryMsg: HarnessMessage = {
+          id: `cmp-mid-${Date.now()}`,
+          role: 'assistant',
+          createdAt: Date.now(),
+          isCompactionBoundary: true,
+          content: `[运行中途已自动优化上下文 · ${event.beforeTokens.toLocaleString()} → ${event.afterTokens.toLocaleString()} Tokens]\n${event.summary}`,
+        };
+        setMessages((prev) => {
+          const idx = prev.findIndex((m) => m.id === assistantMsgId);
+          if (idx === -1) return [...prev, boundaryMsg];
+          return [...prev.slice(0, idx), boundaryMsg, ...prev.slice(idx)];
+        });
+        setTotalTokens(event.afterTokens);
+        setTraces((prev) => [
+          ...prev,
+          {
+            id: `tr-mid-compact-${Date.now()}`,
+            stepIndex: event.stepIndex,
+            type: 'thought',
+            title: '中途自动优化上下文完成',
+            detail: `上下文已从 ${event.beforeTokens.toLocaleString()} Tokens 压缩至 ${event.afterTokens.toLocaleString()} Tokens，推理循环继续执行。`,
+            timestamp: Date.now(),
+            status: 'success',
+          },
+        ]);
+        break;
+      }
 
       case 'guardrail_triggered':
         setStatus('halted_guardrail');
@@ -695,101 +737,141 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [saveCheckpoint, onArtifactReady]
   );
 
-  /** 斜杠命令 /compact 或点击过半 Token 环：语义级上下文优化 */
-  const runManualCompact = async () => {
-    const currentMsgs = latestRef.current.messages;
-    const effectiveMsgs = buildEffectiveLlmHistory(currentMsgs);
-    if (effectiveMsgs.length <= 2) return;
+  /** 语义级上下文优化（手动 /compact、点击 Token 环，或超 85% 预算发新消息时自动触发） */
+  const runContextCompaction = useCallback(
+    async (mode: 'manual' | 'auto' = 'manual'): Promise<HarnessMessage[] | null> => {
+      const currentMsgs = latestRef.current.messages;
+      const effectiveMsgs = buildEffectiveLlmHistory(currentMsgs);
+      if (effectiveMsgs.length <= 2) return null;
 
-    saveCheckpoint('优化上下文前快照 (/compact)');
-    setIsCompacting(true);
-    setStatus('running');
-    try {
-      const res = await fetch('/api/harness/compact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: effectiveMsgs, config: buildPayloadConfig() }),
-      });
-      if (res.status === 401) {
-        notifyUnauthorized();
-        return;
-      }
-      const json = (await res.json()) as {
-        ok?: boolean;
-        summary?: string;
-        compactedTokens?: number;
-        error?: string;
-      };
-      if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      saveCheckpoint(
+        mode === 'auto' ? '自动优化上下文前快照' : '优化上下文前快照 (/compact)'
+      );
+      setIsCompacting(true);
+      setStatus('running');
+      try {
+        const res = await fetch('/api/harness/compact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: effectiveMsgs, config: buildPayloadConfig() }),
+        });
+        if (res.status === 401) {
+          notifyUnauthorized();
+          return null;
+        }
+        const json = (await res.json()) as {
+          ok?: boolean;
+          summary?: string;
+          compactedTokens?: number;
+          error?: string;
+        };
+        if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
 
-      const afterTokens = json.compactedTokens ?? Math.max(300, Math.round(latestRef.current.totalTokens * 0.2));
-      setMessages((prev) => [
-        ...prev,
-        {
+        const afterTokens =
+          json.compactedTokens ?? Math.max(300, Math.round(latestRef.current.totalTokens * 0.2));
+        const boundaryMsg: HarnessMessage = {
           id: `cmp-${Date.now()}`,
           role: 'assistant',
           createdAt: Date.now(),
           isCompactionBoundary: true,
-          content: `[上下文语义优化锚点]\n${json.summary}`,
-        },
-      ]);
-      setTotalTokens(afterTokens);
-      setPendingApprovalBatch(null);
-      setStatus('completed');
-    } catch {
-      setStatus('error');
-    } finally {
-      setIsCompacting(false);
-    }
-  };
-
-  /** 内部真正派发一条用户消息 */
-  const dispatchPromptNow = useCallback(
-    (trimmed: string, isSteer = false) => {
-      setPendingApprovalBatch(null);
-      const effectiveHistory = buildEffectiveLlmHistory(latestRef.current.messages);
-      const userMsg: HarnessMessage = {
-        id: `usr-${Date.now()}`,
-        role: 'user',
-        content: trimmed,
-        createdAt: Date.now(),
-      };
-
-      if (!latestRef.current.activeSessionId) {
-        const firstModelId = latestRef.current.activeModel.id;
-        saveLastSessionFirstModelId(userId, firstModelId);
-        const fresh: HarnessSessionRecord = {
-          ...createEmptySession(firstModelId),
-          title: trimmed.slice(0, 18),
-          messages: [userMsg],
+          content: `[${mode === 'auto' ? '已自动优化上下文' : '上下文语义优化锚点'}]\n${json.summary}`,
         };
-        setActiveSessionId(fresh.id);
-        syncSessionIdToUrl(fresh.id);
-        setSessions((prev) => [fresh, ...prev]);
-      }
-
-      if (isSteer) {
+        setMessages((prev) => [...prev, boundaryMsg]);
+        setTotalTokens(afterTokens);
+        setPendingApprovalBatch(null);
         setTraces((prev) => [
           ...prev,
           {
-            id: `tr-steer-${Date.now()}`,
+            id: `tr-compact-${Date.now()}`,
             stepIndex: prev.length + 1,
             type: 'thought',
-            title: '用户触发即时引导（Steering 中断）',
-            detail: `已中止上轮生成并立即切入新指令：${trimmed}`,
+            title: mode === 'auto' ? '上下文达预算阈值，已自动语义压缩' : '手动触发上下文语义优化',
+            detail: `Token 水位已回落至 ${afterTokens.toLocaleString()}，后续对话基于精简锚点继续。`,
             timestamp: Date.now(),
-            status: 'warning',
+            status: 'success',
           },
         ]);
+        if (mode === 'manual') {
+          setStatus('completed');
+        }
+        return [boundaryMsg];
+      } catch {
+        if (mode === 'manual') {
+          setStatus('error');
+        }
+        return null;
+      } finally {
+        setIsCompacting(false);
       }
-
-      setMessages((prev) => [...prev, userMsg]);
-      void executeRequest(
-        { prompt: trimmed, history: effectiveHistory, config: buildPayloadConfig() },
-        { checkpointLabel: trimmed.slice(0, 18) }
-      );
     },
-    [buildPayloadConfig, executeRequest]
+    [buildPayloadConfig, saveCheckpoint]
+  );
+
+  const runManualCompact = () => runContextCompaction('manual');
+
+  /** 内部真正派发一条用户消息（若 Token 水位 >= 85%，先自动完成语义压缩并更新圆环与分割锚点） */
+  const dispatchPromptNow = useCallback(
+    (trimmed: string, isSteer = false) => {
+      void (async () => {
+        setPendingApprovalBatch(null);
+        let effectiveHistory = buildEffectiveLlmHistory(latestRef.current.messages);
+
+        const budget = Math.max(1, latestRef.current.activeModel.tokenBudget);
+        const shouldAutoCompact =
+          !isSteer &&
+          latestRef.current.totalTokens >= budget * 0.85 &&
+          effectiveHistory.length > 2;
+
+        if (shouldAutoCompact) {
+          const compacted = await runContextCompaction('auto');
+          if (compacted) {
+            effectiveHistory = compacted;
+          }
+        }
+
+        const userMsg: HarnessMessage = {
+          id: `usr-${Date.now()}`,
+          role: 'user',
+          content: trimmed,
+          createdAt: Date.now(),
+        };
+
+        if (!latestRef.current.activeSessionId) {
+          const firstModelId = latestRef.current.activeModel.id;
+          saveLastSessionFirstModelId(userId, firstModelId);
+          const fresh: HarnessSessionRecord = {
+            ...createEmptySession(firstModelId),
+            title: trimmed.slice(0, 18),
+            messages: [userMsg],
+          };
+          setActiveSessionId(fresh.id);
+          syncSessionIdToUrl(fresh.id);
+          setSessions((prev) => [fresh, ...prev]);
+        }
+
+        if (isSteer) {
+          setTraces((prev) => [
+            ...prev,
+            {
+              id: `tr-steer-${Date.now()}`,
+              stepIndex: prev.length + 1,
+              type: 'thought',
+              title: '用户触发即时引导（Steering 中断）',
+              detail: `已中止上轮生成并立即切入新指令：${trimmed}`,
+              timestamp: Date.now(),
+              status: 'warning',
+            },
+          ]);
+        }
+
+        setMessages((prev) => [...prev, userMsg]);
+        await executeRequest(
+          { prompt: trimmed, history: effectiveHistory, config: buildPayloadConfig() },
+          { checkpointLabel: trimmed.slice(0, 18) }
+        );
+      })();
+    },
+    [buildPayloadConfig, executeRequest, runContextCompaction, userId]
   );
 
   /**

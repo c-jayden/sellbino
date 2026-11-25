@@ -83,6 +83,17 @@ export class HarnessGuardrails {
     return this.totalTokens;
   }
 
+  /** 判断当前单轮累计 Token 是否接近或达到预算阈值（默认 85%），用于触发运行中途自动上下文压缩 */
+  isTokenBudgetNearFull(ratio = 0.85): boolean {
+    return this.totalTokens >= Math.floor(this.tokenBudget * ratio);
+  }
+
+  /** 中途自动语义压缩完成后，将预算水位重置为压缩后的紧凑上下文估算值 */
+  resetTokens(nextTokens: number): number {
+    this.totalTokens = Math.max(0, Math.round(nextTokens));
+    return this.totalTokens;
+  }
+
   getStats() {
     return {
       currentStep: this.currentStep,

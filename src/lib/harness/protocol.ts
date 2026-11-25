@@ -129,6 +129,13 @@ export type HarnessStreamEvent =
   | { type: 'sandbox_artifact'; artifact: SandboxArtifact }
   | { type: 'session_renamed'; title: string }
   | { type: 'token_usage'; tokens: number; totalTokens: number }
+  | {
+      type: 'context_compacted';
+      stepIndex: number;
+      summary: string;
+      beforeTokens: number;
+      afterTokens: number;
+    }
   | { type: 'guardrail_triggered'; reason: string; code: 'MAX_STEPS' | 'LOOP_DETECTED' | 'TOKEN_BUDGET' }
   | { type: 'run_completed'; finalMessage: string; totalTokens: number; followups?: string[] }
   | { type: 'error'; message: string };

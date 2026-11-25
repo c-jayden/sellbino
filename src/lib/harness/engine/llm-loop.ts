@@ -307,15 +307,86 @@ export async function runRealLlmHarnessLoop(
   }
 
   let step = initialStep;
+  let midLoopCompactions = 0;
+  const MAX_MID_LOOP_COMPACTIONS = 2;
   const usedToolsInRun: string[] = [];
+
+  /** 运行中途语义压缩：当多步推理尚未结束但 Token 逼近/触及预算时，自动浓缩早期上下文并继续执行 */
+  const tryMidLoopCompact = async (currentStep: number): Promise<boolean> => {
+    if (midLoopCompactions >= MAX_MID_LOOP_COMPACTIONS || messages.length <= 2) {
+      return false;
+    }
+    const beforeTokens = guardrails.getStats().totalTokens;
+    emit({
+      type: 'thought',
+      stepIndex: currentStep,
+      title: 'Token 接近预算上限，正在中途自动优化上下文...',
+      content: `当前已消耗 ${beforeTokens.toLocaleString()} Tokens，正在提炼前序推理与工具结论以释放空间并无缝继续执行。`,
+    });
+
+    const keepTailCount = Math.min(2, messages.length - 1);
+    const toCompact = messages.slice(0, messages.length - keepTailCount);
+    const tail = messages.slice(messages.length - keepTailCount);
+
+    const transcript = toCompact
+      .map((m) => {
+        const text =
+          typeof m.content === 'string'
+            ? m.content.slice(0, 800)
+            : JSON.stringify(m.content).slice(0, 800);
+        return `[${m.role}]: ${text}`;
+      })
+      .join('\n\n');
+
+    try {
+      const compactRes = await generateText({
+        model,
+        system:
+          '你是 Agent Harness 中途上下文压缩器。请将以下前序推理与工具结果浓缩为 300 字以内的结构化锚点，必须保留所有精确 SKU、ASIN、广告活动 ID、关键数据结论与当前用户目标；剔除冗长过程。',
+        prompt: transcript,
+      });
+      const summary = compactRes.text.trim() || '已浓缩前序工具查询结果与推理上下文。';
+      const afterTokens = Math.max(
+        400,
+        compactRes.usage?.outputTokens ?? Math.round(summary.length * 1.2)
+      );
+
+      messages = [
+        {
+          role: 'assistant',
+          content: `[运行中途自动优化上下文锚点]\n${summary}`,
+        },
+        ...tail,
+      ];
+      guardrails.resetTokens(afterTokens);
+      midLoopCompactions += 1;
+
+      emit({
+        type: 'context_compacted',
+        stepIndex: currentStep,
+        summary,
+        beforeTokens,
+        afterTokens,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   // 【Harness 核心控制环：Plan -> Act -> Observe】
   // 用 while(true) 驱动多步自主推理，直到满足以下任一退出条件：
-  // 1. Guardrail 护栏触发熔断（超步数 / 超 Token 预算 / 重复调用死循环）
+  // 1. Guardrail 护栏触发熔断（超步数 / 压缩后仍超预算 / 重复调用死循环）
   // 2. 本轮命中 require_approval 高危工具，保存断点挂起等待 HITL 审批
   // 3. 模型不再调用工具（toolCalls 为空），输出最终结论收敛退出
   while (true) {
     step += 1;
+
+    // 中途 Token 预算自救：若未达步数上限但 Token 已 >= 85% 预算，先自动语义压缩再继续下一步
+    if (guardrails.isTokenBudgetNearFull(0.85)) {
+      await tryMidLoopCompact(step);
+    }
+
     // 红线 1 & 2：每进入新一步之前，强制检查最大步数与 Token 预算
     const stepCheck = guardrails.beforeStep();
     if (!stepCheck.allowed) {

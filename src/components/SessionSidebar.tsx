@@ -26,6 +26,7 @@ import { ClientAuthUser } from '@/hooks/useAuth';
 import { HarnessSessionRecord } from '@/hooks/useHarnessSession';
 import { ThemePreference } from '@/hooks/useTheme';
 import { Tooltip } from './Tooltip';
+import { ConfirmPopover } from './ConfirmPopover';
 
 const MOBILE_THEME_OPTIONS: Array<{
   value: ThemePreference;
@@ -88,7 +89,11 @@ export function SessionSidebar({
   const [mobileUserMenuOpen, setMobileUserMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string;
+    title: string;
+    rect: DOMRect;
+  } | null>(null);
 
   useEffect(() => {
     if (!mobileOpen) {
@@ -98,19 +103,12 @@ export function SessionSidebar({
   }, [mobileOpen]);
 
   useEffect(() => {
-    if (!pendingDelete) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Escape') setPendingDelete(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingDelete]);
-
-  useEffect(() => {
     const onDocPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (!target?.closest('[data-session-menu="true"]')) {
+      if (
+        !target?.closest('[data-session-menu="true"]') &&
+        !target?.closest('[data-confirm-popover="true"]')
+      ) {
         setOpenMenuId(null);
       }
       if (!target?.closest('[data-mobile-user-menu="true"]')) {
@@ -301,12 +299,17 @@ export function SessionSidebar({
                   <div className="my-1 hairline-b" />
                   <button
                     type="button"
-                    onClick={() => {
-                      setOpenMenuId(null);
-                      setPendingDelete(s);
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (isMobileDrawer) {
+                        setOpenMenuId(null);
+                      }
+                      setPendingDelete({ id: s.id, title: s.title, rect });
                     }}
                     style={{ color: 'var(--sb-danger)' }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-rose-500/10 transition cursor-pointer"
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-rose-500/10 transition cursor-pointer ${
+                      pendingDelete?.id === s.id ? 'bg-rose-500/10' : ''
+                    }`}
                   >
                     <Trash2 className="w-3 h-3" />
                     删除会话
@@ -503,51 +506,27 @@ export function SessionSidebar({
       document.body
     );
 
-  const deleteConfirmModal =
-    pendingDelete &&
-    typeof document !== 'undefined' &&
-    createPortal(
-      <div
-        onClick={() => setPendingDelete(null)}
-        className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[6px]"
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            background: 'var(--sb-bg)',
-            border: '0.5px solid var(--sb-panel-border)',
-            boxShadow: '0 24px 64px -16px rgba(0, 0, 0, 0.55)',
-          }}
-          className="w-full max-w-[340px] rounded-2xl p-5 animate-sb-enter"
-        >
-          <h4 className="text-[15px] font-semibold text-[var(--sb-text)]">删除此会话？</h4>
-          <p className="text-[13px] text-[var(--sb-text-muted)] mt-2 leading-relaxed line-clamp-2">
-            删除后将无法恢复「{pendingDelete.title}」。
-          </p>
-
-          <div className="mt-5 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingDelete(null)}
-              className="h-9 px-4 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text)] transition cursor-pointer"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onDelete(pendingDelete.id);
-                setPendingDelete(null);
-              }}
-              className="h-9 px-4 rounded-xl bg-[#d13b47] hover:bg-[#e04652] text-xs font-medium text-white transition cursor-pointer"
-            >
-              删除
-            </button>
-          </div>
-        </div>
-      </div>,
-      document.body
-    );
+  const deleteConfirmPopover = (
+    <ConfirmPopover
+      open={Boolean(pendingDelete)}
+      anchorRect={pendingDelete?.rect ?? null}
+      preferredSide="right"
+      title="删除此会话？"
+      description={
+        pendingDelete ? `删除后将无法恢复「${pendingDelete.title}」。` : undefined
+      }
+      confirmLabel="删除"
+      tone="danger"
+      onCancel={() => setPendingDelete(null)}
+      onConfirm={() => {
+        if (pendingDelete) {
+          onDelete(pendingDelete.id);
+        }
+        setPendingDelete(null);
+        setOpenMenuId(null);
+      }}
+    />
+  );
 
   if (collapsed) {
     return (
@@ -574,7 +553,7 @@ export function SessionSidebar({
           </Tooltip>
         </div>
         {mobileDrawer}
-        {deleteConfirmModal}
+        {deleteConfirmPopover}
       </>
     );
   }
@@ -585,7 +564,7 @@ export function SessionSidebar({
         {renderSessionList(false)}
       </aside>
       {mobileDrawer}
-      {deleteConfirmModal}
+      {deleteConfirmPopover}
     </>
   );
 }

@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import {
   Activity,
   Code2,
-  History,
   Loader2,
   PanelRightClose,
   PanelRightOpen,
@@ -20,13 +19,13 @@ import { SessionSidebar } from '@/components/SessionSidebar';
 import { SettingsModal } from '@/components/SettingsModal';
 import { TeamModal } from '@/components/TeamModal';
 import { Tooltip } from '@/components/Tooltip';
-import { CheckpointPanel, TraceTimeline } from '@/components/TracePanel';
+import { TraceTimeline } from '@/components/TracePanel';
 import { useAuth } from '@/hooks/useAuth';
 import { useHarnessSession } from '@/hooks/useHarnessSession';
 import { useTheme } from '@/hooks/useTheme';
 
 export default function SellBinoWorkspace() {
-  const [rightTab, setRightTab] = useState<'trace' | 'sandbox' | 'checkpoints'>('trace');
+  const [rightTab, setRightTab] = useState<'trace' | 'sandbox'>('trace');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -224,19 +223,6 @@ export default function SellBinoWorkspace() {
                 )}
               </button>
             </Tooltip>
-            <Tooltip content="查看快照回滚" side="left">
-              <button
-                type="button"
-                onClick={() => {
-                  setRightTab('checkpoints');
-                  setRightCollapsed(false);
-                }}
-                aria-label="查看快照回滚"
-                className="p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-amber-500 cursor-pointer"
-              >
-                <History className="w-4 h-4" />
-              </button>
-            </Tooltip>
           </div>
         ) : (
           <aside className="w-[36%] max-w-[520px] min-w-[330px] hidden lg:flex flex-col glass-panel rounded-2xl overflow-hidden">
@@ -256,13 +242,6 @@ export default function SellBinoWorkspace() {
                   label="隔离沙盒"
                   dot={Boolean(session.artifact)}
                 />
-                <TabButton
-                  active={rightTab === 'checkpoints'}
-                  onClick={() => setRightTab('checkpoints')}
-                  icon={<History className="w-3.5 h-3.5 text-amber-500" />}
-                  label="快照回滚"
-                  count={session.checkpoints.length}
-                />
               </div>
 
               <Tooltip content="收起右侧面板" side="bottom">
@@ -278,19 +257,20 @@ export default function SellBinoWorkspace() {
             </div>
 
             <div className="flex-1 min-h-0">
-              {rightTab === 'trace' && <TraceTimeline traces={session.traces} />}
+              {rightTab === 'trace' && (
+                <TraceTimeline
+                  traces={session.traces}
+                  checkpoints={session.checkpoints}
+                  busy={session.status === 'running' || session.status === 'self_healing'}
+                  onRestoreCheckpoint={session.restoreCheckpoint}
+                />
+              )}
               {rightTab === 'sandbox' && (
                 <SandboxPreview
                   artifact={session.artifact}
                   theme={theme}
                   isHealing={session.status === 'self_healing'}
                   onRuntimeError={session.reportSandboxError}
-                />
-              )}
-              {rightTab === 'checkpoints' && (
-                <CheckpointPanel
-                  checkpoints={session.checkpoints}
-                  onRestore={session.restoreCheckpoint}
                 />
               )}
             </div>
@@ -320,22 +300,15 @@ export default function SellBinoWorkspace() {
                     active={rightTab === 'trace'}
                     onClick={() => setRightTab('trace')}
                     icon={<Activity className="w-3.5 h-3.5 text-[var(--sb-accent)]" />}
-                    label="轨迹"
+                    label="执行轨迹"
                     count={session.traces.length}
                   />
                   <TabButton
                     active={rightTab === 'sandbox'}
                     onClick={() => setRightTab('sandbox')}
                     icon={<Code2 className="w-3.5 h-3.5 text-teal-500" />}
-                    label="沙盒"
+                    label="隔离沙盒"
                     dot={Boolean(session.artifact)}
-                  />
-                  <TabButton
-                    active={rightTab === 'checkpoints'}
-                    onClick={() => setRightTab('checkpoints')}
-                    icon={<History className="w-3.5 h-3.5 text-amber-500" />}
-                    label="快照"
-                    count={session.checkpoints.length}
                   />
                 </div>
                 <Tooltip content="关闭" side="bottom">
@@ -350,22 +323,23 @@ export default function SellBinoWorkspace() {
                 </Tooltip>
               </div>
               <div className="flex-1 min-h-0">
-                {rightTab === 'trace' && <TraceTimeline traces={session.traces} />}
+                {rightTab === 'trace' && (
+                  <TraceTimeline
+                    traces={session.traces}
+                    checkpoints={session.checkpoints}
+                    busy={session.status === 'running' || session.status === 'self_healing'}
+                    onRestoreCheckpoint={(cp) => {
+                      session.restoreCheckpoint(cp);
+                      setMobileInspectorOpen(false);
+                    }}
+                  />
+                )}
                 {rightTab === 'sandbox' && (
                   <SandboxPreview
                     artifact={session.artifact}
                     theme={theme}
                     isHealing={session.status === 'self_healing'}
                     onRuntimeError={session.reportSandboxError}
-                  />
-                )}
-                {rightTab === 'checkpoints' && (
-                  <CheckpointPanel
-                    checkpoints={session.checkpoints}
-                    onRestore={(id) => {
-                      session.restoreCheckpoint(id);
-                      setMobileInspectorOpen(false);
-                    }}
                   />
                 )}
               </div>

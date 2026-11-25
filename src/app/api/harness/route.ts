@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, runWithRequestUser } from '@/lib/auth/session';
 import { resolveModelForExecution } from '@/lib/db/models-db';
+import { recordUsageEvent } from '@/lib/db/usage-db';
 import { runAgentHarness } from '@/lib/harness/engine';
 import { HarnessRequestPayload, HarnessStreamEvent } from '@/lib/harness/protocol';
 
@@ -57,7 +58,11 @@ export async function POST(req: NextRequest) {
 
   const stream = new ReadableStream({
     async start(controller) {
+      let completedTokens: number | null = null;
       const emit = (event: HarnessStreamEvent) => {
+        if (event.type === 'run_completed') {
+          completedTokens = event.totalTokens ?? 0;
+        }
         const chunk = `data: ${JSON.stringify(event)}\n\n`;
         controller.enqueue(encoder.encode(chunk));
       };
@@ -66,6 +71,15 @@ export async function POST(req: NextRequest) {
         await runWithRequestUser(auth.user, async () => {
           await runAgentHarness(payload, emit);
         });
+        if (completedTokens !== null && auth.user.role !== 'demo') {
+          await recordUsageEvent({
+            workspaceUserId: auth.user.workspaceUserId,
+            actorUserId: auth.user.id,
+            eventType: 'chat_turn',
+            eventKey: resolvedModel.modelName || resolvedModel.id,
+            valueNum: completedTokens,
+          });
+        }
       } catch (err) {
         emit({
           type: 'error',
