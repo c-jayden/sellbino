@@ -111,6 +111,7 @@ export default function SellBinoWorkspace() {
           sessions={session.sessions}
           activeSessionId={session.activeSessionId}
           runningSessionId={session.runningSessionId}
+          runningSessionIds={session.runningSessionIds}
           unreadSessionIds={session.unreadSessionIds}
           collapsed={sidebarCollapsed}
           mobileOpen={mobileSidebarOpen}
@@ -156,6 +157,8 @@ export default function SellBinoWorkspace() {
           queuedPrompts={session.queuedPrompts}
           onSelectModel={session.setActiveModelId}
           onSend={session.sendPrompt}
+          onStop={session.stopCurrentRun}
+          onRetryMessage={session.retryMessage}
           onRemoveQueued={session.removeQueuedPrompt}
           onSteerQueued={session.steerQueuedPrompt}
           onSubmitApprovalBatch={session.submitApprovalBatch}

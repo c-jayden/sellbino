@@ -38,6 +38,8 @@ export function ChatPanel({
   queuedPrompts,
   onSelectModel,
   onSend,
+  onStop,
+  onRetryMessage,
   onRemoveQueued,
   onSteerQueued,
   onSubmitApprovalBatch,
@@ -63,6 +65,8 @@ export function ChatPanel({
   queuedPrompts: string[];
   onSelectModel: (modelId: string) => void;
   onSend: (text: string, opts?: { steerNow?: boolean }) => void;
+  onStop?: () => void;
+  onRetryMessage?: (messageId: string) => void;
   onRemoveQueued: (index: number) => void;
   onSteerQueued: (index: number) => void;
   onSubmitApprovalBatch: (decisions: ApprovalDecisionItem[]) => void;
@@ -240,7 +244,7 @@ export function ChatPanel({
     requestAnimationFrame(() => {
       pinToBottomInstant();
     });
-  }, [sessionId, sessionTitle, messages.length === 0, pinToBottomInstant]);
+  }, [sessionId, messages.length === 0, pinToBottomInstant]);
 
   const submitPrompt = (text: string, steerNow = false) => {
     const val = text.trim();
@@ -393,6 +397,7 @@ export function ChatPanel({
                       onCopy={(k, t) => void copyMessageContent(k, t)}
                       onOpenSandbox={onOpenSandbox}
                       onSelectFollowup={(p) => submitPrompt(p)}
+                      onRetry={onRetryMessage}
                     />
                   </React.Fragment>
                 );
@@ -507,6 +512,7 @@ export function ChatPanel({
         canOpenSettings={canOpenSettings}
         onSelectModel={onSelectModel}
         onSubmitPrompt={submitPrompt}
+        onStop={onStop}
         onExecuteCompact={(steerNow) => onSend('/compact', { steerNow })}
         onCreateSession={onCreateSession}
         onRemoveQueued={onRemoveQueued}

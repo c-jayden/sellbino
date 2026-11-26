@@ -3,7 +3,7 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowUpRight, Check, Copy, FileCode2, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Check, Copy, FileCode2, RotateCcw, Zap } from 'lucide-react';
 import { HarnessMessage, HarnessRunStatus } from '@/lib/harness/protocol';
 import { GenerativeUIRenderer } from '../GenerativeUI';
 import { Tooltip } from '../Tooltip';
@@ -25,6 +25,7 @@ export function MessageItem({
   onCopy,
   onOpenSandbox,
   onSelectFollowup,
+  onRetry,
 }: {
   msg: HarnessMessage;
   isLatest: boolean;
@@ -35,6 +36,7 @@ export function MessageItem({
   onCopy: (key: string, text: string) => void;
   onOpenSandbox: () => void;
   onSelectFollowup: (prompt: string) => void;
+  onRetry?: (messageId: string) => void;
 }) {
   if (msg.isCompactionBoundary) {
     return (
@@ -70,17 +72,26 @@ export function MessageItem({
     msg.toolCalls?.some((t) => t.status === 'pending' || Boolean(t.uiComponent))
   );
 
+  const isStreamingThis = msg.role === 'assistant' && isLatest && busy;
+  const isInterrupted = msg.role === 'assistant' && Boolean(msg.interrupted) && !isStreamingThis;
+  const isErrorMsg =
+    msg.role === 'assistant' &&
+    !isStreamingThis &&
+    !isInterrupted &&
+    (Boolean(msg.isError) || msg.content.trim().startsWith('❌'));
+  const canRetry = Boolean(onRetry && isLatest && !busy && !hasPendingApproval);
+
   if (
     msg.role === 'assistant' &&
     !msg.content &&
     !hasVisibleToolCard &&
     !isWaitingForContent &&
-    !isWaitingAfterTools
+    !isWaitingAfterTools &&
+    !isInterrupted
   ) {
     return null;
   }
 
-  const isStreamingThis = msg.role === 'assistant' && isLatest && busy;
   const timeText = formatMessageTime(msg.createdAt);
   const plainCopyKey = `${msg.id}:plain`;
   const mdCopyKey = `${msg.id}:md`;
@@ -112,7 +123,11 @@ export function MessageItem({
 
         {dedupeToolCards(msg.toolCalls).map((call, cIdx, arr) => {
           const isLastBlockInMsg =
-            !msg.content && !isWaitingForContent && !isWaitingAfterTools && cIdx === arr.length - 1;
+            !msg.content &&
+            !isWaitingForContent &&
+            !isWaitingAfterTools &&
+            !isInterrupted &&
+            cIdx === arr.length - 1;
           return (
             <div
               key={call.callId}
@@ -140,6 +155,41 @@ export function MessageItem({
           </div>
         )}
 
+        {isInterrupted && !msg.content && (
+          <div
+            style={{ border: '0.5px solid var(--sb-card-border)' }}
+            className="glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap animate-sb-enter"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[var(--sb-text)]">
+                  上次会话推理已中断
+                </div>
+                <p className="text-[11px] text-[var(--sb-text-muted)] mt-0.5 leading-relaxed">
+                  {msg.interruptedReason || '页面关闭或连接中断，本次推理未完成。'}
+                </p>
+              </div>
+            </div>
+            {canRetry && (
+              <button
+                type="button"
+                onClick={() => onRetry?.(msg.id)}
+                style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium hover:opacity-85 transition cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>重试</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {msg.content && (
           <div
             className={
@@ -151,11 +201,35 @@ export function MessageItem({
             {msg.role === 'user' ? (
               msg.content
             ) : (
-              <div className="overflow-x-auto">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {normalizeCjkMarkdown(msg.content)}
-                </ReactMarkdown>
-              </div>
+              <>
+                <div className="overflow-x-auto">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {normalizeCjkMarkdown(msg.content)}
+                  </ReactMarkdown>
+                </div>
+                {isInterrupted && (
+                  <div className="mt-3 pt-2.5 hairline-t flex items-center justify-between gap-3 flex-wrap">
+                    <div
+                      style={{ color: 'var(--sb-warn)' }}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{msg.interruptedReason || '回复在生成途中被中断'}</span>
+                    </div>
+                    {canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => onRetry?.(msg.id)}
+                        style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium hover:opacity-85 transition cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>重试</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -205,6 +279,17 @@ export function MessageItem({
                     )}
                   </button>
                 </Tooltip>
+              )}
+              {isErrorMsg && canRetry && (
+                <button
+                  type="button"
+                  onClick={() => onRetry?.(msg.id)}
+                  style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium hover:opacity-85 transition cursor-pointer ml-0.5"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>重试</span>
+                </button>
               )}
             </>
           )}

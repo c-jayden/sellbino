@@ -7,7 +7,12 @@ import { handleSandboxSelfHeal } from './self-heal-handler';
 import { EmitFn } from './types';
 
 /** Harness 统一总入口路由器（只负责分发，不含具体实现细节） */
-export async function runAgentHarness(payload: HarnessRequestPayload, emit: EmitFn) {
+export async function runAgentHarness(
+  payload: HarnessRequestPayload,
+  emit: EmitFn,
+  abortSignal?: AbortSignal
+) {
+  if (abortSignal?.aborted) return;
   const runId = `run-${Date.now()}`;
   const mode = payload.config.mode === 'llm' && payload.config.apiKey ? 'llm' : 'demo';
 
@@ -30,11 +35,12 @@ export async function runAgentHarness(payload: HarnessRequestPayload, emit: Emit
     }
 
     if (mode === 'llm') {
-      await runRealLlmHarnessLoop(payload, guardrails, emit);
+      await runRealLlmHarnessLoop(payload, guardrails, emit, undefined, 0, abortSignal);
     } else {
       await runDemoHarnessLoop(payload.prompt || '请诊断我亚马逊店铺的广告和库存问题', guardrails, emit);
     }
   } catch (err) {
+    if (abortSignal?.aborted) return;
     const message = err instanceof Error ? err.message : String(err);
     emit({ type: 'error', message: `Harness 运行时异常：${message}` });
   }

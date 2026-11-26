@@ -222,7 +222,8 @@ export async function runRealLlmHarnessLoop(
   guardrails: HarnessGuardrails,
   emit: EmitFn,
   resumedMessages?: ModelMessage[],
-  initialStep = 0
+  initialStep = 0,
+  abortSignal?: AbortSignal
 ) {
   const openai = createOpenAI({
     apiKey: payload.config.apiKey,
@@ -344,6 +345,7 @@ export async function runRealLlmHarnessLoop(
         system:
           '你是 Agent Harness 中途上下文压缩器。请将以下前序推理与工具结果浓缩为 300 字以内的结构化锚点，必须保留所有精确 SKU、ASIN、广告活动 ID、关键数据结论与当前用户目标；剔除冗长过程。',
         prompt: transcript,
+        abortSignal,
       });
       const summary = compactRes.text.trim() || '已浓缩前序工具查询结果与推理上下文。';
       const afterTokens = Math.max(
@@ -380,11 +382,13 @@ export async function runRealLlmHarnessLoop(
   // 2. 本轮命中 require_approval 高危工具，保存断点挂起等待 HITL 审批
   // 3. 模型不再调用工具（toolCalls 为空），输出最终结论收敛退出
   while (true) {
+    if (abortSignal?.aborted) return;
     step += 1;
 
     // 中途 Token 预算自救：若未达步数上限但 Token 已 >= 85% 预算，先自动语义压缩再继续下一步
     if (guardrails.isTokenBudgetNearFull(0.85)) {
       await tryMidLoopCompact(step);
+      if (abortSignal?.aborted) return;
     }
 
     // 红线 1 & 2：每进入新一步之前，强制检查最大步数与 Token 预算
@@ -422,7 +426,9 @@ export async function runRealLlmHarnessLoop(
       system: buildSystemPrompt(canApproveActions),
       messages,
       tools: dynamicTools,
+      abortSignal,
     });
+    if (abortSignal?.aborted) return;
 
     const used = response.usage?.totalTokens ?? 300;
     const total = guardrails.recordTokens(used);
@@ -450,6 +456,7 @@ export async function runRealLlmHarnessLoop(
     const pendingApprovals: PendingApproval[] = [];
 
     for (const tc of response.toolCalls) {
+      if (abortSignal?.aborted) return;
       usedToolsInRun.push(tc.toolName);
       const toolDef = TOOL_REGISTRY[tc.toolName];
       const args = (tc.input ?? {}) as Record<string, unknown>;

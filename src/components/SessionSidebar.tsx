@@ -48,6 +48,7 @@ export function SessionSidebar({
   sessions,
   activeSessionId,
   runningSessionId = null,
+  runningSessionIds = [],
   unreadSessionIds = [],
   collapsed,
   mobileOpen = false,
@@ -69,6 +70,7 @@ export function SessionSidebar({
   sessions: HarnessSessionRecord[];
   activeSessionId: string | null;
   runningSessionId?: string | null;
+  runningSessionIds?: string[];
   unreadSessionIds?: string[];
   collapsed: boolean;
   mobileOpen?: boolean;
@@ -171,7 +173,7 @@ export function SessionSidebar({
           const active = s.id === activeSessionId;
           const isEditing = editingId === s.id;
           const menuOpen = openMenuId === s.id;
-          const isRunning = runningSessionId === s.id;
+          const isRunning = runningSessionIds.includes(s.id) || runningSessionId === s.id;
           const isUnread = !active && !isRunning && unreadSessionIds.includes(s.id);
 
           return (

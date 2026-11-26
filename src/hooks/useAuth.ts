@@ -40,7 +40,7 @@ export function useAuth() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/me')
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data: { ok?: boolean; user?: ClientAuthUser | null; registrationOpen?: boolean }) => {
         if (active) {

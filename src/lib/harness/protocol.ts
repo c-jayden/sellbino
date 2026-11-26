@@ -65,6 +65,14 @@ export interface HarnessMessage {
   isCompactionBoundary?: boolean;
   /** AI 本轮回复完毕后附带的 2~3 条下一步行动建议（点击直接发送） */
   followups?: string[];
+  /** 标记该条助手消息是否正在流式推理中（用于刷新/强退后识别未完成中断） */
+  streaming?: boolean;
+  /** 标记该条助手消息是否在完成前被意外中断（如强关标签页、网络断流） */
+  interrupted?: boolean;
+  /** 中断原因说明 */
+  interruptedReason?: string;
+  /** 标记该条助手消息是否为错误回复（支持一键重试） */
+  isError?: boolean;
 }
 
 /** 人工审批挂起载荷（HITL Payload） */

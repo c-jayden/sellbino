@@ -59,17 +59,23 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       let completedTokens: number | null = null;
+      let streamClosed = false;
       const emit = (event: HarnessStreamEvent) => {
+        if (streamClosed || req.signal.aborted) return;
         if (event.type === 'run_completed') {
           completedTokens = event.totalTokens ?? 0;
         }
-        const chunk = `data: ${JSON.stringify(event)}\n\n`;
-        controller.enqueue(encoder.encode(chunk));
+        try {
+          const chunk = `data: ${JSON.stringify(event)}\n\n`;
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          streamClosed = true;
+        }
       };
 
       try {
         await runWithRequestUser(auth.user, async () => {
-          await runAgentHarness(payload, emit);
+          await runAgentHarness(payload, emit, req.signal);
         });
         if (completedTokens !== null && auth.user.role !== 'demo') {
           await recordUsageEvent({
@@ -81,13 +87,25 @@ export async function POST(req: NextRequest) {
           });
         }
       } catch (err) {
-        emit({
-          type: 'error',
-          message: err instanceof Error ? err.message : '未知服务端错误',
-        });
+        if (!streamClosed && !req.signal.aborted) {
+          emit({
+            type: 'error',
+            message: err instanceof Error ? err.message : '未知服务端错误',
+          });
+        }
       } finally {
-        controller.close();
+        if (!streamClosed) {
+          streamClosed = true;
+          try {
+            controller.close();
+          } catch {
+            // 客户端已主动断开连接
+          }
+        }
       }
+    },
+    cancel() {
+      // 客户端中止流时静默清理
     },
   });
 

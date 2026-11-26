@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CornerDownRight,
   SlidersHorizontal,
+  Square,
   X,
 } from 'lucide-react';
 import { ModelProfile } from '@/hooks/useHarnessSession';
@@ -38,6 +39,7 @@ export function ChatComposer({
   canOpenSettings,
   onSelectModel,
   onSubmitPrompt,
+  onStop,
   onExecuteCompact,
   onCreateSession,
   onRemoveQueued,
@@ -62,6 +64,7 @@ export function ChatComposer({
   canOpenSettings: boolean;
   onSelectModel: (modelId: string) => void;
   onSubmitPrompt: (text: string, steerNow?: boolean) => void;
+  onStop?: () => void;
   onExecuteCompact: (steerNow?: boolean) => void;
   onCreateSession?: () => void;
   onRemoveQueued: (index: number) => void;
@@ -398,18 +401,55 @@ export function ChatComposer({
                 }
                 className="flex-1 bg-transparent text-sm leading-6 text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none resize-none max-h-32 overflow-y-auto py-0.5"
               />
-              <Tooltip content={busy ? '加入待发队列 (Enter)' : '发送 (Enter)'}>
-                <button
-                  type="button"
-                  disabled={!input.trim()}
-                  onClick={() => handleSubmit(false)}
-                  aria-label={busy ? '加入待发队列' : '发送'}
-                  style={{ background: 'var(--sb-accent)' }}
-                  className="w-7 h-7 rounded-xl hover:opacity-90 text-white flex items-center justify-center transition-all duration-200 disabled:opacity-30 cursor-pointer shrink-0"
-                >
-                  <ArrowUp className="w-3.5 h-3.5" />
-                </button>
-              </Tooltip>
+              {busy && !isCompacting && onStop && !input.trim() ? (
+                <Tooltip content="停止生成">
+                  <button
+                    type="button"
+                    onClick={onStop}
+                    aria-label="停止生成"
+                    style={{
+                      background: 'var(--sb-pill-bg)',
+                      border: '0.5px solid var(--sb-card-border)',
+                      color: 'var(--sb-text)',
+                    }}
+                    className="w-7 h-7 rounded-xl hover:opacity-85 flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                  </button>
+                </Tooltip>
+              ) : (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {busy && !isCompacting && onStop && (
+                    <Tooltip content="停止当前生成">
+                      <button
+                        type="button"
+                        onClick={onStop}
+                        aria-label="停止当前生成"
+                        style={{
+                          background: 'var(--sb-pill-bg)',
+                          border: '0.5px solid var(--sb-card-border)',
+                          color: 'var(--sb-text-muted)',
+                        }}
+                        className="w-7 h-7 rounded-xl hover:text-[var(--sb-text)] flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip content={busy ? '加入待发队列 (Enter)' : '发送 (Enter)'}>
+                    <button
+                      type="button"
+                      disabled={!input.trim()}
+                      onClick={() => handleSubmit(false)}
+                      aria-label={busy ? '加入待发队列' : '发送'}
+                      style={{ background: 'var(--sb-accent)' }}
+                      className="w-7 h-7 rounded-xl hover:opacity-90 text-white flex items-center justify-center transition-all duration-200 disabled:opacity-30 cursor-pointer shrink-0"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                  </Tooltip>
+                </div>
+              )}
             </div>
 
             <div
