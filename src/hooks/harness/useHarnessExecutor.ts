@@ -73,12 +73,17 @@ export function useHarnessExecutor({
 }) {
   const [runtimeBySession, setRuntimeBySession] = useState<Record<string, SessionRuntime>>({});
 
+  /** 运行态镜像 Ref，供同步事件回调检查任意会话是否 busy */
   const runtimeBySessionRef = useRef<Record<string, SessionRuntime>>(runtimeBySession);
+  /** 按 sessionId 隔离的活动请求 AbortController，切会话不中止，仅针对指定会话精准中止 */
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   /** 按单次 AbortController 实例绑定中断原因，彻底避免 Steer 新旧请求互相覆盖 */
   const abortReasonsRef = useRef<WeakMap<AbortController, AbortReason>>(new WeakMap());
+  /** 记录每个正在运行的会话对应的当前流式助手消息 ID（用于手动停止与 pagehide 精准标记中断） */
   const activeRunMsgIdRef = useRef<Map<string, string>>(new Map());
+  /** 正在执行自动出队的会话锁，防止 React 重渲染导致同一条排队消息被重复派发 */
   const dequeuingSessionsRef = useRef<Set<string>>(new Set());
+  /** 独立维护的自动出队定时器表（脱离 useEffect cleanup，避免队列长度变化时误取消出队） */
   const dequeueTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
@@ -242,6 +247,12 @@ export function useHarnessExecutor({
     };
   }, [abortAllRuns]);
 
+  /**
+   * 核心 SSE 请求执行器（按 sessionId 隔离）：
+   * 1. 创建专属 AbortController 并追加一条 streaming=true 的助手占位消息（立即落盘，用于强退自愈）
+   * 2. POST /api/harness 并逐块解析 `data: {...}\n\n` SSE 事件，交由 stream-reducer 分发
+   * 3. 若流提前 EOF 且未收到终结事件，自动转为中断态防止界面永久卡死在 running
+   */
   const executeRequestForSession = useCallback(
     async (
       sessionId: string,
@@ -420,6 +431,11 @@ export function useHarnessExecutor({
     ]
   );
 
+  /**
+   * 语义级上下文压缩（手动 /compact、点击 Token 环，或发送新消息达 85% 预算自动触发）：
+   * 压缩前自动打一份 Checkpoint 快照，压缩后插入 isCompactionBoundary=true 的分割锚点消息，
+   * UI 上方仍完整保留历史供翻阅，但后续发给 LLM 时仅从此边界往后截取。
+   */
   const runContextCompactionForSession = useCallback(
     async (
       sessionId: string,
@@ -519,6 +535,12 @@ export function useHarnessExecutor({
     ]
   );
 
+  /**
+   * 向指定会话真正派发一条用户指令：
+   * - 若尚未创建会话（空白欢迎页首次提问），即时生成新会话并同步 URL；
+   * - 若 Token 水位 >= 85% 且非 Steer 引导，先自动完成语义压缩；
+   * - 将会话置顶（bumpToTop: true）后调用 executeRequestForSession 发起 SSE。
+   */
   const dispatchPromptForSession = useCallback(
     (targetSessionId: string | null, trimmed: string, isSteer = false) => {
       void (async () => {
@@ -651,6 +673,13 @@ export function useHarnessExecutor({
     updateRuntimeById,
   ]);
 
+  /**
+   * 统一发送入口（仅作用于当前活跃会话，完全不影响后台运行的其他会话）：
+   * - `/compact`：触发手动上下文优化
+   * - 当前会话空闲：直接派发执行
+   * - 当前会话忙碌 + Enter：优雅进入该会话的待发队列（Queue），本轮收敛后自动出队
+   * - 当前会话忙碌 + Cmd/Ctrl+Enter（steerNow=true）：中止当前轮并立即切入新指令（Steering）
+   */
   const sendPrompt = useCallback(
     (text: string, opts?: { steerNow?: boolean }) => {
       const trimmed = text.trim();
@@ -694,6 +723,7 @@ export function useHarnessExecutor({
     ]
   );
 
+  /** 手动停止当前会话正在进行的生成（压缩期间不可停止；停止后保留已有工具卡片并支持一键重试） */
   const stopCurrentRun = useCallback(() => {
     const sid = activeSessionIdRef.current;
     if (!sid) return;
@@ -710,6 +740,11 @@ export function useHarnessExecutor({
     );
   }, [abortSessionRun, activeSessionIdRef, updateRuntimeById, updateSessionById]);
 
+  /**
+   * 智能重试中断/报错的助手消息（双分支策略）：
+   * - 分支 A（已有 completed 工具调用）：保留已渲染的业务卡片与工具结果缓存，清除中断/报错标记后直接续跑 Step 2 结论，避免重复拉取亚马逊接口；
+   * - 分支 B（尚无已完成工具）：删除该条残缺/报错消息，保留原用户消息不重复追加，原样重跑上一条用户指令。
+   */
   const retryMessage = useCallback(
     (messageId: string) => {
       const sid = activeSessionIdRef.current;
@@ -835,6 +870,7 @@ export function useHarnessExecutor({
     ]
   );
 
+  /** 从当前会话的待发队列中移除指定索引的消息 */
   const removeQueuedPrompt = useCallback(
     (index: number) => {
       const sid = activeSessionIdRef.current;
@@ -847,6 +883,7 @@ export function useHarnessExecutor({
     [activeSessionIdRef, updateRuntimeById]
   );
 
+  /** 将队列中某条消息提前取出，立刻中止当前生成并作为即时引导（Steering）发出 */
   const steerQueuedPrompt = useCallback(
     (index: number) => {
       const sid = activeSessionIdRef.current;
@@ -863,6 +900,7 @@ export function useHarnessExecutor({
     [abortSessionRun, activeSessionIdRef, dispatchPromptForSession, updateRuntimeById]
   );
 
+  /** 提交人类批量 HITL 审批决策，携带 resumeToken 断点续传恢复后端 Agent 控制环 */
   const submitApprovalBatch = useCallback(
     (decisions: ApprovalDecisionItem[]) => {
       const sid = activeSessionIdRef.current;
@@ -895,6 +933,7 @@ export function useHarnessExecutor({
     ]
   );
 
+  /** 接收隔离沙盒探针捕获的 Runtime Error，自动回传 Harness 触发 Self-Healing 自愈修复轮次 */
   const reportSandboxError = useCallback(
     (brokenArtifact: SandboxArtifact, errorMessage: string) => {
       const sid = activeSessionIdRef.current;

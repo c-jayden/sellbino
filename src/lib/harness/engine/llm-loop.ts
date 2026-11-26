@@ -102,15 +102,18 @@ export async function runRealLlmHarnessLoop(
   };
 
   // 【Harness 核心控制环：Plan -> Act -> Observe】
+  // 每轮循环依次完成：断连检查 → 85% 预算中途压缩自救 → 护栏步数检查 → 动态按权限裁剪工具 → LLM 推理 → 工具执行或 HITL 挂起
   while (true) {
     if (abortSignal?.aborted) return;
     step += 1;
 
+    // 1. 中途 Token 预算自救：逼近 85% 上限时自动语义压缩前序上下文，避免多步推理中途爆窗
     if (guardrails.isTokenBudgetNearFull(0.85)) {
       await tryMidLoopCompact(step);
       if (abortSignal?.aborted) return;
     }
 
+    // 2. 步数与总预算硬护栏：超限时主动熔断，防止失控消耗 Token
     const stepCheck = guardrails.beforeStep();
     if (!stepCheck.allowed) {
       emit({ type: 'guardrail_triggered', code: stepCheck.code!, reason: stepCheck.reason! });
@@ -127,7 +130,7 @@ export async function runRealLlmHarnessLoop(
           : '正在结合店铺上下文与可用工具列表进行决策...',
     });
 
-    // 仅查看权限子账号彻底剔除 require_approval 高危写工具
+    // 3. 动态工具白名单：仅查看权限子账号彻底剔除 require_approval 高危写工具，让模型根本看不到写工具签名
     const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
     const dynamicTools = Object.fromEntries(
       Object.entries(TOOL_REGISTRY)
@@ -154,6 +157,7 @@ export async function runRealLlmHarnessLoop(
     const total = guardrails.recordTokens(used);
     emit({ type: 'token_usage', tokens: used, totalTokens: total });
 
+    // 4. 模型不再调用工具 -> 提取 <followups> 追问建议，推送正文并收敛退出循环
     if (!response.toolCalls || response.toolCalls.length === 0) {
       const { cleanText, followups } = extractFollowups(
         response.text || '已完成分析。',
@@ -178,6 +182,7 @@ export async function runRealLlmHarnessLoop(
 
     const pendingApprovals: PendingApproval[] = [];
 
+    // 5. 逐条处理模型发出的 toolCalls：死循环检测 → 高危工具拦截挂起 / 只读工具经 Tool Gateway 执行
     for (const tc of response.toolCalls) {
       if (abortSignal?.aborted) return;
       usedToolsInRun.push(tc.toolName);
@@ -285,6 +290,7 @@ export async function runRealLlmHarnessLoop(
       return;
     }
 
+    // 6. 全部为 safe_read 工具时，将本轮 tool_calls 与压缩后的 tool_results 拼回对话历史，进入下一步推理
     messages = [
       ...messages,
       { role: 'assistant', content: assistantParts },

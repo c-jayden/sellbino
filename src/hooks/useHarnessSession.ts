@@ -292,6 +292,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
+  /** 回滚到指定 Checkpoint 快照：仅中止当前会话，恢复消息/轨迹/沙盒/Token 水位并立即落盘 */
   const restoreCheckpoint = (cp: HarnessCheckpoint) => {
     const sid = activeSessionIdRef.current;
     if (!sid) return;
@@ -315,12 +316,14 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     }));
   };
 
+  /** 新建空白会话（不中断其他正在后台运行的会话，自动沿用上次偏好的模型） */
   const createSession = () => {
     setActiveSessionId(null);
     syncSessionIdToUrl(null);
     setActiveModelId(resolvePreferredNewSessionModelId(modelRegistry, store.sessions, userId));
   };
 
+  /** 切换当前展示的会话（不中断原会话后台推理，同时清除目标会话未读圆点并同步 URL） */
   const switchSession = (sessionId: string) => {
     const target = store.sessionsRef.current.find((s) => s.id === sessionId);
     if (!target) return;
@@ -334,6 +337,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     );
   };
 
+  /** 删除指定会话：仅中止该会话运行态与定时器、清除本地草稿并调用后端 DELETE /api/sessions */
   const deleteSession = (sessionId: string) => {
     executor.clearSessionRuntime(sessionId);
     store.clearPersistTimer(sessionId);
@@ -355,6 +359,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     }
   };
 
+  /** 复制会话副本（深拷贝历史并剥离 streaming 态与待审批挂起态，避免副本出现假运行或重复审批） */
   const duplicateSession = (sessionId: string) => {
     const source =
       store.latestSessionMapRef.current.get(sessionId) ??
@@ -388,6 +393,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     }
   };
 
+  /** 重命名会话标题并立即持久化（不改变侧边栏排序） */
   const renameSession = (sessionId: string, nextTitle: string) => {
     const trimmed = nextTitle.trim();
     if (!trimmed) return;
@@ -396,6 +402,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     });
   };
 
+  /** 从服务端刷新会话列表（自动保留本地正在后台运行的实时内存态，防止刷新覆盖流式进度） */
   const refreshSessions = useCallback(
     async (openSessionId?: string) => {
       try {

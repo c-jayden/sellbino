@@ -33,6 +33,7 @@ type StreamEventHandlerMap = {
 };
 
 const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
+  /** 模型进入新一步规划：在右侧执行轨迹追加一条 running 状态的思考节点 */
   thought: (event, ctx) => {
     ctx.updateSession((s) => ({
       ...s,
@@ -51,6 +52,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }));
   },
 
+  /** 工具开始调用：向当前助手消息追加 pending 工具卡片，并在轨迹中记录入参与权限等级 */
   tool_start: (event, ctx) => {
     ctx.updateSession((s) => ({
       ...s,
@@ -72,6 +74,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }));
   },
 
+  /** 工具执行返回：将对应卡片更新为 completed 并写入业务数据与耗时；若触发异步报表同步则启动后台监听 */
   tool_result: (event, ctx) => {
     ctx.updateSession((s) => ({
       ...s,
@@ -116,6 +119,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }
   },
 
+  /** 命中高危写工具：挂起运行态为 waiting_approval、保存批量审批载荷、打审批前快照并在后台点亮未读 */
   approvals_required: (event, ctx) => {
     ctx.updateRuntime((rt) => ({ ...rt, status: 'waiting_approval' }));
     ctx.updateSession(
@@ -149,6 +153,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     );
   },
 
+  /** 隔离沙盒产出物更新：仅当用户正在查看该会话时自动展开右侧沙盒面板 */
   sandbox_artifact: (event, ctx) => {
     ctx.updateSession((s) => ({ ...s, artifact: event.artifact }));
     if (ctx.isActiveSession()) {
@@ -156,12 +161,14 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }
   },
 
+  /** 模型调用 rename_current_session：精准更新原会话标题并立即落盘 */
   session_renamed: (event, ctx) => {
     if (!event.title) return;
     const nextTitle = event.title;
     ctx.updateSession((s) => ({ ...s, title: nextTitle }), { immediatePersist: true });
   },
 
+  /** 流式文本增量：向当前助手消息末尾拼接正文 */
   text_delta: (event, ctx) => {
     ctx.updateSession((s) => ({
       ...s,
@@ -171,10 +178,12 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }));
   },
 
+  /** 本步 Token 消耗累加：实时驱动底部 Token 水位圆环 */
   token_usage: (event, ctx) => {
     ctx.updateSession((s) => ({ ...s, totalTokens: s.totalTokens + event.tokens }));
   },
 
+  /** 运行中途自动上下文压缩完成：在当前助手消息前插入压缩边界锚点并重置 Token 水位 */
   context_compacted: (event, ctx) => {
     const boundaryMsg: HarnessMessage = {
       id: `cmp-mid-${Date.now()}`,
@@ -209,6 +218,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     });
   },
 
+  /** 触发最大步数/死循环/预算护栏熔断：终止当前流并在轨迹中标红记录原因 */
   guardrail_triggered: (event, ctx) => {
     ctx.updateRuntime((rt) => ({ ...rt, status: 'halted_guardrail' }));
     ctx.updateSession(
@@ -237,6 +247,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     ctx.markUnreadIfBackground();
   },
 
+  /** 执行环收敛完成：清除 streaming/interrupted 标记、写入追问建议、打完成快照并通知后台未读 */
   run_completed: (event, ctx) => {
     ctx.updateRuntime((rt) => ({
       ...rt,
@@ -278,6 +289,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     setTimeout(() => ctx.saveCheckpoint(ctx.checkpointLabel ?? '任务完成快照'), 60);
   },
 
+  /** 服务端或模型异常：保留已输出部分正文并追加错误提示，支持底部一键重试 */
   error: (event, ctx) => {
     ctx.updateRuntime((rt) => ({ ...rt, status: 'error' }));
     ctx.updateSession(

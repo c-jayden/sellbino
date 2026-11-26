@@ -11,14 +11,19 @@ import { HarnessSessionRecord } from './types';
 export function useSessionStore(userId: string | null) {
   const [sessions, setSessions] = useState<HarnessSessionRecord[]>([]);
 
+  /** 始终指向最新 sessions 列表，供异步回调/定时器/pagehide 安全读取，避免闭包拿到旧状态 */
   const sessionsRef = useRef<HarnessSessionRecord[]>(sessions);
+  /** 按 sessionId 索引的最新快照映射（在防抖落盘和并发更新时保证拿到最新一帧，不丢中间事件） */
   const latestSessionMapRef = useRef<Map<string, HarnessSessionRecord>>(new Map());
+  /** 按 sessionId 隔离的 300ms 防抖定时器表，防止后台多会话同时流式输出时互相取消落盘 */
   const persistTimersRef = useRef<Map<string, number>>(new Map());
 
+  // 遵循 React 19 Compiler 规则：Ref 同步放在 useEffect，不在 render 阶段直接写 .current
   useEffect(() => {
     sessionsRef.current = sessions;
   }, [sessions]);
 
+  // 组件卸载时清理所有未触发的防抖落盘定时器，防止内存泄漏
   useEffect(() => {
     const timers = persistTimersRef.current;
     return () => {
@@ -120,6 +125,10 @@ export function useSessionStore(userId: string | null) {
     [schedulePersistSession]
   );
 
+  /**
+   * 为指定会话保存一个 Time-Travel 检查点快照（使用 structuredClone 深拷贝，防止后续流式更新污染历史快照）
+   * 常见触发时机：任务收敛完成、进入高危批量审批前、手动/自动上下文压缩前
+   */
   const saveCheckpointForSession = useCallback(
     (sessionId: string, label: string) => {
       updateSessionById(sessionId, (s) => ({
@@ -141,6 +150,7 @@ export function useSessionStore(userId: string | null) {
     [updateSessionById]
   );
 
+  /** 取消单个会话待执行的防抖落盘定时器（用于删除会话或 pagehide 立即 keepalive 落盘前） */
   const clearPersistTimer = useCallback((sessionId: string) => {
     const timer = persistTimersRef.current.get(sessionId);
     if (timer !== undefined) {
@@ -149,6 +159,7 @@ export function useSessionStore(userId: string | null) {
     }
   }, []);
 
+  /** 退出登录或切换账号时彻底清空本地会话仓库与所有定时器 */
   const resetStore = useCallback(() => {
     for (const timer of persistTimersRef.current.values()) window.clearTimeout(timer);
     persistTimersRef.current.clear();
