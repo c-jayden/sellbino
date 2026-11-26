@@ -235,12 +235,16 @@ export function MessageItem({
         )}
       </div>
 
-      {/* 常驻快捷复制图标 + 悬浮显现的内侧时间戳（纯工具卡片消息桌面端不额外占位，避免卡片间距过大） */}
-      {!isStreamingThis && (msg.content || (hasVisibleToolCard && timeText)) && (
+      {/* 常驻快捷复制图标 + 悬浮显现的内侧时间戳（纯工具卡片消息桌面端不额外占位，顶对齐向下溢出避免与卡片底边重叠） */}
+      {!isStreamingThis && (msg.content || isInterrupted || (hasVisibleToolCard && timeText)) && (
         <div
-          className={`px-1 flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] ${
+          className={`px-1 flex gap-1.5 text-[11px] text-[var(--sb-text-subtle)] ${
             msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'
-          } ${msg.content ? 'mt-1' : 'mt-1 md:mt-0.5 md:h-0 md:overflow-visible'}`}
+          } ${
+            msg.content || isInterrupted
+              ? 'items-center mt-1'
+              : 'items-center md:items-start mt-1 md:h-0 md:overflow-visible'
+          }`}
         >
           {msg.content && (
             <>
