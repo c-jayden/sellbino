@@ -390,7 +390,7 @@ export function TeamModal({
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="显示名称（选填，如 运营小妹）"
+              placeholder="显示名称（选填，如 运营专员）"
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}

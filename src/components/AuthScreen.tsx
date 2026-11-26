@@ -450,7 +450,7 @@ export function AuthScreen({
                     spellCheck={false}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="例如：Jayden"
+                    placeholder="例如：Alex"
                     className="w-full h-10 px-3.5 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
                   />
                 </div>

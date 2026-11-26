@@ -17,7 +17,7 @@ export interface StoredPatrolConfig {
   scheduleTime: string;
   /** 巡检使用的模型 ID（留空则优先使用用户的默认/首个 LLM 模型，否则回退 Demo 引擎） */
   modelId: string;
-  /** 对外访问地址，用于推送消息中拼接直达会话链接（如 https://sellbino.jaydenlab.com） */
+  /** 对外访问地址，用于推送消息中拼接直达会话链接（如 https://your-domain.com） */
   appBaseUrl: string;
   webhookChannel: WebhookChannelType;
   webhookUrl: string;

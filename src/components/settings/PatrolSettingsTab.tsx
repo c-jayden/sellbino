@@ -547,7 +547,7 @@ export function PatrolSettingsTab({
                   spellCheck={false}
                   value={config.appBaseUrl}
                   onChange={(e) => setConfig({ ...config, appBaseUrl: e.target.value })}
-                  placeholder="https://sellbino.jaydenlab.com"
+                  placeholder="https://your-domain.com"
                   className="w-full rounded-xl hairline-input px-3 py-1.5 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
                 />
               </div>

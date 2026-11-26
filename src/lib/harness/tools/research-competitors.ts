@@ -15,8 +15,8 @@ export const researchCompetitorKeywordsTool: RegisteredTool = {
     '检索亚马逊类目排名前列的竞品标题，自动提炼通用高频搜索词根（供原创 Listing 参考）并提取必须严禁使用的竞品品牌名黑名单，防止商标侵权和照抄封店。',
   riskLevel: 'safe_read',
   parameters: z.object({
-    keywords: z.string().describe('核心英文类目关键词，例如 paper napkin bands'),
-    ownBrand: z.string().optional().describe('自有品牌名（用于从品牌黑名单中排除），例如 XINGYUNDEL'),
+    keywords: z.string().describe('核心英文类目关键词，例如 ergonomic wireless mouse'),
+    ownBrand: z.string().optional().describe('自有品牌名（用于从品牌黑名单中排除），例如 SellBino'),
   }),
   execute: async (rawArgs) => {
     const { keywords, ownBrand } = rawArgs as { keywords: string; ownBrand?: string };

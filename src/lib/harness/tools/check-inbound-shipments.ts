@@ -12,7 +12,7 @@ export const checkInboundShipmentsTool: RegisteredTool = {
     skuFilter: z
       .string()
       .optional()
-      .describe('可选，按 SKU 关键字（如 Burgundy / Brown）或货件号过滤；留空返回全部在途货件'),
+      .describe('可选，按 SKU 关键字（如 MOUSE / HUB）或货件号过滤；留空返回全部在途货件'),
   }),
   execute: async (rawArgs) => {
     const { skuFilter } = rawArgs as { skuFilter?: string };

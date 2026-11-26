@@ -243,7 +243,7 @@ function formatMmDd(iso?: string): string {
 
 /**
  * 补充调用 SP-API Fulfillment Inbound v2024-03-20 获取近期已发货计划的预计送达时间窗（Delivery Window）
- * 以 shipmentConfirmationId (FBA19...) 为键映射到 v0 货件列表；失败时静默降级不影响主流程。
+ * 以 shipmentConfirmationId (FBA...) 为键映射到 v0 货件列表；失败时静默降级不影响主流程。
  */
 async function fetchV2024DeliveryWindows(
   endpoint: string,
