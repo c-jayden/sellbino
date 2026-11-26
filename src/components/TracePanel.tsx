@@ -199,7 +199,7 @@ export function TraceTimeline({
     cp: HarnessCheckpoint;
     rect: DOMRect;
   } | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const stats = useMemo(() => {
     let tools = 0;
@@ -229,10 +229,14 @@ export function TraceTimeline({
   }, [traces, filterMode, checkpointByTraceIdx]);
 
   useEffect(() => {
-    if (filterMode !== 'checkpoints') {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }
-  }, [traces.length, filterMode]);
+    if (filterMode === 'checkpoints') return;
+    const raf = requestAnimationFrame(() => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [traces.length, checkpoints.length, filterMode]);
 
   if (traces.length === 0 && checkpoints.length === 0) {
     return (
@@ -359,7 +363,7 @@ export function TraceTimeline({
         </div>
       ) : (
         /* 统一执行轨迹时间轴（含内嵌快照回滚入口 + 仅对当前活跃末节点显示微旋转提示） */
-        <div className="flex-1 min-h-0 px-3.5 py-3 overflow-y-auto">
+        <div ref={scrollContainerRef} className="flex-1 min-h-0 px-3.5 py-3 overflow-y-auto">
           {visibleEntries.map(({ step, origIdx }, idx) => {
             const isLastOverall = origIdx === traces.length - 1;
             const isActiveRunning = busy && isLastOverall;
@@ -465,7 +469,6 @@ export function TraceTimeline({
               </div>
             );
           })}
-          <div ref={bottomRef} />
         </div>
       )}
 
