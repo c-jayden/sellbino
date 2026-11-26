@@ -1,9 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Tooltip } from './Tooltip';
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   HelpCircle,

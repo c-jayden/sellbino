@@ -188,6 +188,8 @@ export function ChatPanel({
     };
   }, []);
 
+  const isEmpty = messages.length === 0;
+
   // 监听消息内容区高度变化（如大盘卡片/Markdown 表格/流式文本快速撑高），贴底状态下实时锁底
   useEffect(() => {
     const wrapper = contentWrapperRef.current;
@@ -199,7 +201,7 @@ export function ChatPanel({
     });
     ro.observe(wrapper);
     return () => ro.disconnect();
-  }, [messages.length === 0, pinToBottomInstant]);
+  }, [isEmpty, pinToBottomInstant]);
 
   useEffect(() => {
     setGlobalHistory(loadGlobalPromptHistory(userId));
@@ -240,11 +242,11 @@ export function ChatPanel({
 
   useEffect(() => {
     isNearBottomRef.current = true;
-    setShowScrollBottom(false);
-    requestAnimationFrame(() => {
+    const raf = requestAnimationFrame(() => {
       pinToBottomInstant();
     });
-  }, [sessionId, messages.length === 0, pinToBottomInstant]);
+    return () => cancelAnimationFrame(raf);
+  }, [sessionId, isEmpty, pinToBottomInstant]);
 
   const submitPrompt = (text: string, steerNow = false) => {
     const val = text.trim();
