@@ -202,8 +202,17 @@ export function MessageItem({
               msg.content
             ) : (
               <>
-                <div className="overflow-x-auto">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                <div className="min-w-0">
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      table: ({ children, ...props }) => (
+                        <div className="sb-table-wrap">
+                          <table {...props}>{children}</table>
+                        </div>
+                      ),
+                    }}
+                  >
                     {normalizeCjkMarkdown(msg.content)}
                   </ReactMarkdown>
                 </div>

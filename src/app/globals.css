@@ -212,22 +212,33 @@ input[type="number"] {
 }
 
 /* Markdown 优雅排版 */
-.sb-markdown table {
+.sb-markdown .sb-table-wrap {
   width: 100%;
-  font-size: 12px;
-  border-collapse: separate;
-  border-spacing: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin: 10px 0;
   border: 0.5px solid var(--sb-divider);
   border-radius: 12px;
-  overflow: hidden;
+}
+.sb-markdown table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: collapse;
+  border-spacing: 0;
+  margin: 0;
 }
 .sb-markdown th,
 .sb-markdown td {
   border-bottom: 0.5px solid var(--sb-divider);
-  padding: 7px 12px;
+  padding: 8px 12px;
   text-align: left;
-  vertical-align: middle;
+  vertical-align: top;
+  line-height: 1.55;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+.sb-markdown td {
+  min-width: 76px;
 }
 .sb-markdown tr:last-child td {
   border-bottom: none;
@@ -241,9 +252,13 @@ input[type="number"] {
 .sb-markdown tbody tr:hover td {
   background: var(--sb-pill-bg);
 }
-.sb-markdown td:last-child {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+.sb-markdown td code {
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
 }
 .sb-markdown strong {
   font-weight: 600;
