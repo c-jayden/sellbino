@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronUp,
@@ -88,6 +88,12 @@ export function SessionSidebar({
   onLogout?: () => void;
 }) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  /** 移动端长按会话呼出的跟随手指位置菜单 */
+  const [mobileContextMenu, setMobileContextMenu] = useState<{
+    session: HarnessSessionRecord;
+    x: number;
+    y: number;
+  } | null>(null);
   const [mobileUserMenuOpen, setMobileUserMenuOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
@@ -97,10 +103,28 @@ export function SessionSidebar({
     rect: DOMRect;
   } | null>(null);
 
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    touchStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => cancelLongPress();
+  }, []);
+
   useEffect(() => {
     if (!mobileOpen) {
       setOpenMenuId(null);
+      setMobileContextMenu(null);
       setMobileUserMenuOpen(false);
+      cancelLongPress();
     }
   }, [mobileOpen]);
 
@@ -124,7 +148,12 @@ export function SessionSidebar({
   const renderSessionList = (isMobileDrawer: boolean) => (
     <>
       <div className="h-11 shrink-0 hairline-b px-3 flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-[var(--sb-text-muted)]">会话历史</span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs font-medium text-[var(--sb-text-muted)]">会话历史</span>
+          {isMobileDrawer && sessions.length > 0 && (
+            <span className="text-[10px] text-[var(--sb-text-subtle)] truncate">· 长按管理</span>
+          )}
+        </div>
         <div className="flex items-center gap-1">
           <button
             onClick={() => {
@@ -180,10 +209,56 @@ export function SessionSidebar({
             <div
               key={s.id}
               onClick={() => {
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false;
+                  return;
+                }
                 if (!isEditing) {
                   onSelect(s.id);
                   if (isMobileDrawer) onCloseMobile?.();
                 }
+              }}
+              onContextMenu={(e) => {
+                if (isMobileDrawer && !isEditing) {
+                  e.preventDefault();
+                }
+              }}
+              onTouchStart={(e) => {
+                if (!isMobileDrawer || isEditing) return;
+                const touch = e.touches[0];
+                if (!touch) return;
+                cancelLongPress();
+                const startX = touch.clientX;
+                const startY = touch.clientY;
+                touchStartRef.current = { x: startX, y: startY };
+                longPressTimerRef.current = window.setTimeout(() => {
+                  longPressTimerRef.current = null;
+                  suppressNextClickRef.current = true;
+                  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                    try {
+                      navigator.vibrate(12);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setMobileContextMenu({ session: s, x: startX, y: startY });
+                }, 420);
+              }}
+              onTouchMove={(e) => {
+                if (!isMobileDrawer || !touchStartRef.current) return;
+                const touch = e.touches[0];
+                if (!touch) return;
+                const dx = touch.clientX - touchStartRef.current.x;
+                const dy = touch.clientY - touchStartRef.current.y;
+                if (Math.hypot(dx, dy) > 10) {
+                  cancelLongPress();
+                }
+              }}
+              onTouchEnd={() => {
+                if (isMobileDrawer) cancelLongPress();
+              }}
+              onTouchCancel={() => {
+                if (isMobileDrawer) cancelLongPress();
               }}
               style={
                 active
@@ -194,8 +269,8 @@ export function SessionSidebar({
                   : undefined
               }
               className={`group relative rounded-xl px-2.5 py-2 transition cursor-pointer flex items-center justify-between gap-2 ${
-                active ? '' : 'hover:bg-slate-400/10'
-              }`}
+                isMobileDrawer ? 'select-none active:scale-[0.985]' : ''
+              } ${active ? '' : 'hover:bg-slate-400/10'}`}
             >
               <div className="min-w-0 flex-1">
                 {isEditing ? (
@@ -233,38 +308,70 @@ export function SessionSidebar({
               </div>
 
               {!isEditing && (
-                <div className="flex items-center gap-1 shrink-0">
-                  {isRunning && (
-                    <div title="后台生成中" className="inline-flex shrink-0">
-                      <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
+                isMobileDrawer ? (
+                  /* 移动端不显示三点图标，仅展示运行/未读状态图标，长按整行呼出菜单 */
+                  (isRunning || isUnread) && (
+                    <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                      {isRunning ? (
+                        <div title="后台生成中" className="inline-flex shrink-0">
+                          <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
+                        </div>
+                      ) : (
+                        <span
+                          title="有新回复"
+                          className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0"
+                        />
+                      )}
                     </div>
-                  )}
-                  {isUnread && (
-                    <span
-                      title="有新回复"
-                      className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0"
-                    />
-                  )}
-                  <Tooltip content="更多操作" side="right">
-                    <button
-                      type="button"
-                      data-session-menu="true"
-                      aria-label="更多操作"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setOpenMenuId((prev) => (prev === s.id ? null : s.id));
-                      }}
-                      className={`p-1 rounded-lg text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/15 transition cursor-pointer ${
-                        menuOpen || isMobileDrawer ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  )
+                ) : (
+                  /* 桌面端同槽位无缝切换：未悬停显示状态 icon，悬停/展开菜单时切换为三点菜单 icon */
+                  <div className="relative w-6 h-6 shrink-0 flex items-center justify-center">
+                    {(isRunning || isUnread) && (
+                      <div
+                        className={`pointer-events-none flex items-center justify-center transition-opacity duration-150 ${
+                          menuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
+                        }`}
+                      >
+                        {isRunning ? (
+                          <div title="后台生成中" className="inline-flex shrink-0">
+                            <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
+                          </div>
+                        ) : (
+                          <span
+                            title="有新回复"
+                            className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center transition-opacity duration-150 ${
+                        menuOpen
+                          ? 'opacity-100 pointer-events-auto'
+                          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                       }`}
                     >
-                      <MoreHorizontal className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
-                </div>
+                      <Tooltip content="更多操作" side="right">
+                        <button
+                          type="button"
+                          data-session-menu="true"
+                          aria-label="更多操作"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId((prev) => (prev === s.id ? null : s.id));
+                          }}
+                          className="p-1 rounded-lg text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/15 transition cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </div>
+                )
               )}
 
-              {menuOpen && (
+              {!isMobileDrawer && menuOpen && (
                 <div
                   data-session-menu="true"
                   onClick={(e) => e.stopPropagation()}
@@ -508,6 +615,90 @@ export function SessionSidebar({
       document.body
     );
 
+  /** 移动端长按菜单（按手指按压坐标就近弹出并自动防越界） */
+  const mobileLongPressMenu =
+    mobileContextMenu &&
+    typeof document !== 'undefined' &&
+    (() => {
+      const menuW = 148;
+      const menuH = 128;
+      const pad = 12;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+      const left = Math.max(pad, Math.min(vw - menuW - pad, mobileContextMenu.x - menuW / 2));
+      const openUpward = mobileContextMenu.y + menuH + 16 > vh;
+      const top = openUpward
+        ? Math.max(pad, mobileContextMenu.y - menuH - 10)
+        : Math.min(vh - menuH - pad, mobileContextMenu.y + 10);
+      const target = mobileContextMenu.session;
+
+      return createPortal(
+        <div
+          data-session-menu="true"
+          onClick={() => setMobileContextMenu(null)}
+          onTouchStart={(e) => {
+            if (e.target === e.currentTarget) {
+              setMobileContextMenu(null);
+            }
+          }}
+          className="fixed inset-0 z-[70] bg-black/15"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top,
+              left,
+              width: menuW,
+              background: 'var(--sb-bg)',
+              border: '0.5px solid var(--sb-panel-border)',
+              boxShadow: '0 14px 36px -8px rgba(15, 23, 42, 0.34)',
+            }}
+            className="rounded-xl p-1 animate-sb-enter"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMobileContextMenu(null);
+                setEditingId(target.id);
+                setEditingDraft(target.title);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--sb-text)] active:bg-slate-400/15 transition cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5 opacity-75" />
+              重命名
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileContextMenu(null);
+                onDuplicate(target.id);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--sb-text)] active:bg-slate-400/15 transition cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 opacity-75" />
+              复制副本
+            </button>
+            <div className="my-1 hairline-b" />
+            <button
+              type="button"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setMobileContextMenu(null);
+                setPendingDelete({ id: target.id, title: target.title, rect });
+              }}
+              style={{ color: 'var(--sb-danger)' }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs active:bg-rose-500/15 transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              删除会话
+            </button>
+          </div>
+        </div>,
+        document.body
+      );
+    })();
+
   const deleteConfirmPopover = (
     <ConfirmPopover
       open={Boolean(pendingDelete)}
@@ -555,6 +746,7 @@ export function SessionSidebar({
           </Tooltip>
         </div>
         {mobileDrawer}
+        {mobileLongPressMenu}
         {deleteConfirmPopover}
       </>
     );
@@ -566,6 +758,7 @@ export function SessionSidebar({
         {renderSessionList(false)}
       </aside>
       {mobileDrawer}
+      {mobileLongPressMenu}
       {deleteConfirmPopover}
     </>
   );

@@ -324,7 +324,7 @@ export function ChatComposer({
             >
               <div className="px-2.5 py-1 flex items-center justify-between text-[10px] text-[var(--sb-text-subtle)]">
                 <span>快捷指令</span>
-                <span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>
+                <span className="hidden sm:inline">↑↓ 选择 · Enter 执行 · Esc 关闭</span>
               </div>
               <div className="space-y-0.5 mt-0.5">
                 {filteredSlashCommands.map((item, idx) => {

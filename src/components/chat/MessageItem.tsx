@@ -258,10 +258,13 @@ export function MessageItem({
                       msg.role === 'assistant' ? stripMarkdownToPlainText(msg.content) : msg.content
                     )
                   }
-                  className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                  className="h-6 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
                 >
                   {copiedActionKey === plainCopyKey ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <span className="sm:hidden text-[10px] text-emerald-500 font-medium">已复制</span>
+                    </>
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -274,10 +277,13 @@ export function MessageItem({
                     type="button"
                     aria-label="复制 Markdown"
                     onClick={() => onCopy(mdCopyKey, msg.content)}
-                    className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                    className="h-6 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
                   >
                     {copiedActionKey === mdCopyKey ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        <span className="sm:hidden text-[10px] text-emerald-500 font-medium">已复制 MD</span>
+                      </>
                     ) : (
                       <FileCode2 className="w-3.5 h-3.5" />
                     )}
