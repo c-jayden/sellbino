@@ -37,7 +37,12 @@ export async function runAgentHarness(
     if (mode === 'llm') {
       await runRealLlmHarnessLoop(payload, guardrails, emit, undefined, 0, abortSignal);
     } else {
-      await runDemoHarnessLoop(payload.prompt || '请诊断我亚马逊店铺的广告和库存问题', guardrails, emit);
+      await runDemoHarnessLoop(
+        payload.prompt || '请诊断我亚马逊店铺的广告和库存问题',
+        guardrails,
+        emit,
+        abortSignal
+      );
     }
   } catch (err) {
     if (abortSignal?.aborted) return;

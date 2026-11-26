@@ -135,7 +135,11 @@ export async function handleApprovalBatchResume(
   }
 
   // Demo 模式直接输出清晰的批量执行回执 + 智能追问建议
-  const finalMessage = `### 批量 HITL 审批执行回执\n\n${summaryLines.join('\n')}\n\n所有变更已写入状态并自动生成 Checkpoint 快照，可在右侧「快照回滚」随时回退。`;
+  const footerNote =
+    approvedCount > 0
+      ? '已批准的变更已写入演练状态并自动生成 Checkpoint 快照，可在右侧「执行轨迹 → 快照」随时回滚。'
+      : '本次审批队列已全部拒绝，未对任何广告或商品做修改。';
+  const finalMessage = `### 批量 HITL 审批执行回执\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
   emit({ type: 'text_delta', delta: finalMessage });
   emit({
     type: 'run_completed',

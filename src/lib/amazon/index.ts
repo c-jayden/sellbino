@@ -330,13 +330,13 @@ class MockAmazonConnector implements AmazonConnector {
     return [
       {
         asin: 'B0COMP0001',
-        brand: 'PartyPro',
-        title: `PartyPro 200 Pack Self Adhesive ${keywords} for Wedding Reception & Restaurant Silverware`,
+        brand: 'ErgoPro',
+        title: `ErgoPro Vertical ${keywords} Silent Click Rechargeable Optical Mouse for Laptop & Office`,
       },
       {
         asin: 'B0COMP0002',
-        brand: 'TableLuxe',
-        title: `TableLuxe Disposable ${keywords} Heavy Duty Paper Rings for Catering Events`,
+        brand: 'DeskLuxe',
+        title: `DeskLuxe Adjustable DPI ${keywords} Bluetooth 2.4G Dual Mode Ergonomic Desk Accessories`,
       },
     ];
   }

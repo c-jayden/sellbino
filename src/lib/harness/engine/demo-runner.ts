@@ -10,8 +10,10 @@ import { EmitFn, sleep } from './types';
 export async function runDemoHarnessLoop(
   prompt: string,
   guardrails: HarnessGuardrails,
-  emit: EmitFn
+  emit: EmitFn,
+  abortSignal?: AbortSignal
 ) {
+  if (abortSignal?.aborted) return;
   const lower = prompt.toLowerCase();
 
   if (lower.includes('熔断') || lower.includes('死循环') || lower.includes('guardrail')) {
@@ -277,13 +279,13 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
       callId: callId1,
       toolName: 'research_competitor_keywords',
       riskLevel: 'safe_read',
-      args: { keywords: 'paper napkin bands', ownBrand: 'XINGYUNDEL' },
+      args: { keywords: 'ergonomic wireless mouse', ownBrand: 'SellBino' },
       status: 'pending',
     },
   });
   const res1 = await executeToolViaGateway('research_competitor_keywords', {
-    keywords: 'paper napkin bands',
-    ownBrand: 'XINGYUNDEL',
+    keywords: 'ergonomic wireless mouse',
+    ownBrand: 'SellBino',
   });
   const t1 = guardrails.recordTokens(280);
   emit({ type: 'token_usage', tokens: 280, totalTokens: t1 });
@@ -299,28 +301,28 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
     type: 'thought',
     stepIndex: 2,
     title: 'Step 2/2 · 原创撰写 Listing 并通过合规护栏提交 HITL 审批',
-    content: '已规避竞品品牌 PartyPro、TableLuxe 及亚马逊违禁词，标题控制在 135/200 字符内，触发 HITL 挂起审批。',
+    content: '已规避竞品品牌 ErgoPro、DeskLuxe 及亚马逊违禁词，标题控制在 136/200 字符内，触发 HITL 挂起审批。',
   });
   await sleep(300);
 
   const proposedListingArgs = {
-    sku: 'NB-200-10Burgundy',
+    sku: 'SB-ERG-MOUSE-01',
     currentTitle:
-      'XINGYUNDEL 200Pcs Burgundy Paper Napkin Bands Self Adhesive | Paper Napkin Rings, Silverware Wraps',
+      'SellBino Wireless Ergonomic Mouse | Silent Click Optical Vertical Mouse for Laptop PC',
     newTitle:
-      'XINGYUNDEL 200 Count Burgundy Paper Napkin Bands, Self-Adhesive Napkin Rings for Silverware Wraps, Table Settings, Weddings and Parties',
+      'SellBino Ergonomic Wireless Vertical Mouse, Silent Click Rechargeable Optical Mouse with Adjustable DPI for Laptop, Mac, Home & Office',
     bulletPoints: [
-      'EFFORTLESS SELF-ADHESIVE SEAL: Quick peel-and-stick closure wraps silverware securely in seconds without extra tape.',
-      'RICH BURGUNDY ELEGANCE: Deep matte burgundy tone elevates wedding receptions, banquets, and upscale dining setups.',
-      'VALUE 200-COUNT PACK: Generous bulk supply tailored for catering events, restaurants, and holiday family gatherings.',
+      'NATURAL WRIST POSTURE: 57-degree sculpted vertical angle reduces forearm strain during long office work sessions.',
+      'WHISPER-QUIET CLICKS: Silent micro-switches cut click noise by over 90%, ideal for shared workspaces and late-night focus.',
+      'MULTI-STAGE PRECISION DPI: Instant switching across 1000 / 1600 / 2400 DPI with smooth tracking on most desk surfaces.',
     ],
-    blockedBrands: ['PartyPro', 'TableLuxe'],
-    rationale: '前置核心大词 Paper Napkin Bands / Self-Adhesive / Silverware Wraps，剔除竖线杂乱符号，避开竞品商标且严格满足 200 字符上限。',
+    blockedBrands: ['ErgoPro', 'DeskLuxe'],
+    rationale: '前置核心大词 Ergonomic Wireless Vertical Mouse / Silent Click / Rechargeable，剔除竖线杂乱符号，避开竞品商标且严格满足 200 字符上限。',
   };
 
   const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
   if (!canApproveActions) {
-    const finalMsg = `已完成类目竞品词根调研，并自动过滤竞品商标词（\`PartyPro\`、\`TableLuxe\`）。以下为 100% 原创优化建议（已通过 200 字符上限与防侵权校验）：\n\n- **建议新标题**：\`${proposedListingArgs.newTitle}\`\n- **核心卖点（Bullet Points）**：\n${proposedListingArgs.bulletPoints.map((b, i) => `  ${i + 1}. ${b}`).join('\n')}\n\n> 当前账号为**仅查看**权限，不触发 Listing 修改审批；如需发布上述文案，请联系主账号执行或开通审批权限。`;
+    const finalMsg = `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。以下为 100% 原创优化建议（已通过 200 字符上限与防侵权校验）：\n\n- **建议新标题**：\`${proposedListingArgs.newTitle}\`\n- **核心卖点（Bullet Points）**：\n${proposedListingArgs.bulletPoints.map((b, i) => `  ${i + 1}. ${b}`).join('\n')}\n\n> 当前账号为**仅查看**权限，不触发 Listing 修改审批；如需发布上述文案，请联系主账号执行或开通审批权限。`;
     emit({ type: 'text_delta', delta: finalMsg });
     emit({
       type: 'run_completed',
@@ -355,7 +357,7 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
 
   emit({
     type: 'text_delta',
-    delta: `已完成类目竞品词根调研，并自动过滤竞品商标词（\`PartyPro\`、\`TableLuxe\`）。原创优化文案已通过 **200 字符上限 + 违禁词 + 防侵权** 三重确定性护栏校验，请在下方审批卡片中微调标题后点击确认发布。`,
+    delta: `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。原创优化文案已通过 **200 字符上限 + 违禁词 + 防侵权** 三重确定性护栏校验，请在下方审批卡片中点击「批准」并微调标题后提交。`,
   });
 }
 
@@ -543,6 +545,6 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
 
   emit({
     type: 'text_delta',
-    delta: `### 已完成全店早检与风险优先级排序\n\n1. **【P0 广告止血】** \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价。\n2. **【P0 断货保护】** \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告保权重。\n\nHarness 权限网关已将上述 **2 项高危写操作** 打包挂起，你可以在下方审批队列中逐条批准/拒绝或微调参数后统一提交。`,
+    delta: `### 已完成全店早检与风险优先级排序\n\n1. **【P0 广告止血】** \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价。\n2. **【P0 断货保护】** \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告保权重。\n\nHarness 权限网关已将上述 **2 项高危写操作** 打包挂起（默认拒绝），请在下方审批队列中显式勾选「批准」或微调参数后提交。`,
   });
 }
