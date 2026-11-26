@@ -4,8 +4,20 @@ import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
 import { buildBuggySimulatorCode } from './demo-templates';
 import { EmitFn, sleep } from './types';
 
+/** Strategy Pattern：声明式 Demo 剧本路由表（新增演示剧本只需追加条目） */
+type DemoScenarioFn = (guardrails: HarnessGuardrails, emit: EmitFn) => Promise<void>;
+
+const DEMO_SCENARIOS: Array<{ pattern: RegExp; run: DemoScenarioFn }> = [
+  { pattern: /熔断|死循环|guardrail/i, run: runLoopGuardrailDemo },
+  { pattern: /沙盒|模拟器|推演|sandbox/i, run: runSandboxSelfHealDemo },
+  { pattern: /搜索词|否定词|烧钱|不出单|search term/i, run: runSearchTermsDemo },
+  { pattern: /货件|入仓|在途|物流/i, run: runInboundShipmentsDemo },
+  { pattern: /listing|竞品|词根|标题/i, run: runListingOptimizationDemo },
+  { pattern: /绑定|针对|投放中|广告活动/i, run: runAdProductMappingDemo },
+];
+
 /**
- * 内置 Demo 确定性多步 Harness 演示器（免 API Key 100% 完整体验 4 大场景 + 熔断护栏）
+ * 内置 Demo 确定性多步 Harness 演示器（免 API Key 完整体验 7 大场景 + 熔断护栏）
  */
 export async function runDemoHarnessLoop(
   prompt: string,
@@ -14,27 +26,8 @@ export async function runDemoHarnessLoop(
   abortSignal?: AbortSignal
 ) {
   if (abortSignal?.aborted) return;
-  const lower = prompt.toLowerCase();
-
-  if (lower.includes('熔断') || lower.includes('死循环') || lower.includes('guardrail')) {
-    return runLoopGuardrailDemo(guardrails, emit);
-  }
-  if (lower.includes('沙盒') || lower.includes('模拟器') || lower.includes('推演') || lower.includes('sandbox')) {
-    return runSandboxSelfHealDemo(guardrails, emit);
-  }
-  if (lower.includes('搜索词') || lower.includes('否定词') || lower.includes('烧钱') || lower.includes('不出单') || lower.includes('search term')) {
-    return runSearchTermsDemo(guardrails, emit);
-  }
-  if (lower.includes('货件') || lower.includes('入仓') || lower.includes('在途') || lower.includes('物流')) {
-    return runInboundShipmentsDemo(guardrails, emit);
-  }
-  if (lower.includes('listing') || lower.includes('竞品') || lower.includes('词根') || lower.includes('标题')) {
-    return runListingOptimizationDemo(guardrails, emit);
-  }
-  if (lower.includes('绑定') || lower.includes('针对') || lower.includes('投放中') || lower.includes('广告活动')) {
-    return runAdProductMappingDemo(guardrails, emit);
-  }
-  return runStoreDiagnosisHitlDemo(guardrails, emit);
+  const matched = DEMO_SCENARIOS.find((s) => s.pattern.test(prompt));
+  return (matched?.run ?? runStoreDiagnosisHitlDemo)(guardrails, emit);
 }
 
 /** 场景 6：广告搜索词诊断（烧钱 0 出单否定词 + 高转化出单词） */

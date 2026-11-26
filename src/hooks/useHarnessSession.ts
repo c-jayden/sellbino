@@ -10,344 +10,51 @@ import {
   HarnessRequestPayload,
   HarnessRunStatus,
   HarnessStreamEvent,
-  PendingApprovalBatch,
   SandboxArtifact,
-  TraceStep,
 } from '@/lib/harness/protocol';
+import {
+  applyInterruptedStateToSession,
+  buildEffectiveLlmHistory,
+  createEmptySession,
+  isBusyStatus,
+  recoverInterruptedSession,
+} from './harness/recovery';
+import {
+  clearLegacyLocalCaches,
+  readSessionIdFromUrl,
+  resolvePreferredNewSessionModelId,
+  saveLastSessionFirstModelId,
+  syncSessionIdToUrl,
+} from './harness/storage';
+import { dispatchStreamEvent } from './harness/stream-reducer';
+import {
+  AbortReason,
+  BUILTIN_DEMO_MODEL,
+  DEFAULT_REGISTRY,
+  DEFAULT_RUNTIME,
+  HarnessSessionRecord,
+  ModelProfile,
+  ModelRegistrySavePayload,
+  ModelRegistryState,
+  SessionRuntime,
+} from './harness/types';
+import { useAdsSyncWatcher } from './harness/useAdsSyncWatcher';
 
-/** 同步浏览器地址栏中的 ?session=xxx（无刷新更新 URL，支持分享与刷新定位） */
-function syncSessionIdToUrl(sessionId: string | null) {
-  if (typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
-  if (sessionId) {
-    url.searchParams.set('session', sessionId);
-  } else {
-    url.searchParams.delete('session');
-  }
-  window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-}
-
-function readSessionIdFromUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-  return new URLSearchParams(window.location.search).get('session');
-}
-
-/** 前端持有的脱敏模型配置（绝不包含明文 apiKey） */
-export interface ModelProfile {
-  id: string;
-  label: string;
-  mode: 'demo' | 'llm';
-  baseUrl: string;
-  modelName: string;
-  hasApiKey: boolean;
-  maxSteps: number;
-  tokenBudget: number;
-}
-
-export interface ModelRegistryState {
-  defaultModelId: string;
-  models: ModelProfile[];
-}
-
-export interface ModelRegistrySavePayload {
-  defaultModelId: string;
-  models: Array<Omit<ModelProfile, 'hasApiKey'> & { apiKey?: string }>;
-}
-
-export interface HarnessSessionRecord {
-  id: string;
-  title: string;
-  modelId?: string;
-  updatedAt: number;
-  messages: HarnessMessage[];
-  traces: TraceStep[];
-  checkpoints: HarnessCheckpoint[];
-  artifact: SandboxArtifact | null;
-  pendingApprovalBatch?: PendingApprovalBatch | null;
-  totalTokens: number;
-}
-
-interface SessionRuntime {
-  status: HarnessRunStatus;
-  isCompacting: boolean;
-  queuedPrompts: string[];
-}
-
-type AbortReason = 'steer' | 'restore' | 'delete' | 'logout' | 'unload' | 'manual_stop';
-
-const DEFAULT_RUNTIME: SessionRuntime = {
-  status: 'idle',
-  isCompacting: false,
-  queuedPrompts: [],
-};
-
-const BUILTIN_DEMO_MODEL: ModelProfile = {
-  id: 'demo-builtin',
-  label: 'Demo 引擎',
-  mode: 'demo',
-  baseUrl: '',
-  modelName: 'demo-harness',
-  hasApiKey: false,
-  maxSteps: 6,
-  tokenBudget: 60000,
-};
-
-const DEFAULT_REGISTRY: ModelRegistryState = {
-  defaultModelId: BUILTIN_DEMO_MODEL.id,
-  models: [BUILTIN_DEMO_MODEL],
-};
-
-const LAST_FIRST_MSG_MODEL_PREFIX = 'sellbino_last_session_model_v1';
-const PENDING_ADS_SYNC_SESSION_PREFIX = 'sellbino_pending_ads_sync_session_v1';
-const PENDING_ADS_SYNC_TTL_MS = 60 * 60 * 1000; // 60 分钟有效期，避免历史旧会话被后台 Cron 同步误发通知
-
-function pendingAdsSyncStorageKey(userId: string | null): string {
-  return userId
-    ? `${PENDING_ADS_SYNC_SESSION_PREFIX}_${userId}`
-    : PENDING_ADS_SYNC_SESSION_PREFIX;
-}
-
-function loadPendingAdsSyncSessionId(userId: string | null): string | null {
-  if (typeof window === 'undefined' || !userId) return null;
-  try {
-    const raw = window.localStorage.getItem(pendingAdsSyncStorageKey(userId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { sessionId?: string; createdAt?: number };
-    if (
-      !parsed?.sessionId ||
-      typeof parsed.createdAt !== 'number' ||
-      Date.now() - parsed.createdAt > PENDING_ADS_SYNC_TTL_MS
-    ) {
-      window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
-      return null;
-    }
-    return parsed.sessionId;
-  } catch {
-    return null;
-  }
-}
-
-function savePendingAdsSyncSessionId(userId: string | null, sessionId: string) {
-  if (typeof window === 'undefined' || !userId || !sessionId) return;
-  try {
-    window.localStorage.setItem(
-      pendingAdsSyncStorageKey(userId),
-      JSON.stringify({ sessionId, createdAt: Date.now() })
-    );
-  } catch {
-    // ignore
-  }
-}
-
-function clearPendingAdsSyncSessionId(userId: string | null) {
-  if (typeof window === 'undefined' || !userId) return;
-  try {
-    window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
-  } catch {
-    // ignore
-  }
-}
-
-function lastSessionModelStorageKey(userId: string | null): string {
-  return userId ? `${LAST_FIRST_MSG_MODEL_PREFIX}_${userId}` : LAST_FIRST_MSG_MODEL_PREFIX;
-}
-
-function loadLastSessionFirstModelId(userId: string | null): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const val = window.localStorage.getItem(lastSessionModelStorageKey(userId));
-    return val && val.trim().length > 0 ? val.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveLastSessionFirstModelId(userId: string | null, modelId: string) {
-  if (typeof window === 'undefined' || !modelId) return;
-  try {
-    window.localStorage.setItem(lastSessionModelStorageKey(userId), modelId);
-  } catch {
-    // ignore
-  }
-}
+export type {
+  HarnessSessionRecord,
+  ModelProfile,
+  ModelRegistrySavePayload,
+  ModelRegistryState,
+} from './harness/types';
 
 /**
- * 解析新会话默认使用的模型：
- * 1. 优先沿用上次会话第一条消息所使用的模型（按用户隔离持久化）
- * 2. 若本机尚无记录，回退到最近一条历史会话的模型
- * 3. 若均不存在或原模型已删除，回退到第一个已配置 API Key 的真实模型或内置 Demo 引擎
- */
-function resolvePreferredNewSessionModelId(
-  registry: ModelRegistryState,
-  sessionList: HarnessSessionRecord[],
-  userId: string | null
-): string {
-  const validIds = new Set(registry.models.map((m) => m.id));
-  const remembered = loadLastSessionFirstModelId(userId);
-  if (remembered && validIds.has(remembered)) return remembered;
-
-  const latestSessionModel = sessionList[0]?.modelId;
-  if (latestSessionModel && validIds.has(latestSessionModel)) return latestSessionModel;
-
-  const firstLive = registry.models.find((m) => m.mode === 'llm' && m.hasApiKey);
-  if (firstLive) return firstLive.id;
-
-  return registry.models[0]?.id ?? BUILTIN_DEMO_MODEL.id;
-}
-
-function createEmptySession(modelId: string): HarnessSessionRecord {
-  return {
-    id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    title: '新运营会话',
-    modelId,
-    updatedAt: Date.now(),
-    messages: [],
-    traces: [],
-    checkpoints: [],
-    artifact: null,
-    pendingApprovalBatch: null,
-    totalTokens: 0,
-  };
-}
-
-function buildEffectiveLlmHistory(allMessages: HarnessMessage[]): HarnessMessage[] {
-  for (let i = allMessages.length - 1; i >= 0; i -= 1) {
-    if (allMessages[i].isCompactionBoundary) {
-      return allMessages.slice(i);
-    }
-  }
-  return allMessages;
-}
-
-/** 将一条未完成的助手消息标记为已中断，同时收尾未完成的工具调用 */
-function markMessageInterrupted(msg: HarnessMessage, reason: string): HarnessMessage {
-  return {
-    ...msg,
-    streaming: false,
-    interrupted: true,
-    interruptedReason: reason,
-    toolCalls: msg.toolCalls?.map((tc) =>
-      tc.status === 'pending' ? { ...tc, status: 'failed', error: '推理已中断' } : tc
-    ),
-  };
-}
-
-/** 将运行中的会话快照标记为已中断（用于强关标签页、连接断流或冷启动自愈） */
-function applyInterruptedStateToSession(
-  session: HarnessSessionRecord,
-  reason: string,
-  targetAssistantMsgId?: string
-): HarnessSessionRecord {
-  const messages = session.messages.map((m, idx) => {
-    const isTarget = targetAssistantMsgId
-      ? m.id === targetAssistantMsgId
-      : idx === session.messages.length - 1 && m.role === 'assistant';
-    if (isTarget) {
-      return markMessageInterrupted(m, reason);
-    }
-    return m.streaming ? { ...m, streaming: false } : m;
-  });
-
-  const normalizedTraces: TraceStep[] = session.traces.map((t) =>
-    t.status === 'running' ? { ...t, status: 'warning' } : t
-  );
-  const lastTrace = normalizedTraces[normalizedTraces.length - 1];
-  const hasInterruptTrace = lastTrace?.title === '上次会话推理已中断';
-  const nextTraces: TraceStep[] = hasInterruptTrace
-    ? normalizedTraces
-    : [
-        ...normalizedTraces,
-        {
-          id: `tr-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          stepIndex: normalizedTraces.length + 1,
-          type: 'guardrail',
-          title: '上次会话推理已中断',
-          detail: `${reason}。可在对话底部点击「重试」继续。`,
-          timestamp: Date.now(),
-          status: 'warning',
-        },
-      ];
-
-  return {
-    ...session,
-    updatedAt: Date.now(),
-    messages,
-    traces: nextTraces,
-  };
-}
-
-/**
- * 冷启动恢复检查：识别上次因强制关闭浏览器/刷新/崩溃而停在半路的会话，
- * 补齐「已中断」状态与轨迹节点，避免右侧停在规划中而中间无气泡的假死态。
- */
-function recoverInterruptedSession(session: HarnessSessionRecord): {
-  session: HarnessSessionRecord;
-  recovered: boolean;
-} {
-  const messages = session.messages ?? [];
-  const traces = session.traces ?? [];
-
-  if (session.pendingApprovalBatch) {
-    const hasStaleStreaming = messages.some((m) => m.streaming);
-    if (!hasStaleStreaming) return { session, recovered: false };
-    return {
-      session: {
-        ...session,
-        messages: messages.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
-      },
-      recovered: true,
-    };
-  }
-
-  const lastMsg = messages[messages.length - 1];
-  const lastTrace = traces[traces.length - 1];
-  const hasTerminalTrace =
-    lastTrace?.type === 'final_answer' ||
-    lastTrace?.type === 'guardrail' ||
-    lastTrace?.type === 'approval';
-  const isUnfinishedAssistant =
-    lastMsg?.role === 'assistant' &&
-    !lastMsg.interrupted &&
-    !lastMsg.isError &&
-    !lastMsg.isCompactionBoundary &&
-    (Boolean(lastMsg.streaming) ||
-      Boolean(lastMsg.toolCalls?.some((tc) => tc.status === 'pending')) ||
-      (!lastMsg.content &&
-        !hasTerminalTrace &&
-        ((lastMsg.toolCalls && lastMsg.toolCalls.length > 0) ||
-          lastTrace?.status === 'running')));
-
-  if (isUnfinishedAssistant) {
-    return {
-      session: applyInterruptedStateToSession(
-        session,
-        '页面关闭、刷新或连接异常导致上次推理未完成',
-        lastMsg.id
-      ),
-      recovered: true,
-    };
-  }
-
-  const hasStaleStreaming = messages.some((m) => m.streaming);
-  if (hasStaleStreaming) {
-    return {
-      session: {
-        ...session,
-        messages: messages.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
-      },
-      recovered: true,
-    };
-  }
-
-  return { session, recovered: false };
-}
-
-function isBusyStatus(status: HarnessRunStatus): boolean {
-  return status === 'running' || status === 'self_healing';
-}
-
-/**
- * useHarnessSession — 按登录用户隔离的多会话并发后台运行 + 离开拦截护栏 + 断点中断恢复与重试状态机
+ * useHarnessSession（Facade 外观模式）：
+ * 对外保持统一简洁的会话状态机接口，内部职责已拆分为：
+ * - harness/types.ts          领域类型与默认值
+ * - harness/storage.ts        URL 与 localStorage 持久化适配器
+ * - harness/recovery.ts       纯函数中断自愈与历史裁剪状态机
+ * - harness/stream-reducer.ts 按事件类型注册的 SSE 分发器（Strategy Map）
+ * - harness/useAdsSyncWatcher.ts 后台异步报表轮询 Hook
  */
 export function useHarnessSession(userId: string | null, onArtifactReady?: () => void) {
   const [modelRegistry, setModelRegistryState] = useState<ModelRegistryState>(DEFAULT_REGISTRY);
@@ -356,14 +63,9 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
   const [activeModelId, setActiveModelId] = useState<string>(BUILTIN_DEMO_MODEL.id);
   const [hydrated, setHydrated] = useState(false);
 
-  /** 每个会话独立的运行态（支持切走会话后原会话继续在后台流式生成与自动出队） */
   const [runtimeBySession, setRuntimeBySession] = useState<Record<string, SessionRuntime>>({});
-  /** 存在未读新消息/新审批/新结果的会话 ID 列表（用户点开对应会话后清除） */
   const [unreadSessionIds, setUnreadSessionIds] = useState<string[]>([]);
-  /** 后台 Amazon Ads 30 天报表异步同步监听（同步完成后主动推送 Agent 消息提醒用户） */
-  const [watchingAdsSync, setWatchingAdsSync] = useState(false);
 
-  const watchingAdsSyncSessionIdRef = useRef<string | null>(null);
   const sessionsRef = useRef<HarnessSessionRecord[]>(sessions);
   sessionsRef.current = sessions;
 
@@ -412,16 +114,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     };
   }, [activeSessionId, runtimeBySession, activeSession?.pendingApprovalBatch]);
 
-  const messages = activeSession?.messages ?? [];
-  const traces = activeSession?.traces ?? [];
-  const checkpoints = activeSession?.checkpoints ?? [];
-  const pendingApprovalBatch = activeSession?.pendingApprovalBatch ?? null;
-  const artifact = activeSession?.artifact ?? null;
-  const totalTokens = activeSession?.totalTokens ?? 0;
-  const status = activeRuntime.status;
-  const isCompacting = activeRuntime.isCompacting;
-  const queuedPrompts = activeRuntime.queuedPrompts;
-
   const runningSessionIds = useMemo(() => {
     const ids: string[] = [];
     for (const [sid, rt] of Object.entries(runtimeBySession)) {
@@ -431,8 +123,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     }
     return ids;
   }, [runtimeBySession]);
-
-  const runningSessionId = runningSessionIds[0] ?? null;
 
   /** 防抖持久化指定会话至服务端 D1（按 sessionId 独立防抖，后台会话互不覆盖） */
   const schedulePersistSession = useCallback(
@@ -510,7 +200,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [schedulePersistSession]
   );
 
-  /** 按 sessionId 更新运行态 */
+  /** 按 sessionId 更新瞬时运行态 */
   const updateRuntimeById = useCallback(
     (sessionId: string, updater: (prev: SessionRuntime) => SessionRuntime) => {
       setRuntimeBySession((prev) => {
@@ -538,6 +228,12 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     }
   }, []);
 
+  const adsSyncWatcher = useAdsSyncWatcher({
+    userId,
+    updateSessionById,
+    markUnreadIfBackground,
+  });
+
   const abortSessionRun = useCallback((sessionId: string, reason: AbortReason) => {
     const controller = abortControllersRef.current.get(sessionId);
     if (!controller) return;
@@ -556,7 +252,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     activeRunMsgIdRef.current.clear();
   }, []);
 
-  /** 解析指定会话对应的模型配置（后台会话独立使用自身绑定的模型） */
   const resolveModelForSession = useCallback((sessionId: string): ModelProfile => {
     const sess =
       latestSessionMapRef.current.get(sessionId) ??
@@ -582,7 +277,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [resolveModelForSession]
   );
 
-  /** 切换当前模型（若在已有会话中，同步更新该会话绑定的 modelId） */
   const selectActiveModelId = useCallback(
     (modelId: string) => {
       setActiveModelId(modelId);
@@ -594,7 +288,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [updateSessionById]
   );
 
-  /** 保存多模型配置至服务端 SQLite（空 API Key 自动保留原值，前端只接收脱敏结果） */
   const saveModelRegistry = useCallback(
     async (payload: ModelRegistrySavePayload): Promise<ModelRegistryState> => {
       const res = await fetch('/api/models', {
@@ -620,15 +313,8 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     []
   );
 
-  // 一次性清理旧版未登录时期的浏览器本地缓存，避免残留明文 API Key 或历史会话
   useEffect(() => {
-    try {
-      window.localStorage.removeItem('sellbino_harness_config_v1');
-      window.localStorage.removeItem('sellbino_model_profiles_v2');
-      window.localStorage.removeItem('sellbino_sessions_v1');
-    } catch {
-      // ignore
-    }
+    clearLegacyLocalCaches();
   }, []);
 
   // 护栏 1：任意会话正在处理中时，关闭/刷新标签页弹出浏览器原生确认框拦截
@@ -643,20 +329,17 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasAnyRunningSession]);
 
-  // 护栏 2：若用户仍强行关闭/刷新页面，在 pagehide 时立刻将运行中会话标为已中断并 keepalive 落盘 + abort
+  // 护栏 2：用户强行关闭/刷新页面时，将运行中会话标为已中断并 keepalive 落盘 + abort
   useEffect(() => {
     if (!userId) return;
     const handlePageHide = () => {
       const activeIds = Array.from(abortControllersRef.current.keys());
-      if (activeIds.length === 0) return;
-
       for (const sid of activeIds) {
         const timer = persistTimersRef.current.get(sid);
         if (timer !== undefined) {
           window.clearTimeout(timer);
           persistTimersRef.current.delete(sid);
         }
-
         const current =
           latestSessionMapRef.current.get(sid) ??
           sessionsRef.current.find((s) => s.id === sid);
@@ -687,33 +370,25 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [userId, abortSessionRun]);
 
-  // 组件卸载时清理定时器与活动请求
+  // 卸载清理
   useEffect(() => {
     return () => {
-      for (const timer of persistTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
+      for (const timer of persistTimersRef.current.values()) window.clearTimeout(timer);
       persistTimersRef.current.clear();
-      for (const timer of dequeueTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
+      for (const timer of dequeueTimersRef.current.values()) window.clearTimeout(timer);
       dequeueTimersRef.current.clear();
       dequeuingSessionsRef.current.clear();
       abortAllRuns('unload');
     };
   }, [abortAllRuns]);
 
-  // 登录态就绪或切换账号时，从服务端按 userId 拉取脱敏模型列表与历史会话
+  // 登录态就绪或切换账号时，从服务端拉取脱敏模型列表与历史会话
   useEffect(() => {
     if (!userId) {
       abortAllRuns('logout');
-      for (const timer of persistTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
+      for (const timer of persistTimersRef.current.values()) window.clearTimeout(timer);
       persistTimersRef.current.clear();
-      for (const timer of dequeueTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
+      for (const timer of dequeueTimersRef.current.values()) window.clearTimeout(timer);
       dequeueTimersRef.current.clear();
       dequeuingSessionsRef.current.clear();
       latestSessionMapRef.current.clear();
@@ -726,8 +401,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       setRuntimeBySession({});
       runtimeBySessionRef.current = {};
       setUnreadSessionIds([]);
-      setWatchingAdsSync(false);
-      watchingAdsSyncSessionIdRef.current = null;
+      adsSyncWatcher.resetWatcher();
       setHydrated(false);
       return;
     }
@@ -745,13 +419,8 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
       if (modelsRes?.ok) {
         try {
-          const json = (await modelsRes.json()) as {
-            ok?: boolean;
-            registry?: ModelRegistryState;
-          };
-          if (json.ok && json.registry?.models?.length) {
-            loadedRegistry = json.registry;
-          }
+          const json = (await modelsRes.json()) as { ok?: boolean; registry?: ModelRegistryState };
+          if (json.ok && json.registry?.models?.length) loadedRegistry = json.registry;
         } catch {
           // ignore
         }
@@ -763,9 +432,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             ok?: boolean;
             sessions?: HarnessSessionRecord[];
           };
-          if (json.ok && Array.isArray(json.sessions)) {
-            loadedSessions = json.sessions;
-          }
+          if (json.ok && Array.isArray(json.sessions)) loadedSessions = json.sessions;
         } catch {
           // ignore
         }
@@ -773,14 +440,12 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
       if (cancelled) return;
 
-      // 冷启动自愈：将上次被强杀/崩溃中断的未完成会话自动标记为已中断并回写落盘
+      // 冷启动中断自愈
       const recoveredToPersist: HarnessSessionRecord[] = [];
       const sanitizedSessions = loadedSessions.map((sess) => {
         const { session: nextSess, recovered } = recoverInterruptedSession(sess);
         latestSessionMapRef.current.set(nextSess.id, nextSess);
-        if (recovered && nextSess.messages.length > 0) {
-          recoveredToPersist.push(nextSess);
-        }
+        if (recovered && nextSess.messages.length > 0) recoveredToPersist.push(nextSess);
         return nextSess;
       });
 
@@ -834,36 +499,17 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
       setHydrated(true);
 
-      // 仅当本机近期有明确由对话触发的异步广告报表任务时才续接监听，避免后台 Cron 自动同步误向历史会话发消息
-      const pendingSyncSid = loadPendingAdsSyncSessionId(userId);
-      const validPendingSyncSid =
-        pendingSyncSid && sanitizedSessions.some((s) => s.id === pendingSyncSid)
-          ? pendingSyncSid
-          : null;
-      if (validPendingSyncSid) {
-        try {
-          const syncRes = await fetch('/api/amazon/ads-sync');
-          if (syncRes.ok && !cancelled) {
-            const syncJson = (await syncRes.json()) as { ok?: boolean; status?: string };
-            if (syncJson.ok && syncJson.status === 'syncing') {
-              watchingAdsSyncSessionIdRef.current = validPendingSyncSid;
-              setWatchingAdsSync(true);
-            } else {
-              clearPendingAdsSyncSessionId(userId);
-            }
-          }
-        } catch {
-          // ignore
-        }
-      } else if (pendingSyncSid) {
-        clearPendingAdsSyncSessionId(userId);
-      }
+      await adsSyncWatcher.resumeIfPending(
+        new Set(sanitizedSessions.map((s) => s.id)),
+        () => cancelled
+      );
     }
 
     void hydrate();
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, abortAllRuns]);
 
   const saveCheckpointForSession = useCallback(
@@ -885,317 +531,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       }));
     },
     [updateSessionById]
-  );
-
-  const applyStreamEventForSession = useCallback(
-    (
-      sessionId: string,
-      event: HarnessStreamEvent,
-      assistantMsgId: string,
-      checkpointLabel?: string
-    ) => {
-      switch (event.type) {
-        case 'thought':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            traces: [
-              ...s.traces,
-              {
-                id: `tr-${Date.now()}-${Math.random()}`,
-                stepIndex: event.stepIndex,
-                type: 'thought',
-                title: event.title,
-                detail: event.content,
-                timestamp: Date.now(),
-                status: 'running',
-              },
-            ],
-          }));
-          break;
-
-        case 'tool_start':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            messages: s.messages.map((m) =>
-              m.id === assistantMsgId
-                ? { ...m, toolCalls: [...(m.toolCalls ?? []), event.call] }
-                : m
-            ),
-            traces: [
-              ...s.traces,
-              {
-                id: `tr-${event.call.callId}`,
-                stepIndex: event.stepIndex,
-                type: 'tool_call',
-                title: `调用工具：${event.call.toolName}`,
-                detail: `权限等级: ${event.call.riskLevel} | 入参: ${JSON.stringify(event.call.args)}`,
-                timestamp: Date.now(),
-                status: 'running',
-              },
-            ],
-          }));
-          break;
-
-        case 'tool_result':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            messages: s.messages.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    toolCalls: (m.toolCalls ?? []).map((tc) =>
-                      tc.callId === event.callId
-                        ? {
-                            ...tc,
-                            status: 'completed',
-                            result: event.result,
-                            durationMs: event.durationMs,
-                            uiComponent: event.uiComponent ?? tc.uiComponent,
-                          }
-                        : tc
-                    ),
-                  }
-                : m
-            ),
-            traces: s.traces.map((t) =>
-              t.id === `tr-${event.callId}`
-                ? {
-                    ...t,
-                    status: 'success',
-                    detail: t.detail
-                      ? `${t.detail} | 耗时: ${event.durationMs}ms`
-                      : `耗时: ${event.durationMs}ms`,
-                  }
-                : t
-            ),
-          }));
-          // 若工具触发了后台 Amazon Ads 异步报表同步，则精准绑定该 sessionId 开启后台监听
-          if (
-            event.result &&
-            typeof event.result === 'object' &&
-            (event.result as { adsSyncStatus?: string }).adsSyncStatus === 'syncing'
-          ) {
-            watchingAdsSyncSessionIdRef.current = sessionId;
-            savePendingAdsSyncSessionId(userId, sessionId);
-            setWatchingAdsSync(true);
-          }
-          break;
-
-        case 'approvals_required':
-          updateRuntimeById(sessionId, (rt) => ({ ...rt, status: 'waiting_approval' }));
-          updateSessionById(
-            sessionId,
-            (s) => ({
-              ...s,
-              pendingApprovalBatch: event.batch,
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId ? { ...m, streaming: false } : m
-              ),
-              traces: [
-                ...s.traces.map((t) => (t.status === 'running' ? { ...t, status: 'success' as const } : t)),
-                {
-                  id: `tr-appr-${event.batch.resumeToken}`,
-                  stepIndex: event.stepIndex,
-                  type: 'approval',
-                  title: `HITL 批量挂起审批（${event.batch.approvals.length} 项）`,
-                  detail: event.batch.approvals.map((a) => a.toolName).join(' + '),
-                  timestamp: Date.now(),
-                  status: 'paused',
-                },
-              ],
-            }),
-            { immediatePersist: true }
-          );
-          markUnreadIfBackground(sessionId);
-          setTimeout(
-            () => saveCheckpointForSession(sessionId, `批量审批前 (${event.batch.approvals.length} 项)`),
-            50
-          );
-          break;
-
-        case 'sandbox_artifact':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            artifact: event.artifact,
-          }));
-          if (activeSessionIdRef.current === sessionId) {
-            onArtifactReady?.();
-          }
-          break;
-
-        case 'session_renamed':
-          if (event.title) {
-            const nextTitle = event.title;
-            updateSessionById(
-              sessionId,
-              (s) => ({
-                ...s,
-                title: nextTitle,
-              }),
-              { immediatePersist: true }
-            );
-          }
-          break;
-
-        case 'text_delta':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            messages: s.messages.map((m) =>
-              m.id === assistantMsgId ? { ...m, content: m.content + event.delta } : m
-            ),
-          }));
-          break;
-
-        case 'token_usage':
-          updateSessionById(sessionId, (s) => ({
-            ...s,
-            totalTokens: s.totalTokens + event.tokens,
-          }));
-          break;
-
-        case 'context_compacted': {
-          const boundaryMsg: HarnessMessage = {
-            id: `cmp-mid-${Date.now()}`,
-            role: 'assistant',
-            createdAt: Date.now(),
-            isCompactionBoundary: true,
-            content: `[运行中途已自动优化上下文 · ${event.beforeTokens.toLocaleString()} → ${event.afterTokens.toLocaleString()} Tokens]\n${event.summary}`,
-          };
-          updateSessionById(sessionId, (s) => {
-            const idx = s.messages.findIndex((m) => m.id === assistantMsgId);
-            const nextMessages =
-              idx === -1
-                ? [...s.messages, boundaryMsg]
-                : [...s.messages.slice(0, idx), boundaryMsg, ...s.messages.slice(idx)];
-            return {
-              ...s,
-              messages: nextMessages,
-              totalTokens: event.afterTokens,
-              traces: [
-                ...s.traces,
-                {
-                  id: `tr-mid-compact-${Date.now()}`,
-                  stepIndex: event.stepIndex,
-                  type: 'thought',
-                  title: '中途自动优化上下文完成',
-                  detail: `上下文已从 ${event.beforeTokens.toLocaleString()} Tokens 压缩至 ${event.afterTokens.toLocaleString()} Tokens，推理循环继续执行。`,
-                  timestamp: Date.now(),
-                  status: 'success',
-                },
-              ],
-            };
-          });
-          break;
-        }
-
-        case 'guardrail_triggered':
-          updateRuntimeById(sessionId, (rt) => ({ ...rt, status: 'halted_guardrail' }));
-          updateSessionById(
-            sessionId,
-            (s) => ({
-              ...s,
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId ? { ...m, streaming: false } : m
-              ),
-              traces: [
-                ...s.traces.map((t) => (t.status === 'running' ? { ...t, status: 'warning' as const } : t)),
-                {
-                  id: `tr-guard-${Date.now()}`,
-                  stepIndex: s.traces.length + 1,
-                  type: 'guardrail',
-                  title: `护栏熔断 [${event.code}]`,
-                  detail: event.reason,
-                  timestamp: Date.now(),
-                  status: 'error',
-                },
-              ],
-            }),
-            { immediatePersist: true }
-          );
-          markUnreadIfBackground(sessionId);
-          break;
-
-        case 'run_completed':
-          updateRuntimeById(sessionId, (rt) => ({
-            ...rt,
-            status: rt.status === 'halted_guardrail' ? rt.status : 'completed',
-          }));
-          updateSessionById(
-            sessionId,
-            (s) => ({
-              ...s,
-              pendingApprovalBatch: null,
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId
-                  ? {
-                      ...m,
-                      streaming: false,
-                      interrupted: false,
-                      followups:
-                        event.followups && event.followups.length > 0
-                          ? event.followups
-                          : m.followups,
-                    }
-                  : m
-              ),
-              traces: [
-                ...s.traces.map((t) => (t.status === 'running' ? { ...t, status: 'success' as const } : t)),
-                {
-                  id: `tr-done-${Date.now()}`,
-                  stepIndex: s.traces.length + 1,
-                  type: 'final_answer',
-                  title: '执行环收敛完成',
-                  detail: `本轮消耗 ${event.totalTokens} Tokens`,
-                  timestamp: Date.now(),
-                  status: 'success',
-                },
-              ],
-            }),
-            { immediatePersist: true }
-          );
-          markUnreadIfBackground(sessionId);
-          setTimeout(
-            () => saveCheckpointForSession(sessionId, checkpointLabel ?? '任务完成快照'),
-            60
-          );
-          break;
-
-        case 'error':
-          updateRuntimeById(sessionId, (rt) => ({ ...rt, status: 'error' }));
-          updateSessionById(
-            sessionId,
-            (s) => ({
-              ...s,
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId
-                  ? {
-                      ...m,
-                      streaming: false,
-                      isError: true,
-                      content: m.content
-                        ? `${m.content}\n\n❌ ${event.message}`
-                        : `❌ ${event.message}`,
-                    }
-                  : m
-              ),
-              traces: s.traces.map((t) =>
-                t.status === 'running' ? { ...t, status: 'error' as const } : t
-              ),
-            }),
-            { immediatePersist: true }
-          );
-          markUnreadIfBackground(sessionId);
-          break;
-      }
-    },
-    [
-      markUnreadIfBackground,
-      onArtifactReady,
-      saveCheckpointForSession,
-      updateRuntimeById,
-      updateSessionById,
-      userId,
-    ]
   );
 
   const executeRequestForSession = useCallback(
@@ -1249,10 +584,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
           updateRuntimeById(sessionId, (rt) => ({ ...rt, status: 'idle' }));
           updateSessionById(
             sessionId,
-            (s) => ({
-              ...s,
-              messages: s.messages.filter((m) => m.id !== assistantMsgId),
-            }),
+            (s) => ({ ...s, messages: s.messages.filter((m) => m.id !== assistantMsgId) }),
             { skipPersist: true }
           );
           notifyUnauthorized();
@@ -1284,11 +616,22 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             ) {
               terminalEventReceived = true;
             }
-            applyStreamEventForSession(sessionId, event, assistantMsgId, opts?.checkpointLabel);
+            dispatchStreamEvent(event, {
+              sessionId,
+              assistantMsgId,
+              checkpointLabel: opts?.checkpointLabel,
+              isActiveSession: () => activeSessionIdRef.current === sessionId,
+              updateSession: (updater, updateOpts) => updateSessionById(sessionId, updater, updateOpts),
+              updateRuntime: (updater) => updateRuntimeById(sessionId, updater),
+              markUnreadIfBackground: () => markUnreadIfBackground(sessionId),
+              saveCheckpoint: (label) => saveCheckpointForSession(sessionId, label),
+              onArtifactReady,
+              onAdsSyncStarted: adsSyncWatcher.startWatching,
+            });
           }
         }
 
-        // 兜底：若 SSE 提前 EOF 却没收到任何终结事件（例如网关超时、服务端重启），避免状态永久卡死在 running
+        // 兜底：若 SSE 提前 EOF 却没收到终结事件，避免状态永久卡死在 running
         if (!terminalEventReceived && !controller.signal.aborted) {
           updateRuntimeById(sessionId, (rt) => ({ ...rt, status: 'error' }));
           updateSessionById(
@@ -1306,15 +649,11 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       } catch (err) {
         const abortReason = abortReasonsRef.current.get(controller);
         if (err instanceof Error && err.name === 'AbortError') {
-          // 主动引导中断 / 手动停止 / 回滚 / 删除 / 登出 / 页面卸载：由对应触发方接管状态，不报红错
           if (abortReason === 'steer') {
-            // 若上轮占位助手消息完全为空，直接清理掉；若已有部分内容或工具卡片，则收尾 streaming 标记
             updateSessionById(sessionId, (s) => ({
               ...s,
               messages: s.messages
-                .map((m) =>
-                  m.id === assistantMsgId ? { ...m, streaming: false } : m
-                )
+                .map((m) => (m.id === assistantMsgId ? { ...m, streaming: false } : m))
                 .filter(
                   (m) =>
                     !(
@@ -1362,14 +701,15 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       }
     },
     [
-      applyStreamEventForSession,
+      adsSyncWatcher.startWatching,
       markUnreadIfBackground,
+      onArtifactReady,
+      saveCheckpointForSession,
       updateRuntimeById,
       updateSessionById,
     ]
   );
 
-  /** 语义级上下文优化（按 sessionId 独立执行） */
   const runContextCompactionForSession = useCallback(
     async (
       sessionId: string,
@@ -1410,8 +750,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
         };
         if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
 
-        const latestSess =
-          latestSessionMapRef.current.get(sessionId) ?? currentSess;
+        const latestSess = latestSessionMapRef.current.get(sessionId) ?? currentSess;
         const afterTokens =
           json.compactedTokens ?? Math.max(300, Math.round(latestSess.totalTokens * 0.2));
         const boundaryMsg: HarnessMessage = {
@@ -1463,7 +802,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [buildPayloadConfigForSession, saveCheckpointForSession, updateRuntimeById, updateSessionById]
   );
 
-  /** 内部真正向指定会话派发一条用户消息 */
   const dispatchPromptForSession = useCallback(
     (targetSessionId: string | null, trimmed: string, isSteer = false) => {
       void (async () => {
@@ -1506,9 +844,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
         if (shouldAutoCompact) {
           const compacted = await runContextCompactionForSession(sessionId, 'auto');
-          if (compacted) {
-            effectiveHistory = compacted;
-          }
+          if (compacted) effectiveHistory = compacted;
         }
 
         const userMsg: HarnessMessage = {
@@ -1562,16 +898,9 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     ]
   );
 
-  /**
-   * 发送消息（仅作用于当前会话，完全不影响其他后台运行中的会话）：
-   * - 空闲态：直接执行
-   * - 当前会话处理中 + 默认 Enter：优雅进入该会话的待发队列（Queue）
-   * - 当前会话处理中 + Cmd/Ctrl+Enter（steerNow=true）：仅中断当前会话并作为引导发出
-   */
   const sendPrompt = (text: string, opts?: { steerNow?: boolean }) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-
     const sid = activeSessionIdRef.current;
 
     if (trimmed.toLowerCase() === '/compact') {
@@ -1603,7 +932,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     dispatchPromptForSession(sid, trimmed, false);
   };
 
-  /** 手动停止当前会话正在进行的生成（保留已获取的工具卡片与部分内容，并支持一键重试） */
   const stopCurrentRun = useCallback(() => {
     const sid = activeSessionIdRef.current;
     if (!sid) return;
@@ -1612,10 +940,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
     const msgId = activeRunMsgIdRef.current.get(sid);
     abortSessionRun(sid, 'manual_stop');
-    updateRuntimeById(sid, (prev) => ({
-      ...prev,
-      status: 'idle',
-    }));
+    updateRuntimeById(sid, (prev) => ({ ...prev, status: 'idle' }));
     updateSessionById(
       sid,
       (s) => applyInterruptedStateToSession(s, '已手动停止本次推理', msgId),
@@ -1623,12 +948,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     );
   }, [abortSessionRun, updateRuntimeById, updateSessionById]);
 
-  /**
-   * 重试被中断或出错的助手消息（仅作用于当前会话）：
-   * - 若该条消息已有 completed 工具调用（如 7 张卡片已拉完、在 Step 2 汇总时中断），
-   *   则保留已渲染的卡片与数据缓存，直接续跑 Step 2 结论，避免重复拉取亚马逊接口；
-   * - 若尚无已完成工具，则移除该残缺/报错消息并原样重跑上一条用户指令。
-   */
   const retryMessage = useCallback(
     (messageId: string) => {
       const sid = activeSessionIdRef.current;
@@ -1651,7 +970,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       );
 
       if (completedTools.length > 0) {
-        // 保留已完成工具卡片，清理中断/错误标记，直接基于缓存数据续跑结论
         const cleanedTarget: HarnessMessage = {
           ...targetMsg,
           streaming: false,
@@ -1663,10 +981,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             : targetMsg.content,
           toolCalls: completedTools,
         };
-        const keptMessages = [
-          ...currentSess.messages.slice(0, msgIdx),
-          cleanedTarget,
-        ];
+        const keptMessages = [...currentSess.messages.slice(0, msgIdx), cleanedTarget];
         const continuationPrompt =
           '上一轮在工具数据拉取完成后被中断，请直接基于上述历史中已获取的工具数据缓存继续分析并给出最终结论，无需重复调用已完成的只读工具。';
 
@@ -1706,17 +1021,14 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
       const prevMsg = msgIdx > 0 ? currentSess.messages[msgIdx - 1] : null;
       const messagesWithoutBroken = currentSess.messages.slice(0, msgIdx);
-
-      let promptToRun: string;
-      let historyForLlm: HarnessMessage[];
-
-      if (prevMsg?.role === 'user' && prevMsg.content.trim().length > 0) {
-        promptToRun = prevMsg.content;
-        historyForLlm = buildEffectiveLlmHistory(currentSess.messages.slice(0, msgIdx - 1));
-      } else {
-        promptToRun = '上次分析或任务在执行途中被意外中断，请基于已有上下文继续完成并给出最终结论。';
-        historyForLlm = buildEffectiveLlmHistory(messagesWithoutBroken);
-      }
+      const promptToRun =
+        prevMsg?.role === 'user' && prevMsg.content.trim().length > 0
+          ? prevMsg.content
+          : '上次分析或任务在执行途中被意外中断，请基于已有上下文继续完成并给出最终结论。';
+      const historyForLlm =
+        prevMsg?.role === 'user' && prevMsg.content.trim().length > 0
+          ? buildEffectiveLlmHistory(currentSess.messages.slice(0, msgIdx - 1))
+          : buildEffectiveLlmHistory(messagesWithoutBroken);
 
       updateSessionById(
         sid,
@@ -1756,124 +1068,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [buildPayloadConfigForSession, executeRequestForSession, updateSessionById]
   );
 
-  /** 后台异步监听 Amazon Ads 报表同步进度：完成后按原会话精准推送通知 */
-  useEffect(() => {
-    if (!watchingAdsSync || !userId) return;
-
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const res = await fetch('/api/amazon/ads-sync');
-        if (!res.ok || cancelled) return;
-        if (res.status === 401) {
-          notifyUnauthorized();
-          return;
-        }
-        const json = (await res.json()) as {
-          ok?: boolean;
-          status?: 'idle' | 'syncing' | 'ready' | 'error';
-          error?: string;
-          summary?: {
-            totalAdSpend30d: number;
-            totalAdSales30d: number;
-            blendedAcos: number;
-            startDate: string;
-            endDate: string;
-          };
-        };
-        if (cancelled) return;
-
-        if (json.status === 'ready' && json.summary) {
-          setWatchingAdsSync(false);
-          clearPendingAdsSyncSessionId(userId);
-          const s = json.summary;
-          const targetSessionId = watchingAdsSyncSessionIdRef.current;
-          watchingAdsSyncSessionIdRef.current = null;
-
-          if (!targetSessionId) return;
-
-          const proactiveMsg: HarnessMessage = {
-            id: `ast-sync-${Date.now()}`,
-            role: 'assistant',
-            createdAt: Date.now(),
-            content:
-              `**亚马逊近 30 天广告归因报表已同步完成**（统计周期 \`${s.startDate} ~ ${s.endDate}\`）：\n\n` +
-              `- **全店广告花费**：\`$${s.totalAdSpend30d.toLocaleString()}\`\n` +
-              `- **广告归因销售额**：\`$${s.totalAdSales30d.toLocaleString()}\`\n` +
-              `- **综合广告 ACOS**：\`${s.blendedAcos}%\`\n\n` +
-              `数据已缓存 6 小时，是否需要我结合最新广告数据为你重新做一次完整的店铺早检？`,
-            followups: [
-              '结合最新广告数据重新做一次店铺早检',
-              '排查 ACOS 偏高的 SKU 并给出调价建议',
-            ],
-          };
-
-          updateSessionById(
-            targetSessionId,
-            (sess) => ({
-              ...sess,
-              messages: [...sess.messages, proactiveMsg],
-              traces: [
-                ...sess.traces,
-                {
-                  id: `tr-sync-${Date.now()}`,
-                  stepIndex: sess.traces.length + 1,
-                  type: 'thought',
-                  title: '自主 Agent 通知：Amazon Ads 30 天归因报表已同步完成',
-                  detail: `广告花费 $${s.totalAdSpend30d} · 归因销售 $${s.totalAdSales30d} · ACOS ${s.blendedAcos}%`,
-                  timestamp: Date.now(),
-                  status: 'success',
-                },
-              ],
-            }),
-            { immediatePersist: true, bumpToTop: true }
-          );
-          markUnreadIfBackground(targetSessionId);
-        } else if (json.status === 'error') {
-          setWatchingAdsSync(false);
-          clearPendingAdsSyncSessionId(userId);
-          const targetSessionId = watchingAdsSyncSessionIdRef.current;
-          watchingAdsSyncSessionIdRef.current = null;
-          if (!targetSessionId) return;
-
-          updateSessionById(
-            targetSessionId,
-            (sess) => ({
-              ...sess,
-              messages: [
-                ...sess.messages,
-                {
-                  id: `ast-sync-err-${Date.now()}`,
-                  role: 'assistant',
-                  createdAt: Date.now(),
-                  isError: true,
-                  content: `后台同步亚马逊近 30 天广告报表时遇到异常：${json.error || '请稍后重试'}`,
-                },
-              ],
-            }),
-            { immediatePersist: true }
-          );
-          markUnreadIfBackground(targetSessionId);
-        } else if (json.status === 'idle') {
-          setWatchingAdsSync(false);
-          clearPendingAdsSyncSessionId(userId);
-          watchingAdsSyncSessionIdRef.current = null;
-        }
-      } catch {
-        // ignore transient network errors
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void poll();
-    }, 5000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [watchingAdsSync, userId, markUnreadIfBackground, updateSessionById]);
-
-  /** 任意会话当前轮收敛完成且该会话队列不为空时，独立自动出队执行下一条排队消息（不受 effect cleanup 误杀） */
+  // 任意会话收敛完成且队列不为空时，独立自动出队执行下一条排队消息
   useEffect(() => {
     for (const [sid, rt] of Object.entries(runtimeBySession)) {
       if (
@@ -1889,10 +1084,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
         const [nextPrompt, ...rest] = rt.queuedPrompts;
         dequeuingSessionsRef.current.add(sid);
-        updateRuntimeById(sid, (prev) => ({
-          ...prev,
-          queuedPrompts: rest,
-        }));
+        updateRuntimeById(sid, (prev) => ({ ...prev, queuedPrompts: rest }));
 
         const timer = window.setTimeout(() => {
           dequeueTimersRef.current.delete(sid);
@@ -1916,8 +1108,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
   const steerQueuedPrompt = (index: number) => {
     const sid = activeSessionIdRef.current;
     if (!sid) return;
-    const rt = runtimeBySessionRef.current[sid];
-    const target = rt?.queuedPrompts[index];
+    const target = runtimeBySessionRef.current[sid]?.queuedPrompts[index];
     if (!target) return;
     updateRuntimeById(sid, (prev) => ({
       ...prev,
@@ -2011,21 +1202,15 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       }),
       { immediatePersist: true }
     );
-    updateRuntimeById(sid, () => ({
-      status: 'idle',
-      isCompacting: false,
-      queuedPrompts: [],
-    }));
+    updateRuntimeById(sid, () => ({ status: 'idle', isCompacting: false, queuedPrompts: [] }));
   };
 
-  /** 新建会话：不中断其他正在后台运行的会话 */
   const createSession = () => {
     setActiveSessionId(null);
     syncSessionIdToUrl(null);
     setActiveModelId(resolvePreferredNewSessionModelId(modelRegistry, sessions, userId));
   };
 
-  /** 切换会话：不中断原会话，无缝保留后台运行态并在切回时自动恢复气泡与轨迹 */
   const switchSession = (sessionId: string) => {
     const target = sessionsRef.current.find((s) => s.id === sessionId);
     if (!target) return;
@@ -2129,7 +1314,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
         };
         if (!json.ok || !Array.isArray(json.sessions)) return;
 
-        // 保留本地正在后台运行的会话实时内存态，防止刷新列表覆盖流式进度
         const merged = json.sessions.map((remote) => {
           if (abortControllersRef.current.has(remote.id)) {
             return latestSessionMapRef.current.get(remote.id) ?? remote;
@@ -2139,7 +1323,6 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
           return recovered;
         });
 
-        // 若有本地刚创建、尚未落盘的运行中会话，也一并保留
         for (const local of sessionsRef.current) {
           if (!merged.some((m) => m.id === local.id) && abortControllersRef.current.has(local.id)) {
             merged.unshift(local);
@@ -2178,18 +1361,18 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     sessions,
     activeSessionId,
     hydrated,
-    runningSessionId,
+    runningSessionId: runningSessionIds[0] ?? null,
     runningSessionIds,
     unreadSessionIds,
-    messages,
-    traces,
-    checkpoints,
-    pendingApprovalBatch,
-    artifact,
-    status,
-    isCompacting,
-    totalTokens,
-    queuedPrompts,
+    messages: activeSession?.messages ?? [],
+    traces: activeSession?.traces ?? [],
+    checkpoints: activeSession?.checkpoints ?? [],
+    pendingApprovalBatch: activeSession?.pendingApprovalBatch ?? null,
+    artifact: activeSession?.artifact ?? null,
+    status: activeRuntime.status,
+    isCompacting: activeRuntime.isCompacting,
+    totalTokens: activeSession?.totalTokens ?? 0,
+    queuedPrompts: activeRuntime.queuedPrompts,
     sendPrompt,
     stopCurrentRun,
     retryMessage,

@@ -3,44 +3,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ChevronUp,
   Copy,
   Loader2,
-  LogOut,
-  Monitor,
-  Moon,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Plus,
-  SlidersHorizontal,
-  Sun,
   Trash2,
-  User as UserIcon,
-  UserCog,
-  Users,
   X,
 } from 'lucide-react';
 import { ClientAuthUser } from '@/hooks/useAuth';
 import { HarnessSessionRecord } from '@/hooks/useHarnessSession';
 import { ThemePreference } from '@/hooks/useTheme';
-import { Tooltip } from './Tooltip';
 import { ConfirmPopover } from './ConfirmPopover';
-
-const MOBILE_THEME_OPTIONS: Array<{
-  value: ThemePreference;
-  label: string;
-  icon: React.ReactNode;
-}> = [
-  { value: 'light', label: '浅色', icon: <Sun className="w-3 h-3" /> },
-  { value: 'dark', label: '深色', icon: <Moon className="w-3 h-3" /> },
-  { value: 'system', label: '跟随系统', icon: <Monitor className="w-3 h-3" /> },
-];
+import { MobileContextMenu } from './sidebar/MobileContextMenu';
+import { MobileUserMenu } from './sidebar/MobileUserMenu';
+import { Tooltip } from './Tooltip';
 
 /**
  * 极简可折叠毛玻璃多会话侧边栏（桌面常驻 + 移动端滑出抽屉）
- * 支持三点悬浮菜单（重命名 / 复制副本 / 删除），点击外部自动关闭。
+ * - 桌面端：未悬停显示运行/未读状态 icon，悬停/展开菜单时同槽位切换为三点菜单；
+ * - 移动端：隐藏三点按钮，长按会话项按手指坐标就近呼出操作菜单。
  */
 export function SessionSidebar({
   user,
@@ -88,7 +72,6 @@ export function SessionSidebar({
   onLogout?: () => void;
 }) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  /** 移动端长按会话呼出的跟随手指位置菜单 */
   const [mobileContextMenu, setMobileContextMenu] = useState<{
     session: HarnessSessionRecord;
     x: number;
@@ -115,9 +98,7 @@ export function SessionSidebar({
     touchStartRef.current = null;
   };
 
-  useEffect(() => {
-    return () => cancelLongPress();
-  }, []);
+  useEffect(() => () => cancelLongPress(), []);
 
   useEffect(() => {
     if (!mobileOpen) {
@@ -219,9 +200,7 @@ export function SessionSidebar({
                 }
               }}
               onContextMenu={(e) => {
-                if (isMobileDrawer && !isEditing) {
-                  e.preventDefault();
-                }
+                if (isMobileDrawer && !isEditing) e.preventDefault();
               }}
               onTouchStart={(e) => {
                 if (!isMobileDrawer || isEditing) return;
@@ -248,9 +227,12 @@ export function SessionSidebar({
                 if (!isMobileDrawer || !touchStartRef.current) return;
                 const touch = e.touches[0];
                 if (!touch) return;
-                const dx = touch.clientX - touchStartRef.current.x;
-                const dy = touch.clientY - touchStartRef.current.y;
-                if (Math.hypot(dx, dy) > 10) {
+                if (
+                  Math.hypot(
+                    touch.clientX - touchStartRef.current.x,
+                    touch.clientY - touchStartRef.current.y
+                  ) > 10
+                ) {
                   cancelLongPress();
                 }
               }}
@@ -307,25 +289,18 @@ export function SessionSidebar({
                 )}
               </div>
 
-              {!isEditing && (
-                isMobileDrawer ? (
-                  /* 移动端不显示三点图标，仅展示运行/未读状态图标，长按整行呼出菜单 */
+              {!isEditing &&
+                (isMobileDrawer ? (
                   (isRunning || isUnread) && (
                     <div className="w-5 h-5 flex items-center justify-center shrink-0">
                       {isRunning ? (
-                        <div title="后台生成中" className="inline-flex shrink-0">
-                          <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
-                        </div>
+                        <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
                       ) : (
-                        <span
-                          title="有新回复"
-                          className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0"
-                        />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0" />
                       )}
                     </div>
                   )
                 ) : (
-                  /* 桌面端同槽位无缝切换：未悬停显示状态 icon，悬停/展开菜单时切换为三点菜单 icon */
                   <div className="relative w-6 h-6 shrink-0 flex items-center justify-center">
                     {(isRunning || isUnread) && (
                       <div
@@ -368,8 +343,7 @@ export function SessionSidebar({
                       </Tooltip>
                     </div>
                   </div>
-                )
-              )}
+                ))}
 
               {!isMobileDrawer && menuOpen && (
                 <div
@@ -410,9 +384,6 @@ export function SessionSidebar({
                     type="button"
                     onClick={(e) => {
                       const rect = e.currentTarget.getBoundingClientRect();
-                      if (isMobileDrawer) {
-                        setOpenMenuId(null);
-                      }
                       setPendingDelete({ id: s.id, title: s.title, rect });
                     }}
                     style={{ color: 'var(--sb-danger)' }}
@@ -431,9 +402,6 @@ export function SessionSidebar({
       </div>
     </>
   );
-
-  const isDemo = user?.role === 'demo';
-  const isOwner = Boolean(user && !isDemo && user.isOwner !== false);
 
   const mobileDrawer =
     mobileOpen &&
@@ -455,249 +423,27 @@ export function SessionSidebar({
           className="w-[82vw] max-w-[300px] h-dvh flex flex-col overflow-hidden animate-sb-slide-left"
         >
           {renderSessionList(true)}
-
-          {/* 移动端会话抽屉底部：用户信息与账户/设置/主题/退出菜单 */}
           {user && (
-            <div data-mobile-user-menu="true" className="shrink-0 hairline-t p-2.5 space-y-2">
-              {mobileUserMenuOpen && (
-                <div
-                  style={{
-                    background: 'var(--sb-card-bg)',
-                    border: '0.5px solid var(--sb-card-border)',
-                  }}
-                  className="rounded-2xl p-2 space-y-1 animate-sb-enter"
-                >
-                  {isOwner && onOpenSettings && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileUserMenuOpen(false);
-                        onCloseMobile?.();
-                        onOpenSettings();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
-                      <span>系统设置</span>
-                    </button>
-                  )}
-
-                  {!isDemo && onOpenAccount && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileUserMenuOpen(false);
-                        onCloseMobile?.();
-                        onOpenAccount();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-                    >
-                      <UserCog className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
-                      <span>个人账户</span>
-                    </button>
-                  )}
-
-                  {isOwner && onOpenTeam && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileUserMenuOpen(false);
-                        onCloseMobile?.();
-                        onOpenTeam();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-                    >
-                      <Users className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
-                      <span>团队管理</span>
-                    </button>
-                  )}
-
-                  {onChangeThemePreference && (
-                    <div className="px-1.5 py-1">
-                      <div
-                        style={{
-                          background: 'var(--sb-pill-bg)',
-                          border: '0.5px solid var(--sb-card-border)',
-                        }}
-                        className="grid grid-cols-3 p-0.5 rounded-xl gap-0.5"
-                      >
-                        {MOBILE_THEME_OPTIONS.map((opt) => {
-                          const active = themePreference === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => onChangeThemePreference(opt.value)}
-                              style={{
-                                background: active ? 'var(--sb-pill-active-bg)' : 'transparent',
-                              }}
-                              className={`inline-flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg text-[10px] font-medium transition cursor-pointer ${
-                                active ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-                              }`}
-                            >
-                              {opt.icon}
-                              <span>{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {onLogout && (
-                    <>
-                      <div className="my-1 hairline-b" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileUserMenuOpen(false);
-                          onCloseMobile?.();
-                          onLogout();
-                        }}
-                        style={{ color: 'var(--sb-danger)' }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium hover:bg-rose-500/10 transition cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>退出登录</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setMobileUserMenuOpen((v) => !v)}
-                className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-400/10 flex items-center justify-between gap-2 transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                    className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-                  >
-                    <UserIcon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 text-left">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold text-[var(--sb-text)] truncate">
-                        {user.displayName}
-                      </span>
-                      <span
-                        style={
-                          isDemo
-                            ? undefined
-                            : isOwner
-                            ? { background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }
-                            : { background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }
-                        }
-                        className={`px-1.5 py-0.2 rounded text-[10px] font-medium shrink-0 ${
-                          isDemo ? 'bg-amber-500/15 text-amber-500' : ''
-                        }`}
-                      >
-                        {isDemo ? '演示' : isOwner ? '主账号' : '子账号'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-[var(--sb-text-subtle)] truncate">
-                      @{user.username}
-                    </div>
-                  </div>
-                </div>
-                <ChevronUp
-                  className={`w-3.5 h-3.5 text-[var(--sb-text-subtle)] transition-transform duration-150 shrink-0 ${
-                    mobileUserMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            </div>
+            <MobileUserMenu
+              user={user}
+              open={mobileUserMenuOpen}
+              themePreference={themePreference}
+              onToggleOpen={() => setMobileUserMenuOpen((v) => !v)}
+              onCloseAll={() => {
+                setMobileUserMenuOpen(false);
+                onCloseMobile?.();
+              }}
+              onChangeThemePreference={onChangeThemePreference}
+              onOpenSettings={onOpenSettings}
+              onOpenAccount={onOpenAccount}
+              onOpenTeam={onOpenTeam}
+              onLogout={onLogout}
+            />
           )}
         </aside>
       </div>,
       document.body
     );
-
-  /** 移动端长按菜单（按手指按压坐标就近弹出并自动防越界） */
-  const mobileLongPressMenu =
-    mobileContextMenu &&
-    typeof document !== 'undefined' &&
-    (() => {
-      const menuW = 148;
-      const menuH = 128;
-      const pad = 12;
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-      const left = Math.max(pad, Math.min(vw - menuW - pad, mobileContextMenu.x - menuW / 2));
-      const openUpward = mobileContextMenu.y + menuH + 16 > vh;
-      const top = openUpward
-        ? Math.max(pad, mobileContextMenu.y - menuH - 10)
-        : Math.min(vh - menuH - pad, mobileContextMenu.y + 10);
-      const target = mobileContextMenu.session;
-
-      return createPortal(
-        <div
-          data-session-menu="true"
-          onClick={() => setMobileContextMenu(null)}
-          onTouchStart={(e) => {
-            if (e.target === e.currentTarget) {
-              setMobileContextMenu(null);
-            }
-          }}
-          className="fixed inset-0 z-[70] bg-black/15"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'fixed',
-              top,
-              left,
-              width: menuW,
-              background: 'var(--sb-bg)',
-              border: '0.5px solid var(--sb-panel-border)',
-              boxShadow: '0 14px 36px -8px rgba(15, 23, 42, 0.34)',
-            }}
-            className="rounded-xl p-1 animate-sb-enter"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setMobileContextMenu(null);
-                setEditingId(target.id);
-                setEditingDraft(target.title);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--sb-text)] active:bg-slate-400/15 transition cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5 opacity-75" />
-              重命名
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileContextMenu(null);
-                onDuplicate(target.id);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--sb-text)] active:bg-slate-400/15 transition cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5 opacity-75" />
-              复制副本
-            </button>
-            <div className="my-1 hairline-b" />
-            <button
-              type="button"
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setMobileContextMenu(null);
-                setPendingDelete({ id: target.id, title: target.title, rect });
-              }}
-              style={{ color: 'var(--sb-danger)' }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs active:bg-rose-500/15 transition cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              删除会话
-            </button>
-          </div>
-        </div>,
-        document.body
-      );
-    })();
 
   const deleteConfirmPopover = (
     <ConfirmPopover
@@ -712,12 +458,27 @@ export function SessionSidebar({
       tone="danger"
       onCancel={() => setPendingDelete(null)}
       onConfirm={() => {
-        if (pendingDelete) {
-          onDelete(pendingDelete.id);
-        }
+        if (pendingDelete) onDelete(pendingDelete.id);
         setPendingDelete(null);
         setOpenMenuId(null);
       }}
+    />
+  );
+
+  const mobileLongPressMenu = mobileContextMenu && (
+    <MobileContextMenu
+      session={mobileContextMenu.session}
+      x={mobileContextMenu.x}
+      y={mobileContextMenu.y}
+      onClose={() => setMobileContextMenu(null)}
+      onRename={(target) => {
+        setEditingId(target.id);
+        setEditingDraft(target.title);
+      }}
+      onDuplicate={onDuplicate}
+      onRequestDelete={(target, rect) =>
+        setPendingDelete({ id: target.id, title: target.title, rect })
+      }
     />
   );
 
