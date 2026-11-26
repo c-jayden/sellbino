@@ -98,6 +98,55 @@ const DEFAULT_REGISTRY: ModelRegistryState = {
 };
 
 const LAST_FIRST_MSG_MODEL_PREFIX = 'sellbino_last_session_model_v1';
+const PENDING_ADS_SYNC_SESSION_PREFIX = 'sellbino_pending_ads_sync_session_v1';
+const PENDING_ADS_SYNC_TTL_MS = 60 * 60 * 1000; // 60 分钟有效期，避免历史旧会话被后台 Cron 同步误发通知
+
+function pendingAdsSyncStorageKey(userId: string | null): string {
+  return userId
+    ? `${PENDING_ADS_SYNC_SESSION_PREFIX}_${userId}`
+    : PENDING_ADS_SYNC_SESSION_PREFIX;
+}
+
+function loadPendingAdsSyncSessionId(userId: string | null): string | null {
+  if (typeof window === 'undefined' || !userId) return null;
+  try {
+    const raw = window.localStorage.getItem(pendingAdsSyncStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { sessionId?: string; createdAt?: number };
+    if (
+      !parsed?.sessionId ||
+      typeof parsed.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > PENDING_ADS_SYNC_TTL_MS
+    ) {
+      window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
+      return null;
+    }
+    return parsed.sessionId;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingAdsSyncSessionId(userId: string | null, sessionId: string) {
+  if (typeof window === 'undefined' || !userId || !sessionId) return;
+  try {
+    window.localStorage.setItem(
+      pendingAdsSyncStorageKey(userId),
+      JSON.stringify({ sessionId, createdAt: Date.now() })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function clearPendingAdsSyncSessionId(userId: string | null) {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
+  } catch {
+    // ignore
+  }
+}
 
 function lastSessionModelStorageKey(userId: string | null): string {
   return userId ? `${LAST_FIRST_MSG_MODEL_PREFIX}_${userId}` : LAST_FIRST_MSG_MODEL_PREFIX;
@@ -780,19 +829,29 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
       setHydrated(true);
 
-      // 登录后自动检查该账号是否有未收尾的亚马逊广告后台报表任务（无缝续接）
-      try {
-        const syncRes = await fetch('/api/amazon/ads-sync');
-        if (syncRes.ok && !cancelled) {
-          const syncJson = (await syncRes.json()) as { ok?: boolean; status?: string };
-          if (syncJson.ok && syncJson.status === 'syncing') {
-            watchingAdsSyncSessionIdRef.current =
-              matched?.id ?? sanitizedSessions[0]?.id ?? null;
-            setWatchingAdsSync(true);
+      // 仅当本机近期有明确由对话触发的异步广告报表任务时才续接监听，避免后台 Cron 自动同步误向历史会话发消息
+      const pendingSyncSid = loadPendingAdsSyncSessionId(userId);
+      const validPendingSyncSid =
+        pendingSyncSid && sanitizedSessions.some((s) => s.id === pendingSyncSid)
+          ? pendingSyncSid
+          : null;
+      if (validPendingSyncSid) {
+        try {
+          const syncRes = await fetch('/api/amazon/ads-sync');
+          if (syncRes.ok && !cancelled) {
+            const syncJson = (await syncRes.json()) as { ok?: boolean; status?: string };
+            if (syncJson.ok && syncJson.status === 'syncing') {
+              watchingAdsSyncSessionIdRef.current = validPendingSyncSid;
+              setWatchingAdsSync(true);
+            } else {
+              clearPendingAdsSyncSessionId(userId);
+            }
           }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
+      } else if (pendingSyncSid) {
+        clearPendingAdsSyncSessionId(userId);
       }
     }
 
@@ -905,13 +964,14 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
                 : t
             ),
           }));
-          // 若工具触发了后台 Amazon Ads 异步报表同步，则绑定该 sessionId 开启后台监听
+          // 若工具触发了后台 Amazon Ads 异步报表同步，则精准绑定该 sessionId 开启后台监听
           if (
             event.result &&
             typeof event.result === 'object' &&
             (event.result as { adsSyncStatus?: string }).adsSyncStatus === 'syncing'
           ) {
             watchingAdsSyncSessionIdRef.current = sessionId;
+            savePendingAdsSyncSessionId(userId, sessionId);
             setWatchingAdsSync(true);
           }
           break;
@@ -1129,6 +1189,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
       saveCheckpointForSession,
       updateRuntimeById,
       updateSessionById,
+      userId,
     ]
   );
 
@@ -1719,9 +1780,9 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
 
         if (json.status === 'ready' && json.summary) {
           setWatchingAdsSync(false);
+          clearPendingAdsSyncSessionId(userId);
           const s = json.summary;
-          const targetSessionId =
-            watchingAdsSyncSessionIdRef.current ?? activeSessionIdRef.current;
+          const targetSessionId = watchingAdsSyncSessionIdRef.current;
           watchingAdsSyncSessionIdRef.current = null;
 
           if (!targetSessionId) return;
@@ -1765,8 +1826,8 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
           markUnreadIfBackground(targetSessionId);
         } else if (json.status === 'error') {
           setWatchingAdsSync(false);
-          const targetSessionId =
-            watchingAdsSyncSessionIdRef.current ?? activeSessionIdRef.current;
+          clearPendingAdsSyncSessionId(userId);
+          const targetSessionId = watchingAdsSyncSessionIdRef.current;
           watchingAdsSyncSessionIdRef.current = null;
           if (!targetSessionId) return;
 
@@ -1788,6 +1849,10 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             { immediatePersist: true }
           );
           markUnreadIfBackground(targetSessionId);
+        } else if (json.status === 'idle') {
+          setWatchingAdsSync(false);
+          clearPendingAdsSyncSessionId(userId);
+          watchingAdsSyncSessionIdRef.current = null;
         }
       } catch {
         // ignore transient network errors
