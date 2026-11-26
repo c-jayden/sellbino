@@ -240,6 +240,10 @@ input[type="number"] {
 .sb-markdown td {
   min-width: 76px;
 }
+.sb-markdown td[style*="text-align:right"],
+.sb-markdown td[style*="text-align: right"] {
+  white-space: nowrap;
+}
 .sb-markdown tr:last-child td {
   border-bottom: none;
 }

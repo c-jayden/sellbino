@@ -467,16 +467,17 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     [userId]
   );
 
-  /** 按 sessionId 原子更新会话数据并触发独立持久化 */
+  /** 按 sessionId 原子更新会话数据并触发独立持久化（bumpToTop=true 时将该会话置顶至列表首位） */
   const updateSessionById = useCallback(
     (
       sessionId: string,
       updater: (prev: HarnessSessionRecord) => HarnessSessionRecord,
-      opts?: { immediatePersist?: boolean; skipPersist?: boolean }
+      opts?: { immediatePersist?: boolean; skipPersist?: boolean; bumpToTop?: boolean }
     ) => {
       setSessions((prev) => {
         let changed = false;
-        const next = prev.map((s) => {
+        let bumpedRecord: HarnessSessionRecord | null = null;
+        const mapped = prev.map((s) => {
           if (s.id !== sessionId) return s;
           changed = true;
           const updated = updater(s);
@@ -490,15 +491,19 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             title: autoTitle,
             updatedAt: Date.now(),
           };
+          bumpedRecord = finalRecord;
           latestSessionMapRef.current.set(sessionId, finalRecord);
           if (!opts?.skipPersist) {
             schedulePersistSession(sessionId, finalRecord, opts?.immediatePersist);
           }
           return finalRecord;
         });
-        if (changed) {
-          sessionsRef.current = next;
-        }
+        if (!changed) return prev;
+        const next =
+          opts?.bumpToTop && bumpedRecord
+            ? [bumpedRecord, ...mapped.filter((s) => s.id !== sessionId)]
+            : mapped;
+        sessionsRef.current = next;
         return next;
       });
     },
@@ -1533,7 +1538,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
                 ]
               : s.traces,
           }),
-          { immediatePersist: true }
+          { immediatePersist: true, bumpToTop: true }
         );
 
         await executeRequestForSession(
@@ -1684,7 +1689,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
               },
             ],
           }),
-          { immediatePersist: true }
+          { immediatePersist: true, bumpToTop: true }
         );
 
         void executeRequestForSession(
@@ -1735,7 +1740,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
             },
           ],
         }),
-        { immediatePersist: true }
+        { immediatePersist: true, bumpToTop: true }
       );
 
       void executeRequestForSession(
@@ -1821,7 +1826,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
                 },
               ],
             }),
-            { immediatePersist: true }
+            { immediatePersist: true, bumpToTop: true }
           );
           markUnreadIfBackground(targetSessionId);
         } else if (json.status === 'error') {
@@ -1931,7 +1936,7 @@ export function useHarnessSession(userId: string | null, onArtifactReady?: () =>
     const currentBatch = currentSess?.pendingApprovalBatch;
     if (!currentBatch || !currentSess) return;
 
-    updateSessionById(sid, (s) => ({ ...s, pendingApprovalBatch: null }));
+    updateSessionById(sid, (s) => ({ ...s, pendingApprovalBatch: null }), { bumpToTop: true });
     const approvedCount = decisions.filter((d) => d.approved).length;
     void executeRequestForSession(
       sid,

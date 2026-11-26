@@ -136,7 +136,7 @@ function compactToolResultForLlm(toolName: string, result: unknown): string {
     return JSON.stringify({
       count: data.count,
       mappings: (data.mappings ?? []).map((m) => ({
-        camp: String(m.campaignName ?? '').slice(0, 28),
+        camp: String(m.campaignName ?? ''),
         campId: m.campaignId,
         sku: m.sku,
         asin: m.asin,
@@ -197,13 +197,13 @@ function compactToolResultForLlm(toolName: string, result: unknown): string {
       totalRows: data.totalRows,
       wasted: (data.wastedSpendTop15 ?? []).map((r) => ({
         term: r.searchTerm,
-        camp: r.campaignName.slice(0, 24),
+        camp: r.campaignName,
         spend: r.spend,
         clicks: r.clicks,
       })),
       converting: (data.topConvertingTop15 ?? []).map((r) => ({
         term: r.searchTerm,
-        camp: r.campaignName.slice(0, 24),
+        camp: r.campaignName,
         spend: r.spend,
         sales: r.sales,
         orders: r.orders,
