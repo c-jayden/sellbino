@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getAmazonConnector } from '../../amazon';
 import { RegisteredTool } from './types';
 
 /** 亚马逊 Listing 常见促销/夸大违禁词黑名单 */
@@ -121,16 +122,17 @@ export const proposeListingUpdateTool: RegisteredTool = {
       throw new Error(`Listing 合规护栏拦截：${check.violations.join('；')}`);
     }
 
-    const dryRun = process.env.AMAZON_DRY_RUN !== 'false';
-    return {
+    const connector = await getAmazonConnector();
+    const updated = await connector.updateListing({
       sku: args.sku,
       newTitle: args.newTitle,
-      bulletPointsCount: args.bulletPoints.length,
+      bulletPoints: args.bulletPoints,
+    });
+
+    return {
+      ...updated,
       titleLength: check.titleLength,
       compliancePassed: true,
-      dryRun,
-      status: dryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
-      updatedAt: new Date().toISOString(),
     };
   },
 };

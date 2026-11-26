@@ -89,52 +89,99 @@ export async function fetchAdsCampaigns(
     .sort((a, b) => (a.state === 'ENABLED' ? -1 : 1) - (b.state === 'ENABLED' ? -1 : 1));
 }
 
-/** 真实修改 Sponsored Products 广告活动（日预算或状态） */
+/** 真实修改 Sponsored Products 广告活动（日预算、状态，以及广告组默认 CPC 竞价） */
 export async function mutateAdsCampaign(
   config: AmazonLiveConfig,
   params: {
     campaignId: string;
     state?: 'ENABLED' | 'PAUSED';
     dailyBudget?: number;
+    newBid?: number;
   }
 ) {
-  if (config.dryRun) {
+  // 硬安全锁（Fail-Safe）：除非显式关闭 dryRun (=== false)，否则绝不向亚马逊发起任何 PUT 请求
+  if (config.dryRun !== false) {
     return {
       dryRun: true,
       campaignId: params.campaignId,
-      note: 'AMAZON_DRY_RUN=true 已拦截真实写入，仅演练返回成功',
+      note: 'Dry Run 演练模式已拦截真实 Amazon Ads 写入，仅演练返回成功',
     };
   }
 
   const endpoint = ADS_ENDPOINTS[config.region];
-  const headers = await getAdsHeaders(
-    config,
-    'application/vnd.spCampaign.v3+json'
-  );
+  let campaignRaw: unknown = null;
+  let adGroupRaw: unknown = null;
 
-  const updateBody: Record<string, unknown> = {
-    campaignId: params.campaignId,
-  };
-  if (params.state) updateBody.state = params.state;
-  if (typeof params.dailyBudget === 'number') {
-    updateBody.budget = { budget: params.dailyBudget, budgetType: 'DAILY' };
+  // 1. 广告活动级变更（state / dailyBudget）-> PUT /sp/campaigns
+  if (params.state || typeof params.dailyBudget === 'number') {
+    const headers = await getAdsHeaders(config, 'application/vnd.spCampaign.v3+json');
+    const updateBody: Record<string, unknown> = {
+      campaignId: params.campaignId,
+    };
+    if (params.state) updateBody.state = params.state;
+    if (typeof params.dailyBudget === 'number') {
+      updateBody.budget = { budget: params.dailyBudget, budgetType: 'DAILY' };
+    }
+
+    const res = await fetch(`${endpoint}/sp/campaigns`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ campaigns: [updateBody] }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Amazon Ads API 修改广告活动失败 (${res.status}): ${errText}`);
+    }
+    campaignRaw = await res.json();
   }
 
-  const res = await fetch(`${endpoint}/sp/campaigns`, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ campaigns: [updateBody] }),
-  });
+  // 2. 广告组默认 CPC 竞价变更（newBid）-> POST /sp/adGroups/list + PUT /sp/adGroups
+  if (typeof params.newBid === 'number') {
+    const agHeaders = await getAdsHeaders(config, 'application/vnd.spAdGroup.v3+json');
+    const listRes = await fetch(`${endpoint}/sp/adGroups/list`, {
+      method: 'POST',
+      headers: agHeaders,
+      body: JSON.stringify({
+        campaignIdFilter: { include: [params.campaignId] },
+        stateFilter: { include: ['ENABLED'] },
+        maxResults: 50,
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Amazon Ads API 修改广告活动失败 (${res.status}): ${errText}`);
+    if (!listRes.ok) {
+      const errText = await listRes.text();
+      throw new Error(`Amazon Ads API 查询广告组失败 (${listRes.status}): ${errText}`);
+    }
+
+    const listJson = (await listRes.json()) as {
+      adGroups?: Array<{ adGroupId: string }>;
+    };
+    const adGroupIds = (listJson.adGroups ?? []).map((g) => g.adGroupId).filter(Boolean);
+
+    if (adGroupIds.length > 0) {
+      const putRes = await fetch(`${endpoint}/sp/adGroups`, {
+        method: 'PUT',
+        headers: agHeaders,
+        body: JSON.stringify({
+          adGroups: adGroupIds.map((adGroupId) => ({
+            adGroupId,
+            defaultBid: params.newBid,
+          })),
+        }),
+      });
+      if (!putRes.ok) {
+        const errText = await putRes.text();
+        throw new Error(`Amazon Ads API 修改广告组竞价失败 (${putRes.status}): ${errText}`);
+      }
+      adGroupRaw = await putRes.json();
+    }
   }
 
   return {
     dryRun: false,
     campaignId: params.campaignId,
-    raw: await res.json(),
+    raw: { campaignRaw, adGroupRaw },
   };
 }
 

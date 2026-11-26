@@ -406,6 +406,7 @@ export function ChatPanel({
               {pendingApprovalBatch && canApproveActions && (
                 <div className="max-w-3xl mx-auto animate-sb-enter">
                   <ApprovalCard
+                    key={pendingApprovalBatch.resumeToken}
                     batch={pendingApprovalBatch}
                     disabled={busy}
                     canApprove={canApproveActions}

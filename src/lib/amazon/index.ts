@@ -24,7 +24,13 @@ import {
 import { ensureUserSyncJob } from '../db/sync-jobs-db';
 import { fetchAdsCampaigns, fetchAdsProductAds, mutateAdsCampaign } from './ads-api';
 import { checkAdsReportJobOnce, createAds30dReportJob } from './ads-reporting';
-import { fetchSpAsinSales30d, fetchSpFbaInventory, fetchSpInboundShipments, searchCompetitorCatalog } from './sp-api';
+import {
+  fetchSpAsinSales30d,
+  fetchSpFbaInventory,
+  fetchSpInboundShipments,
+  patchSpListingItem,
+  searchCompetitorCatalog,
+} from './sp-api';
 import {
   AmazonConnector,
   AmazonLiveConfig,
@@ -32,6 +38,7 @@ import {
   CampaignMutationResult,
   CompetitorItem,
   InboundShipmentRecord,
+  ListingMutationResult,
   ProductAdMapping,
 } from './types';
 
@@ -374,6 +381,22 @@ class MockAmazonConnector implements AmazonConnector {
       updatedAt: updated.updatedAt,
     };
   }
+
+  async updateListing(params: {
+    sku: string;
+    newTitle: string;
+    bulletPoints: string[];
+  }): Promise<ListingMutationResult> {
+    return {
+      sku: params.sku,
+      newTitle: params.newTitle,
+      bulletPointsCount: params.bulletPoints.length,
+      dryRun: true,
+      status: 'DRY_RUN_VALIDATED',
+      note: 'Mock 演练模式：已校验合规，未触碰真实店铺',
+      updatedAt: new Date().toISOString(),
+    };
+  }
 }
 
 /** 真实亚马逊连接器（SP-API 实时库存/销量 + Ads API v3 + 60 秒并发去重缓存） */
@@ -635,10 +658,11 @@ class LiveAmazonConnector implements AmazonConnector {
     const nextState =
       params.action === 'pause' ? 'PAUSED' : params.action === 'enable' ? 'ENABLED' : undefined;
 
-    await mutateAdsCampaign(this.config, {
+    const res = await mutateAdsCampaign(this.config, {
       campaignId: params.campaignId,
       state: nextState,
       dailyBudget: params.newDailyBudget,
+      newBid: params.newBid,
     });
 
     return {
@@ -652,7 +676,25 @@ class LiveAmazonConnector implements AmazonConnector {
         dailyBudget: params.newDailyBudget ?? 0,
         status: nextState ? nextState.toLowerCase() : 'enabled',
       },
-      dryRun: this.config.dryRun,
+      dryRun: res.dryRun,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async updateListing(params: {
+    sku: string;
+    newTitle: string;
+    bulletPoints: string[];
+  }): Promise<ListingMutationResult> {
+    const res = await patchSpListingItem(this.config, params);
+    return {
+      sku: params.sku,
+      newTitle: params.newTitle,
+      bulletPointsCount: params.bulletPoints.length,
+      dryRun: res.dryRun,
+      status: res.dryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
+      submissionId: res.submissionId,
+      note: res.note,
       updatedAt: new Date().toISOString(),
     };
   }

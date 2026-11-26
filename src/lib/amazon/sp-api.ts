@@ -438,3 +438,163 @@ export async function fetchSpInboundShipments(
       sh.items.some((it) => it.sku.toLowerCase().includes(kw))
   );
 }
+
+const MARKETPLACE_LANGUAGE_TAGS: Record<string, string> = {
+  ATVPDKIKX0DER: 'en_US',
+  A2EUQ1WTGCTBG2: 'en_CA',
+  A1AM78C64UM0Y8: 'es_MX',
+  A1F83G8C2ARO7P: 'en_GB',
+  A1PA6795UKMFR9: 'de_DE',
+  A13V1IB3VIYZZH: 'fr_FR',
+  APJ6JRA9NG5V4: 'it_IT',
+  A1RKKUPIHCS9HS: 'es_ES',
+  A1VC38T7YXB528: 'ja_JP',
+  A39IBJ37TRP1C6: 'en_AU',
+};
+
+/**
+ * 通过 SP-API Listings Items API (v2021-08-01) 局部更新商品标题与五点描述
+ *
+ * 生产安全锁（Fail-Safe）：
+ * 仅当 config.dryRun === false 时才会发出真实 PATCH 请求；
+ * 只要 dryRun 为 true 或未显式关闭，第一行直接拦截并返回演练回执，绝不触碰线上 Listing。
+ */
+export async function patchSpListingItem(
+  config: AmazonLiveConfig,
+  params: {
+    sku: string;
+    newTitle: string;
+    bulletPoints: string[];
+  }
+): Promise<{
+  dryRun: boolean;
+  sku: string;
+  submissionId?: string;
+  note?: string;
+}> {
+  // 硬安全锁：除非显式关闭 dryRun (=== false)，否则绝不向 SP-API 发起任何写入
+  if (config.dryRun !== false) {
+    return {
+      dryRun: true,
+      sku: params.sku,
+      note: 'Dry Run 演练模式已拦截真实 SP-API Listing 写入，仅返回演练校验成功',
+    };
+  }
+
+  if (!config.spClientId || !config.spClientSecret || !config.spRefreshToken) {
+    throw new Error('缺少 SP-API 凭证，无法提交 Listing 更新');
+  }
+
+  const accessToken = await getLwaAccessToken({
+    cacheKey: `sp:${config.spClientId}`,
+    clientId: config.spClientId,
+    clientSecret: config.spClientSecret,
+    refreshToken: config.spRefreshToken,
+  });
+
+  const endpoint = SP_ENDPOINTS[config.region];
+  const baseHeaders = {
+    'x-amz-access-token': accessToken,
+    Accept: 'application/json',
+  };
+
+  // Step 1：查询当前授权店铺的 sellerId（SP-API Sellers v1）
+  const accountRes = await fetch(`${endpoint}/sellers/v1/account`, {
+    method: 'GET',
+    headers: baseHeaders,
+  });
+  if (!accountRes.ok) {
+    const errText = await accountRes.text();
+    throw new Error(`SP-API 获取店铺 SellerId 失败 (${accountRes.status}): ${errText.slice(0, 240)}`);
+  }
+  const accountJson = (await accountRes.json()) as {
+    payload?: {
+      sellingPartnerId?: string;
+      sellerId?: string;
+    };
+    sellingPartnerId?: string;
+  };
+  const sellerId =
+    accountJson.payload?.sellingPartnerId ||
+    accountJson.payload?.sellerId ||
+    accountJson.sellingPartnerId;
+  if (!sellerId) {
+    throw new Error('无法从 SP-API /sellers/v1/account 解析 SellerId，已中止 Listing 写入');
+  }
+
+  // Step 2：读取现有 SKU 的 productType（Listings Items PATCH 必填字段）
+  const itemUrl = new URL(
+    `${endpoint}/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(params.sku)}`
+  );
+  itemUrl.searchParams.set('marketplaceIds', config.marketplaceId);
+  itemUrl.searchParams.set('includedData', 'summaries');
+
+  const itemRes = await fetch(itemUrl.toString(), {
+    method: 'GET',
+    headers: baseHeaders,
+  });
+  if (!itemRes.ok) {
+    const errText = await itemRes.text();
+    throw new Error(`SP-API 查询 SKU (${params.sku}) 商品类型失败 (${itemRes.status}): ${errText.slice(0, 240)}`);
+  }
+  const itemJson = (await itemRes.json()) as {
+    summaries?: Array<{ productType?: string }>;
+  };
+  const productType = itemJson.summaries?.[0]?.productType || 'PRODUCT';
+  const languageTag = MARKETPLACE_LANGUAGE_TAGS[config.marketplaceId] ?? 'en_US';
+
+  // Step 3：发起 PATCH /listings/2021-08-01/items/{sellerId}/{sku}
+  const patchUrl = new URL(
+    `${endpoint}/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(params.sku)}`
+  );
+  patchUrl.searchParams.set('marketplaceIds', config.marketplaceId);
+
+  const patchRes = await fetch(patchUrl.toString(), {
+    method: 'PATCH',
+    headers: {
+      ...baseHeaders,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      productType,
+      patches: [
+        {
+          op: 'replace',
+          path: '/attributes/item_name',
+          value: [
+            {
+              value: params.newTitle,
+              language_tag: languageTag,
+              marketplace_id: config.marketplaceId,
+            },
+          ],
+        },
+        {
+          op: 'replace',
+          path: '/attributes/bullet_point',
+          value: params.bulletPoints.map((bp) => ({
+            value: bp,
+            language_tag: languageTag,
+            marketplace_id: config.marketplaceId,
+          })),
+        },
+      ],
+    }),
+  });
+
+  if (!patchRes.ok) {
+    const errText = await patchRes.text();
+    throw new Error(`SP-API Listing 更新失败 (${patchRes.status}): ${errText.slice(0, 260)}`);
+  }
+
+  const patchJson = (await patchRes.json()) as {
+    submissionId?: string;
+    status?: string;
+  };
+  return {
+    dryRun: false,
+    sku: params.sku,
+    submissionId: patchJson.submissionId,
+    note: patchJson.status ? `SP-API 状态：${patchJson.status}` : undefined,
+  };
+}

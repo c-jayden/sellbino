@@ -30,7 +30,8 @@ export function ApprovalCard({
     const init: Record<string, ItemDraft> = {};
     for (const item of batch.approvals) {
       init[item.callId] = {
-        approved: canApprove,
+        // 默认不批准：高危写操作必须由运营显式点击「批准」，防止手滑误提交
+        approved: false,
         newBid: item.args.newBid !== undefined ? String(item.args.newBid) : undefined,
         newDailyBudget:
           item.args.newDailyBudget !== undefined ? String(item.args.newDailyBudget) : undefined,
@@ -63,7 +64,7 @@ export function ApprovalCard({
       return {
         callId: item.callId,
         toolName: item.toolName,
-        approved: draft?.approved ?? true,
+        approved: canApprove ? (draft?.approved ?? false) : false,
         modifiedArgs: nextArgs,
       };
     });
@@ -104,7 +105,7 @@ export function ApprovalCard({
           const isBidTool =
             item.toolName === 'mutate_ad_campaign' && item.args.action === 'adjust_budget_bid';
           const isListingTool = item.toolName === 'propose_listing_update';
-          const isApproved = draft?.approved ?? true;
+          const isApproved = draft?.approved ?? false;
 
           return (
             <div
@@ -282,7 +283,11 @@ export function ApprovalCard({
           className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl hover:opacity-90 text-white text-xs font-medium transition disabled:opacity-50 cursor-pointer"
         >
           <Check className="w-3.5 h-3.5" />
-          {canApprove ? '确认审批并恢复执行' : '拒绝提案并继续'}
+          {!canApprove
+            ? '拒绝提案并继续'
+            : approvedCount > 0
+            ? `确认批准 (${approvedCount} 项) 并继续`
+            : '全部拒绝并继续'}
         </button>
       </div>
     </div>

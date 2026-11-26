@@ -97,6 +97,17 @@ export interface InboundShipmentRecord {
   items: InboundShipmentItem[];
 }
 
+export interface ListingMutationResult {
+  sku: string;
+  newTitle: string;
+  bulletPointsCount: number;
+  dryRun: boolean;
+  status: 'DRY_RUN_VALIDATED' | 'PATCHED_TO_SP_API';
+  submissionId?: string;
+  note?: string;
+  updatedAt: string;
+}
+
 export interface AmazonConnector {
   readonly mode: 'mock' | 'live';
   fetchSkuRecords(skuFilter?: string): Promise<AmazonSkuRecord[]>;
@@ -122,4 +133,9 @@ export interface AmazonConnector {
     newBid?: number;
     newDailyBudget?: number;
   }): Promise<CampaignMutationResult>;
+  updateListing(params: {
+    sku: string;
+    newTitle: string;
+    bulletPoints: string[];
+  }): Promise<ListingMutationResult>;
 }
