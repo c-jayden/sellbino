@@ -9,6 +9,10 @@ export interface PatrolRulesConfig {
   minRoas: number;
   /** 30 天搜索词花费达到该金额且 0 转化触发烧钱词预警（默认 $15） */
   minWastedTermSpend: number;
+  /** 样本量守门：单品 30 天广告花费低于该值时不触发 ACOS/ROAS 报警，避免小样本误报（默认 $50） */
+  minAdSpendForAlert: number;
+  /** 科学否词点击门槛：烧钱 0 出单词需至少达到该点击次数才触发预警（默认 15 次） */
+  minClicksForNegative: number;
 }
 
 export interface StoredPatrolConfig {

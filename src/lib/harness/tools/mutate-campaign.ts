@@ -63,7 +63,22 @@ export const mutateAdCampaignTool: RegisteredTool = {
     }
 
     const nextBid = args.newBid ?? oldBid;
-    const bidDeltaPct = (((nextBid - oldBid) / oldBid) * 100).toFixed(1);
+    const bidDeltaNum = ((nextBid - oldBid) / oldBid) * 100;
+    const bidDeltaPct = bidDeltaNum.toFixed(1);
+    const isAggressiveBid = Math.abs(bidDeltaNum) > 25;
+    const bidImpact = isAggressiveBid
+      ? `${bidDeltaNum > 0 ? '+' : ''}${bidDeltaPct}% ⚠️ 调幅超 25%，可能断流或剧烈波动，建议微调 10%~20%`
+      : `${bidDeltaNum > 0 ? '+' : ''}${bidDeltaPct}%（温和安全区间）`;
+
+    const nextBudget = args.newDailyBudget ?? oldBudget;
+    const budgetDeltaNum = oldBudget > 0 ? ((nextBudget - oldBudget) / oldBudget) * 100 : 0;
+    const budgetImpact =
+      args.newDailyBudget && args.newDailyBudget !== oldBudget
+        ? Math.abs(budgetDeltaNum) > 35
+          ? `${budgetDeltaNum > 0 ? '+' : ''}${budgetDeltaNum.toFixed(0)}% ⚠️ 预算变动较大`
+          : `${budgetDeltaNum > 0 ? '+' : ''}${budgetDeltaNum.toFixed(0)}%`
+        : '保持不变';
+
     return {
       title: `审批高危操作：调整广告竞价/预算 (${args.campaignId})`,
       description: args.reason,
@@ -72,13 +87,13 @@ export const mutateAdCampaignTool: RegisteredTool = {
           field: 'CPC 默认竞价',
           before: `$${oldBid.toFixed(2)}`,
           after: `$${nextBid.toFixed(2)}`,
-          impact: `${Number(bidDeltaPct) > 0 ? '+' : ''}${bidDeltaPct}%`,
+          impact: bidImpact,
         },
         {
           field: '每日广告预算',
           before: `$${oldBudget}`,
-          after: `$${args.newDailyBudget ?? oldBudget}`,
-          impact: args.newDailyBudget && args.newDailyBudget !== oldBudget ? '预算已调整' : '保持不变',
+          after: `$${nextBudget}`,
+          impact: budgetImpact,
         },
       ],
     };

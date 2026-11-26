@@ -29,6 +29,7 @@ function extractDuplicateReportId(rawText: string): string | null {
 }
 
 interface SpAdvertisedProductRow {
+  date?: string;
   advertisedAsin?: string;
   advertisedSku?: string;
   cost?: number | string;
@@ -88,6 +89,7 @@ export async function createAds30dReportJob(
         adProduct: 'SPONSORED_PRODUCTS',
         groupBy: ['advertiser'],
         columns: [
+          'date',
           'advertisedAsin',
           'advertisedSku',
           'cost',
@@ -96,7 +98,7 @@ export async function createAds30dReportJob(
           'impressions',
         ],
         reportTypeId: 'spAdvertisedProduct',
-        timeUnit: 'SUMMARY',
+        timeUnit: 'DAILY',
         format: 'GZIP_JSON',
       },
     }),
@@ -190,37 +192,70 @@ export async function checkAdsReportJobOnce(
   let totalAdSales30d = 0;
   let totalClicks30d = 0;
   let totalImpressions30d = 0;
+  let totalAdSpend7d = 0;
+  let totalAdSales7d = 0;
+
+  // 计算近 7 天稳定归因窗口：endDate 往前推 2 天起算（T-9 ~ T-3），规避 48~72h 归因延迟
+  const endMs = new Date(`${job.endDate}T00:00:00Z`).getTime();
+  const win7EndStr = formatDateYmd(new Date(endMs - 2 * 24 * 60 * 60 * 1000));
+  const win7StartStr = formatDateYmd(new Date(endMs - 8 * 24 * 60 * 60 * 1000));
+  let hasDailyDates = false;
 
   for (const row of rows) {
     const spend = Number(row.cost) || 0;
     const sales = Number(row.sales14d) || 0;
     const clicks = Number(row.clicks) || 0;
     const impressions = Number(row.impressions) || 0;
+    const rowDate = row.date?.slice(0, 10) ?? '';
+    const inStable7d = Boolean(rowDate && rowDate >= win7StartStr && rowDate <= win7EndStr);
+    if (rowDate) hasDailyDates = true;
 
     totalAdSpend30d += spend;
     totalAdSales30d += sales;
     totalClicks30d += clicks;
     totalImpressions30d += impressions;
+    if (inStable7d) {
+      totalAdSpend7d += spend;
+      totalAdSales7d += sales;
+    }
 
     const asin = row.advertisedAsin?.trim();
     if (asin) {
-      const prev = byAsin[asin] ?? { spend: 0, sales: 0, clicks: 0, impressions: 0 };
+      const prev = byAsin[asin] ?? {
+        spend: 0,
+        sales: 0,
+        clicks: 0,
+        impressions: 0,
+        spend7d: 0,
+        sales7d: 0,
+      };
       byAsin[asin] = {
         spend: Number((prev.spend + spend).toFixed(2)),
         sales: Number((prev.sales + sales).toFixed(2)),
         clicks: prev.clicks + clicks,
         impressions: prev.impressions + impressions,
+        spend7d: Number(((prev.spend7d ?? 0) + (inStable7d ? spend : 0)).toFixed(2)),
+        sales7d: Number(((prev.sales7d ?? 0) + (inStable7d ? sales : 0)).toFixed(2)),
       };
     }
 
     const sku = row.advertisedSku?.trim();
     if (sku) {
-      const prev = bySku[sku] ?? { spend: 0, sales: 0, clicks: 0, impressions: 0 };
+      const prev = bySku[sku] ?? {
+        spend: 0,
+        sales: 0,
+        clicks: 0,
+        impressions: 0,
+        spend7d: 0,
+        sales7d: 0,
+      };
       bySku[sku] = {
         spend: Number((prev.spend + spend).toFixed(2)),
         sales: Number((prev.sales + sales).toFixed(2)),
         clicks: prev.clicks + clicks,
         impressions: prev.impressions + impressions,
+        spend7d: Number(((prev.spend7d ?? 0) + (inStable7d ? spend : 0)).toFixed(2)),
+        sales7d: Number(((prev.sales7d ?? 0) + (inStable7d ? sales : 0)).toFixed(2)),
       };
     }
   }
@@ -232,6 +267,13 @@ export async function checkAdsReportJobOnce(
       totalAdSales30d: Number(totalAdSales30d.toFixed(2)),
       totalClicks30d,
       totalImpressions30d,
+      ...(hasDailyDates
+        ? {
+            totalAdSpend7d: Number(totalAdSpend7d.toFixed(2)),
+            totalAdSales7d: Number(totalAdSales7d.toFixed(2)),
+            trend7dWindow: `${win7StartStr} ~ ${win7EndStr}`,
+          }
+        : {}),
       byAsin,
       bySku,
       startDate: job.startDate,

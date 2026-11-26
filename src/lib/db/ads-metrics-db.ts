@@ -9,6 +9,10 @@ export interface AsinAdMetric {
   sales: number;
   clicks: number;
   impressions: number;
+  /** 近 7 天稳定窗口（T-9 ~ T-3，避开近 2 天归因延迟）广告花费 */
+  spend7d?: number;
+  /** 近 7 天稳定窗口广告归因销售额 */
+  sales7d?: number;
 }
 
 export interface AdsReportMetrics30d {
@@ -16,6 +20,9 @@ export interface AdsReportMetrics30d {
   totalAdSales30d: number;
   totalClicks30d: number;
   totalImpressions30d: number;
+  totalAdSpend7d?: number;
+  totalAdSales7d?: number;
+  trend7dWindow?: string;
   byAsin: Record<string, AsinAdMetric>;
   bySku: Record<string, AsinAdMetric>;
   startDate: string;

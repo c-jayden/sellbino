@@ -1,5 +1,6 @@
-import { AmazonSkuRecord } from '../harness/store';
+import { AmazonSkuRecord, SkuStrategyProfile } from '../harness/store';
 import { AdsReportMetrics30d, getAdsMetricsCacheEntry } from '../db/ads-metrics-db';
+import { getEffectiveAmazonSettings } from '../db/amazon-settings-db';
 import {
   AdsSearchTermsReport30d,
   getAdsSearchTermsCacheEntry,
@@ -110,6 +111,9 @@ export class LiveAmazonConnector implements AmazonConnector {
         status: 'ready' as const,
         totalAdSpend30d: report.totalAdSpend30d,
         totalAdSales30d: report.totalAdSales30d,
+        totalAdSpend7d: report.totalAdSpend7d,
+        totalAdSales7d: report.totalAdSales7d,
+        trend7dWindow: report.trend7dWindow,
         startDate: report.startDate,
         endDate: report.endDate,
       };
@@ -142,7 +146,14 @@ export class LiveAmazonConnector implements AmazonConnector {
   }
 
   private async loadLiveSkuRecordsUncached(): Promise<AmazonSkuRecord[]> {
-    const { report: adsMetrics } = await this.getCachedOrTriggerAdsMetrics30d();
+    const [{ report: adsMetrics }, userSettings] = await Promise.all([
+      this.getCachedOrTriggerAdsMetrics30d(),
+      getEffectiveAmazonSettings(this.userId, 'user'),
+    ]);
+    const profileMap = new Map<string, SkuStrategyProfile>(
+      (userSettings.skuProfiles ?? []).map((p) => [p.sku.toLowerCase(), p])
+    );
+
     if (this.config.spRefreshToken) {
       await ensureUserSyncJob(this.userId, 'sp_sales_traffic_30d');
     }
@@ -162,6 +173,22 @@ export class LiveAmazonConnector implements AmazonConnector {
           b.fulfillableQuantity + b.inboundQuantity - (a.fulfillableQuantity + a.inboundQuantity)
       );
 
+    const buildProfileFields = (sku: string) => {
+      const prof = profileMap.get(sku.toLowerCase());
+      const unitCost = prof?.unitCost ?? 0;
+      const fbaFee = prof?.fbaFee ?? 0;
+      return {
+        unitCost,
+        fbaFee,
+        inboundShippingCost: prof?.inboundShippingCost ?? 0,
+        referralFeeRate: prof?.referralFeeRate ?? 0.15,
+        refundRate: prof?.refundRate ?? 0.03,
+        lifecycleStage: prof?.lifecycleStage ?? ('mature' as const),
+        targetAcos: prof?.targetAcos ?? 25,
+        hasCostData: Boolean(prof && (unitCost > 0 || fbaFee > 0)),
+      };
+    };
+
     if (spTrafficEntry) {
       const byAsin = spTrafficEntry.data.byAsin;
       return allActiveInventory.map((inv, idx) => {
@@ -173,6 +200,7 @@ export class LiveAmazonConnector implements AmazonConnector {
         const totalSales30d = st?.sales30d ?? 0;
         const estPrice = totalUnits30d > 0 ? Number((totalSales30d / totalUnits30d).toFixed(2)) : 0;
         const adStat = adsMetrics?.bySku[inv.sellerSku] ?? adsMetrics?.byAsin[inv.asin];
+        const pf = buildProfileFields(inv.sellerSku);
 
         return {
           sku: inv.sellerSku,
@@ -180,13 +208,21 @@ export class LiveAmazonConnector implements AmazonConnector {
           title: inv.productName,
           category: 'Amazon Live',
           price: estPrice,
-          unitCost: 0,
-          fbaFee: 0,
+          unitCost: pf.unitCost,
+          fbaFee: pf.fbaFee,
+          inboundShippingCost: pf.inboundShippingCost,
+          referralFeeRate: pf.referralFeeRate,
+          refundRate: pf.refundRate,
+          lifecycleStage: pf.lifecycleStage,
           totalUnits30d,
           totalSales30d,
           adSales30d: adStat?.sales ?? 0,
           adSpend30d: adStat?.spend ?? 0,
-          hasCostData: false,
+          adClicks30d: adStat?.clicks,
+          adImpressions30d: adStat?.impressions,
+          adSpend7d: adStat?.spend7d,
+          adSales7d: adStat?.sales7d,
+          hasCostData: pf.hasCostData,
           hasAdMetrics: Boolean(adsMetrics),
           sessions30d: st?.sessions30d,
           conversionRate: st?.conversionRate,
@@ -197,7 +233,7 @@ export class LiveAmazonConnector implements AmazonConnector {
           campaignStatus: matchedCamp?.state === 'PAUSED' ? 'paused' : 'enabled',
           currentBid: 1.0,
           dailyBudget: matchedCamp?.dailyBudget ?? 0,
-          targetAcos: 25,
+          targetAcos: pf.targetAcos,
         };
       });
     }
@@ -218,6 +254,7 @@ export class LiveAmazonConnector implements AmazonConnector {
       const totalSales30d = sales?.sales30d ?? 0;
       const estPrice = totalUnits30d > 0 ? Number((totalSales30d / totalUnits30d).toFixed(2)) : 0;
       const adStat = adsMetrics?.bySku[inv.sellerSku] ?? adsMetrics?.byAsin[inv.asin];
+      const pf = buildProfileFields(inv.sellerSku);
 
       return {
         sku: inv.sellerSku,
@@ -225,13 +262,21 @@ export class LiveAmazonConnector implements AmazonConnector {
         title: inv.productName,
         category: 'Amazon Live',
         price: estPrice,
-        unitCost: 0,
-        fbaFee: 0,
+        unitCost: pf.unitCost,
+        fbaFee: pf.fbaFee,
+        inboundShippingCost: pf.inboundShippingCost,
+        referralFeeRate: pf.referralFeeRate,
+        refundRate: pf.refundRate,
+        lifecycleStage: pf.lifecycleStage,
         totalUnits30d,
         totalSales30d,
         adSales30d: adStat?.sales ?? 0,
         adSpend30d: adStat?.spend ?? 0,
-        hasCostData: false,
+        adClicks30d: adStat?.clicks,
+        adImpressions30d: adStat?.impressions,
+        adSpend7d: adStat?.spend7d,
+        adSales7d: adStat?.sales7d,
+        hasCostData: pf.hasCostData,
         hasAdMetrics: Boolean(adsMetrics),
         fbaStock: inv.fulfillableQuantity,
         inboundStock: inv.inboundQuantity,
@@ -240,7 +285,7 @@ export class LiveAmazonConnector implements AmazonConnector {
         campaignStatus: matchedCamp?.state === 'PAUSED' ? 'paused' : 'enabled',
         currentBid: 1.0,
         dailyBudget: matchedCamp?.dailyBudget ?? 0,
-        targetAcos: 25,
+        targetAcos: pf.targetAcos,
       };
     });
   }

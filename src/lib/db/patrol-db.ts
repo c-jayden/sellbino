@@ -17,6 +17,8 @@ const DEFAULT_RULES: PatrolRulesConfig = {
   maxAcosPercent: 35,
   minRoas: 2.0,
   minWastedTermSpend: 15,
+  minAdSpendForAlert: 50,
+  minClicksForNegative: 15,
 };
 
 function getDefaultPatrolConfig(): StoredPatrolConfig {
@@ -70,6 +72,12 @@ function normalizeRules(raw?: Partial<PatrolRulesConfig>): PatrolRulesConfig {
     minRoas: Number(num(raw?.minRoas, DEFAULT_RULES.minRoas, 0.2, 20).toFixed(2)),
     minWastedTermSpend: Number(
       num(raw?.minWastedTermSpend, DEFAULT_RULES.minWastedTermSpend, 1, 1000).toFixed(1)
+    ),
+    minAdSpendForAlert: Number(
+      num(raw?.minAdSpendForAlert, DEFAULT_RULES.minAdSpendForAlert, 0, 5000).toFixed(1)
+    ),
+    minClicksForNegative: Math.round(
+      num(raw?.minClicksForNegative, DEFAULT_RULES.minClicksForNegative, 1, 200)
     ),
   };
 }

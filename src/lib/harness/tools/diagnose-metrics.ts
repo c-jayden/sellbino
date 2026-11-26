@@ -62,6 +62,19 @@ export const diagnoseStoreMetricsTool: RegisteredTool = {
           : 0
         : null;
 
+    const totalAdSpend7d =
+      adMetricsSynced && !skuFilter ? (storeAdsSummary?.totalAdSpend7d ?? null) : null;
+    const totalAdSales7d =
+      adMetricsSynced && !skuFilter ? (storeAdsSummary?.totalAdSales7d ?? null) : null;
+    const blendedAcos7d =
+      totalAdSpend7d !== null && totalAdSales7d !== null
+        ? totalAdSales7d > 0
+          ? Number(((totalAdSpend7d / totalAdSales7d) * 100).toFixed(1))
+          : totalAdSpend7d > 0
+            ? 999
+            : 0
+        : null;
+
     return {
       connectorMode: connector.mode,
       adMetricsSynced,
@@ -74,12 +87,14 @@ export const diagnoseStoreMetricsTool: RegisteredTool = {
         storeAdsSummary?.startDate && storeAdsSummary?.endDate
           ? `${storeAdsSummary.startDate} ~ ${storeAdsSummary.endDate}`
           : undefined,
+      trend7dWindow: storeAdsSummary?.trend7dWindow,
       summary: {
         skuCount: metrics.length,
         totalSales30d: Number(totalSales.toFixed(2)),
         totalAdSpend30d: totalAdSpend,
         totalAdSales30d: totalAdSales,
         blendedAcos,
+        blendedAcos7d,
         blendedTacos,
         criticalCount: metrics.filter((m) => m.healthStatus === 'critical').length,
       },

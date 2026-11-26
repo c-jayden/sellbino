@@ -13,6 +13,7 @@ import {
 import type { AmazonRegion } from '@/lib/amazon/types';
 import type { MaskedAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { AmazonHelpModal } from './settings/AmazonHelpModal';
+import { OperationsStrategySection } from './settings/OperationsStrategySection';
 
 const OAUTH_HOSTS: Record<AmazonRegion, string> = {
   NA: 'https://www.amazon.com/ap/oa',
@@ -489,6 +490,16 @@ export function AmazonSettingsTab() {
           </div>
         )}
       </div>
+
+      {/* 行 4：运营策略、SKU 生命周期与成本档案（SOP & 保本 ACOS） */}
+      <OperationsStrategySection
+        skuProfiles={masked?.skuProfiles ?? []}
+        customSop={masked?.customSop ?? ''}
+        onSave={async (patch) => {
+          await persistQuickPatch(patch);
+          setFeedback({ type: 'ok', text: '运营策略与 SKU 成本档案已保存，将在下次诊断与巡检中生效。' });
+        }}
+      />
 
       {/* 反馈提示 */}
       {feedback && (

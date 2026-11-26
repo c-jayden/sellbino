@@ -419,7 +419,7 @@ export function PatrolSettingsTab({
             <span className="font-medium text-[var(--sb-text)] shrink-0">预警规则与高级选项</span>
             <span className="text-[11px] text-[var(--sb-text-subtle)] truncate">
               断货 &lt;{config.rules.minDaysOfSupply}天 · ACOS &gt;{config.rules.maxAcosPercent}% ·
-              ROAS &lt;{config.rules.minRoas}x · 烧钱词 ≥${config.rules.minWastedTermSpend}
+              样本 ≥${config.rules.minAdSpendForAlert} · 烧钱词 ≥${config.rules.minWastedTermSpend}/{config.rules.minClicksForNegative}点击
             </span>
           </div>
           <ChevronDown
@@ -431,7 +431,7 @@ export function PatrolSettingsTab({
 
         {showAdvanced && (
           <div className="px-4 pb-4 pt-2 space-y-4 hairline-t">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
                   断货预警（天）
@@ -484,7 +484,21 @@ export function PatrolSettingsTab({
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  烧钱词（$，0 单）
+                  样本花费门槛（$）
+                </label>
+                <GlassStepperInput
+                  value={Math.round(config.rules.minAdSpendForAlert)}
+                  min={0}
+                  max={1000}
+                  step={10}
+                  onCommit={(v) =>
+                    setConfig({ ...config, rules: { ...config.rules, minAdSpendForAlert: v } })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[var(--sb-text-muted)]">
+                  烧钱词花费（$，0单）
                 </label>
                 <GlassStepperInput
                   value={Math.round(config.rules.minWastedTermSpend)}
@@ -493,6 +507,20 @@ export function PatrolSettingsTab({
                   step={5}
                   onCommit={(v) =>
                     setConfig({ ...config, rules: { ...config.rules, minWastedTermSpend: v } })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[var(--sb-text-muted)]">
+                  否词点击门槛（次）
+                </label>
+                <GlassStepperInput
+                  value={Math.round(config.rules.minClicksForNegative)}
+                  min={1}
+                  max={100}
+                  step={1}
+                  onCommit={(v) =>
+                    setConfig({ ...config, rules: { ...config.rules, minClicksForNegative: v } })
                   }
                 />
               </div>

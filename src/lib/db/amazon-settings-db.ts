@@ -1,10 +1,11 @@
 import { AmazonRegion } from '../amazon/types';
+import { SkuLifecycleStage, SkuStrategyProfile } from '../harness/store';
 import { decryptSecret, encryptSecret } from '../security/crypto';
 import { UserRole } from './auth-db';
 import { getD1 } from './d1';
 
 /**
- * 服务端 Cloudflare D1 亚马逊 API 凭证安全存储仓库（按 user_id 严格隔离）
+ * 服务端 Cloudflare D1 亚马逊 API 凭证与店铺运营策略安全存储仓库（按 user_id 严格隔离）
  */
 
 export interface StoredAmazonSettings {
@@ -22,6 +23,10 @@ export interface StoredAmazonSettings {
   adsProfileId: string;
   spVerified: boolean;
   adsVerified: boolean;
+  /** SKU 生命周期与真实成本档案（计算真实保本 ACOS 与分层预警） */
+  skuProfiles: SkuStrategyProfile[];
+  /** 店铺专属运营 SOP（直接注入 Agent System Prompt） */
+  customSop: string;
   updatedAt: number;
 }
 
@@ -40,7 +45,51 @@ export interface MaskedAmazonSettings {
   hasAdsRefreshToken: boolean;
   adsProfileId: string;
   adsVerified: boolean;
+  skuProfiles: SkuStrategyProfile[];
+  customSop: string;
   updatedAt: number;
+}
+
+function normalizeLifecycle(raw?: string): SkuLifecycleStage {
+  if (raw === 'launch' || raw === 'growth' || raw === 'mature' || raw === 'clearance') {
+    return raw;
+  }
+  return 'mature';
+}
+
+function normalizeSkuProfiles(raw?: unknown): SkuStrategyProfile[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SkuStrategyProfile[] = [];
+  const optNum = (v: unknown, min: number, max: number): number | undefined => {
+    if (v === '' || v === null || v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return undefined;
+    return Math.max(min, Math.min(max, n));
+  };
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const sku = String(rec.sku ?? '').trim();
+    if (!sku) continue;
+    const key = sku.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      sku,
+      lifecycleStage: normalizeLifecycle(String(rec.lifecycleStage ?? '')),
+      unitCost: optNum(rec.unitCost, 0, 10000),
+      fbaFee: optNum(rec.fbaFee, 0, 1000),
+      inboundShippingCost: optNum(rec.inboundShippingCost, 0, 1000),
+      referralFeeRate: optNum(rec.referralFeeRate, 0, 0.5),
+      refundRate: optNum(rec.refundRate, 0, 0.3),
+      targetAcos: optNum(rec.targetAcos, 1, 300),
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
 }
 
 function getDefaultMockSettings(): StoredAmazonSettings {
@@ -59,6 +108,8 @@ function getDefaultMockSettings(): StoredAmazonSettings {
     adsProfileId: '',
     spVerified: false,
     adsVerified: false,
+    skuProfiles: [],
+    customSop: '',
     updatedAt: 0,
   };
 }
@@ -97,6 +148,8 @@ export async function getEffectiveAmazonSettings(
       adsProfileId: saved.adsProfileId || '',
       spVerified: Boolean(saved.spVerified),
       adsVerified: Boolean(saved.adsVerified),
+      skuProfiles: normalizeSkuProfiles(saved.skuProfiles),
+      customSop: typeof saved.customSop === 'string' ? saved.customSop.slice(0, 2000) : '',
       updatedAt: saved.updatedAt ?? 0,
     };
   } catch {
@@ -122,6 +175,8 @@ export async function getMaskedAmazonSettings(userId: string): Promise<MaskedAma
     hasAdsRefreshToken: Boolean(s.adsRefreshToken),
     adsProfileId: s.adsProfileId,
     adsVerified: s.adsVerified && Boolean(s.adsRefreshToken),
+    skuProfiles: s.skuProfiles,
+    customSop: s.customSop,
     updatedAt: s.updatedAt,
   };
 }
@@ -161,6 +216,12 @@ export async function updateAmazonSettings(
       patch.adsProfileId !== undefined ? patch.adsProfileId.trim() : current.adsProfileId,
     spVerified: patch.spVerified ?? current.spVerified,
     adsVerified: patch.adsVerified ?? current.adsVerified,
+    skuProfiles:
+      patch.skuProfiles !== undefined
+        ? normalizeSkuProfiles(patch.skuProfiles)
+        : current.skuProfiles,
+    customSop:
+      patch.customSop !== undefined ? String(patch.customSop).slice(0, 2000) : current.customSop,
     updatedAt: Date.now(),
   };
 

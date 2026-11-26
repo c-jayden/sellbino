@@ -7,6 +7,33 @@
  * - 支持经由 HITL 人工审批后，真实修改内存中的广告竞价与预算状态
  */
 
+export type SkuLifecycleStage = 'launch' | 'growth' | 'mature' | 'clearance';
+
+export const SKU_LIFECYCLE_LABELS: Record<SkuLifecycleStage, string> = {
+  launch: '新品推广期',
+  growth: '成长爬坡期',
+  mature: '成熟利润期',
+  clearance: '尾货清仓期',
+};
+
+/** 店铺运营自定义 SKU 成本与生命周期档案（持久化于用户设置中） */
+export interface SkuStrategyProfile {
+  sku: string;
+  lifecycleStage: SkuLifecycleStage;
+  /** 单件采购成本 ($) */
+  unitCost?: number;
+  /** 单件 FBA 配送费 ($) */
+  fbaFee?: number;
+  /** 单件头程运费 ($) */
+  inboundShippingCost?: number;
+  /** 亚马逊平台佣金率（0~0.5，默认 0.15 即 15%） */
+  referralFeeRate?: number;
+  /** 预估退货损耗率（0~0.3，默认 0.03 即 3%） */
+  refundRate?: number;
+  /** 目标 ACOS (%) */
+  targetAcos?: number;
+}
+
 export interface AmazonSkuRecord {
   sku: string;
   asin: string;
@@ -15,6 +42,14 @@ export interface AmazonSkuRecord {
   price: number;
   unitCost: number;
   fbaFee: number;
+  /** 单件头程运费 ($)，默认 0 */
+  inboundShippingCost?: number;
+  /** 平台佣金率（默认 0.15 即 15%） */
+  referralFeeRate?: number;
+  /** 预估退货损耗率（默认 0.03 即 3%） */
+  refundRate?: number;
+  /** SKU 生命周期阶段（默认 mature） */
+  lifecycleStage?: SkuLifecycleStage;
   /** 近 30 天总销量 */
   totalUnits30d: number;
   /** 近 30 天总销售额 ($) */
@@ -23,6 +58,14 @@ export interface AmazonSkuRecord {
   adSales30d: number;
   /** 近 30 天广告花费 ($) */
   adSpend30d: number;
+  /** 近 30 天广告点击数 */
+  adClicks30d?: number;
+  /** 近 30 天广告曝光量 */
+  adImpressions30d?: number;
+  /** 近 7 天稳定归因窗口（T-9 ~ T-3，避开归因延迟）广告花费 ($) */
+  adSpend7d?: number;
+  /** 近 7 天稳定归因窗口广告归因销售额 ($) */
+  adSales7d?: number;
   /** FBA 可售库存 */
   fbaStock: number;
   /** 在途库存 */
@@ -122,17 +165,41 @@ function getStore(): AmazonSkuRecord[] {
   return globalForStore.sellbinoStore;
 }
 
-/** 确定性指标计算：消除大模型算术幻觉（缺失成本或广告报表时返回 null，绝不伪造 0% 或 100%） */
+/** 确定性指标计算：消除大模型算术幻觉（含真实保本 ACOS、生命周期分层、样本量守门与参考目标竞价） */
 export function computeSkuMetrics(item: AmazonSkuRecord) {
   const adSynced = item.hasAdMetrics !== false;
   const costAvailable =
     item.hasCostData !== false && (item.unitCost > 0 || item.fbaFee > 0);
 
+  const lifecycleStage: SkuLifecycleStage = item.lifecycleStage ?? 'mature';
+  const referralFeeRate =
+    typeof item.referralFeeRate === 'number' && Number.isFinite(item.referralFeeRate)
+      ? Math.max(0, Math.min(0.5, item.referralFeeRate))
+      : 0.15;
+  const refundRate =
+    typeof item.refundRate === 'number' && Number.isFinite(item.refundRate)
+      ? Math.max(0, Math.min(0.3, item.refundRate))
+      : 0.03;
+  const inboundShippingCost =
+    typeof item.inboundShippingCost === 'number' && Number.isFinite(item.inboundShippingCost)
+      ? Math.max(0, item.inboundShippingCost)
+      : 0;
+
   const acos = !adSynced
     ? null
     : item.adSales30d > 0
       ? Number(((item.adSpend30d / item.adSales30d) * 100).toFixed(1))
-      : 0;
+      : item.adSpend30d > 0
+        ? 999
+        : 0;
+  const acos7d =
+    !adSynced || item.adSpend7d === undefined
+      ? null
+      : (item.adSales7d ?? 0) > 0
+        ? Number(((item.adSpend7d / (item.adSales7d ?? 1)) * 100).toFixed(1))
+        : item.adSpend7d > 0
+          ? 999
+          : 0;
   const tacos = !adSynced
     ? null
     : item.totalSales30d > 0
@@ -144,42 +211,107 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
       ? Number((item.adSales30d / item.adSpend30d).toFixed(2))
       : 0;
 
+  // 样本量守门：花费达到 max($50, 1.5倍客单价) 或广告点击 >= 15 次，才认为 ACOS 具备统计意义
+  const minSpendSample = Math.max(50, Number(((item.price || 0) * 1.5).toFixed(2)));
+  const adSampleSufficient =
+    adSynced &&
+    (item.adSpend30d >= minSpendSample || (item.adClicks30d ?? 0) >= 15);
+
   const dailyUnits = Number((item.totalUnits30d / 30).toFixed(1));
   const daysOfSupply = dailyUnits > 0 ? Number((item.fbaStock / dailyUnits).toFixed(1)) : 999;
 
+  // 真实广告前单件净毛利：售价 × (1 - 平台佣金率 - 退货损耗率) - 采购成本 - FBA 费 - 头程运费
   const grossMarginPerUnit =
     costAvailable && item.price > 0
-      ? Number((item.price - item.unitCost - item.fbaFee).toFixed(2))
+      ? Number(
+          (
+            item.price * (1 - referralFeeRate - refundRate) -
+            item.unitCost -
+            item.fbaFee -
+            inboundShippingCost
+          ).toFixed(2)
+        )
       : null;
   const grossMarginRate =
     grossMarginPerUnit !== null && item.price > 0
       ? Number(((grossMarginPerUnit / item.price) * 100).toFixed(1))
       : null;
+  // 真实广告盈亏平衡点（Breakeven ACOS）= 广告前净毛利率
+  const breakevenAcos = grossMarginRate;
+
+  // 参考安全目标竞价：目标竞价 ≈ 客单价 × 转化率 × 目标 ACOS
+  const effectiveTargetAcos =
+    breakevenAcos !== null && breakevenAcos > 0
+      ? Math.min(item.targetAcos, breakevenAcos)
+      : item.targetAcos;
+  const suggestedBid =
+    item.price > 0 &&
+    typeof item.conversionRate === 'number' &&
+    item.conversionRate > 0 &&
+    effectiveTargetAcos > 0
+      ? Number(
+          (item.price * (item.conversionRate / 100) * (effectiveTargetAcos / 100)).toFixed(2)
+        )
+      : null;
 
   let healthStatus: 'healthy' | 'warning' | 'critical' = 'healthy';
   const issues: string[] = [];
 
-  if (acos !== null && acos > item.targetAcos + 8) {
-    healthStatus = 'critical';
-    issues.push(`ACOS 严重超标 (${acos}% vs 目标 ${item.targetAcos}%)`);
+  // ACOS 诊断：严格结合样本量与生命周期阶段，避免小样本或新品期误报
+  if (acos !== null && item.adSpend30d > 0) {
+    if (!adSampleSufficient) {
+      issues.push(
+        `广告样本量偏小（花费 $${item.adSpend30d.toFixed(1)}），ACOS ${acos}% 暂作观察`
+      );
+    } else if (lifecycleStage === 'launch') {
+      if (acos > Math.max(100, item.targetAcos * 2.5)) {
+        healthStatus = 'warning';
+        issues.push(`新品推广期 ACOS 偏高 (${acos}%)，建议排查无效废词与转化率`);
+      }
+    } else if (lifecycleStage !== 'clearance') {
+      const alertLine =
+        breakevenAcos !== null && breakevenAcos > 0
+          ? Math.max(item.targetAcos + 5, breakevenAcos)
+          : item.targetAcos + 8;
+      if (acos > alertLine) {
+        healthStatus = 'critical';
+        issues.push(
+          breakevenAcos !== null
+            ? `ACOS 超越真实保本线 (${acos}% vs 保本 ${breakevenAcos}% / 目标 ${item.targetAcos}%)`
+            : `ACOS 严重超标 (${acos}% vs 目标 ${item.targetAcos}%)`
+        );
+      }
+    }
   }
-  if (daysOfSupply < 14) {
-    healthStatus = 'critical';
-    issues.push(`断货风险极高（仅剩 ${daysOfSupply} 天可售，在途 ${item.inboundStock} 件）`);
-  } else if (daysOfSupply < 21) {
-    if (healthStatus === 'healthy') healthStatus = 'warning';
-    issues.push(`库存偏紧（剩余 ${daysOfSupply} 天可售）`);
+
+  // 库存断货诊断：清仓期忽略断货预警
+  if (lifecycleStage !== 'clearance') {
+    if (daysOfSupply < 14) {
+      healthStatus = 'critical';
+      issues.push(`断货风险极高（仅剩 ${daysOfSupply} 天可售，在途 ${item.inboundStock} 件）`);
+    } else if (daysOfSupply < 21) {
+      if (healthStatus === 'healthy') healthStatus = 'warning';
+      issues.push(`库存偏紧（剩余 ${daysOfSupply} 天可售，建议温和控速）`);
+    }
   }
 
   return {
     ...item,
+    lifecycleStage,
+    referralFeeRate,
+    refundRate,
+    inboundShippingCost,
     acos,
+    acos7d,
     tacos,
     roas,
+    adSampleSufficient,
     dailyUnits,
     daysOfSupply,
     grossMarginPerUnit,
     grossMarginRate,
+    breakevenAcos,
+    suggestedBid,
     healthStatus,
     issues,
   };

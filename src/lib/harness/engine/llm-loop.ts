@@ -1,6 +1,7 @@
 import { generateText, ModelMessage, tool as aiTool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { getCurrentRequestUser } from '@/lib/auth/session';
+import { getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { HarnessGuardrails } from '../guardrails';
 import { HarnessRequestPayload, PendingApproval } from '../protocol';
 import { saveSuspendedRun } from '../suspend-store';
@@ -101,6 +102,13 @@ export async function runRealLlmHarnessLoop(
     }
   };
 
+  const reqUser = getCurrentRequestUser();
+  const canApproveActions = reqUser?.canApproveActions !== false;
+  const userSettings = reqUser
+    ? await getEffectiveAmazonSettings(reqUser.workspaceUserId ?? reqUser.id, reqUser.role)
+    : null;
+  const customSop = userSettings?.customSop;
+
   // 【Harness 核心控制环：Plan -> Act -> Observe】
   // 每轮循环依次完成：断连检查 → 85% 预算中途压缩自救 → 护栏步数检查 → 动态按权限裁剪工具 → LLM 推理 → 工具执行或 HITL 挂起
   while (true) {
@@ -131,7 +139,6 @@ export async function runRealLlmHarnessLoop(
     });
 
     // 3. 动态工具白名单：仅查看权限子账号彻底剔除 require_approval 高危写工具，让模型根本看不到写工具签名
-    const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
     const dynamicTools = Object.fromEntries(
       Object.entries(TOOL_REGISTRY)
         .filter(([, def]) => canApproveActions || def.riskLevel !== 'require_approval')
@@ -146,7 +153,7 @@ export async function runRealLlmHarnessLoop(
 
     const response = await generateText({
       model,
-      system: buildSystemPrompt(canApproveActions),
+      system: buildSystemPrompt(canApproveActions, customSop),
       messages,
       tools: dynamicTools,
       abortSignal,

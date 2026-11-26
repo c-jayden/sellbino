@@ -1,13 +1,15 @@
 import { getAmazonConnector } from '@/lib/amazon';
 import { UserRole } from '@/lib/db/auth-db';
+import { computeSkuMetrics, SKU_LIFECYCLE_LABELS } from '@/lib/harness/store';
 import { PatrolAnomaly, PatrolRulesConfig, PatrolScanResult } from './types';
 
 /**
  * 主动巡检第一阶段：确定性规则扫描器（零 Token 消耗）
  *
- * 设计理念（Hybrid Proactive Agent）：
+ * 设计理念（Hybrid Proactive Agent + 老运营护栏）：
  * 1. 先用纯代码规则扫描库存、ACOS、ROAS、烧钱搜索词，避免无异常时空烧 LLM Token。
- * 2. 只有扫出实质异常时，才唤醒 LLM Harness 引擎生成早报会话与 HITL 审批建议卡片。
+ * 2. 引入「样本量守门」「生命周期分层」「真实保本 ACOS」「点击+花费双门槛否词」，消灭小样本与新品期误报。
+ * 3. 只有扫出实质异常时，才唤醒 LLM Harness 引擎生成早报会话与 HITL 审批建议卡片。
  */
 export async function scanStoreAnomalies(params: {
   userId: string;
@@ -18,37 +20,64 @@ export async function scanStoreAnomalies(params: {
   const { rules } = params;
   const anomalies: PatrolAnomaly[] = [];
 
-  const skus = await connector.fetchSkuRecords();
+  const rawSkus = await connector.fetchSkuRecords();
+  const skus = rawSkus.map(computeSkuMetrics);
 
   for (const sku of skus) {
-    // 1. FBA 可售天数断货预警
-    const dailyUnits = sku.totalUnits30d / 30;
-    const daysOfSupply = dailyUnits > 0 ? Math.round(sku.fbaStock / dailyUnits) : 999;
+    const stageLabel = SKU_LIFECYCLE_LABELS[sku.lifecycleStage];
 
-    if (dailyUnits > 0 && daysOfSupply < rules.minDaysOfSupply) {
-      const isCritical = daysOfSupply <= Math.max(5, Math.floor(rules.minDaysOfSupply / 2));
+    // 1. FBA 可售天数断货预警（尾货清仓期跳过断货报警）
+    if (
+      sku.lifecycleStage !== 'clearance' &&
+      sku.dailyUnits > 0 &&
+      sku.daysOfSupply < rules.minDaysOfSupply
+    ) {
+      const isCritical = sku.daysOfSupply <= Math.max(5, Math.floor(rules.minDaysOfSupply / 2));
       anomalies.push({
         id: `inv-${sku.sku}`,
         severity: isCritical ? 'critical' : 'warning',
         category: 'inventory',
-        title: `断货风险：${sku.sku} 仅剩 ${daysOfSupply} 天可售`,
-        detail: `${sku.title} 当前 FBA 可售 ${sku.fbaStock} 件（在途 ${sku.inboundStock} 件），近 30 天日均出单 ${dailyUnits.toFixed(1)} 件，低于预警线 ${rules.minDaysOfSupply} 天。`,
+        title: `断货风险：${sku.sku} 仅剩 ${sku.daysOfSupply} 天可售`,
+        detail: `${sku.title}（${stageLabel}）当前 FBA 可售 ${sku.fbaStock} 件（在途 ${sku.inboundStock} 件），近 30 天日均出单 ${sku.dailyUnits.toFixed(1)} 件，低于预警线 ${rules.minDaysOfSupply} 天。建议优先微涨价或温和降预算控速，避免直接关停高权重老广告。`,
         sku: sku.sku,
         campaignId: sku.campaignId || undefined,
-        metricValue: `${daysOfSupply} 天`,
+        metricValue: `${sku.daysOfSupply} 天`,
         thresholdValue: `< ${rules.minDaysOfSupply} 天`,
       });
     }
 
-    // 2. 广告 ACOS 与 ROAS 预警（仅在已有真实广告归因数据且存在广告花费时触发，避免同步未完成误报）
+    // 2. 广告 ACOS 与 ROAS 预警（样本量守门 + 生命周期分层 + 真实保本 ACOS 锚定）
     const hasAdData = sku.hasAdMetrics !== false && sku.adSpend30d > 0;
-    if (hasAdData) {
-      const acosPercent =
-        sku.adSales30d > 0 ? Number(((sku.adSpend30d / sku.adSales30d) * 100).toFixed(1)) : 999;
-      const roas = sku.adSpend30d > 0 ? Number((sku.adSales30d / sku.adSpend30d).toFixed(2)) : 0;
+    const minSpendGate = Math.max(
+      rules.minAdSpendForAlert,
+      Number(((sku.price || 0) * 1.5).toFixed(2))
+    );
+    const hasEnoughSample =
+      sku.adSpend30d >= minSpendGate || (sku.adClicks30d ?? 0) >= rules.minClicksForNegative;
 
-      if (acosPercent > rules.maxAcosPercent) {
-        const isCritical = acosPercent >= rules.maxAcosPercent * 1.4 || sku.adSales30d === 0;
+    if (hasAdData && hasEnoughSample) {
+      const acosPercent = sku.acos ?? 999;
+      const roas = sku.roas ?? 0;
+
+      // 新品推广期大幅放宽 ACOS 报警线（默认 2.5 倍上限或至少 100%）；清仓期放宽至 1.8 倍
+      const effectiveMaxAcos =
+        sku.lifecycleStage === 'launch'
+          ? Math.max(100, rules.maxAcosPercent * 2.5)
+          : sku.lifecycleStage === 'clearance'
+            ? Math.max(70, rules.maxAcosPercent * 1.8)
+            : sku.breakevenAcos !== null && sku.breakevenAcos > 0
+              ? Math.min(rules.maxAcosPercent, sku.breakevenAcos)
+              : rules.maxAcosPercent;
+
+      if (acosPercent > effectiveMaxAcos) {
+        const isCritical =
+          sku.lifecycleStage !== 'launch' &&
+          (acosPercent >= effectiveMaxAcos * 1.4 || sku.adSales30d === 0);
+        const trendNote =
+          sku.acos7d !== null ? `（近 7 天稳定窗口 ACOS ${sku.acos7d}%）` : '';
+        const breakevenNote =
+          sku.breakevenAcos !== null ? `，真实保本 ACOS ${sku.breakevenAcos}%` : '';
+
         anomalies.push({
           id: `acos-${sku.sku}`,
           severity: isCritical ? 'critical' : 'warning',
@@ -56,20 +85,20 @@ export async function scanStoreAnomalies(params: {
           title:
             sku.adSales30d === 0
               ? `零转化广告：${sku.sku} 花费 $${sku.adSpend30d.toFixed(1)} 无归因出单`
-              : `ACOS 超标：${sku.sku} 达 ${acosPercent}%`,
-          detail: `广告活动 ${sku.campaignName || sku.campaignId || '未命名'} 近 30 天广告花费 $${sku.adSpend30d.toFixed(2)}，广告销售 $${sku.adSales30d.toFixed(2)}，超过设定阈值 ${rules.maxAcosPercent}%。`,
+              : `ACOS 超标：${sku.sku} 达 ${acosPercent}%（${stageLabel}）`,
+          detail: `广告活动 ${sku.campaignName || sku.campaignId || '未命名'} 近 30 天广告花费 $${sku.adSpend30d.toFixed(2)}，广告销售 $${sku.adSales30d.toFixed(2)}${trendNote}${breakevenNote}，超过当前阶段预警线 ${effectiveMaxAcos.toFixed(1)}%。`,
           sku: sku.sku,
           campaignId: sku.campaignId || undefined,
           metricValue: sku.adSales30d === 0 ? '∞ (0 归因)' : `${acosPercent}%`,
-          thresholdValue: `> ${rules.maxAcosPercent}%`,
+          thresholdValue: `> ${effectiveMaxAcos.toFixed(1)}%`,
         });
-      } else if (roas < rules.minRoas) {
+      } else if (sku.lifecycleStage === 'mature' && roas < rules.minRoas) {
         anomalies.push({
           id: `roas-${sku.sku}`,
           severity: 'warning',
           category: 'roas',
           title: `ROAS 偏低：${sku.sku} 仅 ${roas}x`,
-          detail: `广告活动 ${sku.campaignName || sku.campaignId || '未命名'} 近 30 天广告投入产出比 ${roas}x，低于目标下限 ${rules.minRoas}x。`,
+          detail: `广告活动 ${sku.campaignName || sku.campaignId || '未命名'}（${stageLabel}）近 30 天广告投入产出比 ${roas}x，低于目标下限 ${rules.minRoas}x。`,
           sku: sku.sku,
           campaignId: sku.campaignId || undefined,
           metricValue: `${roas}x`,
@@ -79,12 +108,17 @@ export async function scanStoreAnomalies(params: {
     }
   }
 
-  // 3. 30 天广告烧钱搜索词预警
+  // 3. 30 天广告烧钱搜索词预警（花费 + 点击量双门槛，防止高客单品少量点击误杀）
   try {
     const searchRes = await connector.fetchSearchTerms30d();
     if (searchRes.status === 'ready' && searchRes.report?.wastedTerms?.length) {
       const topWasted = searchRes.report.wastedTerms
-        .filter((t) => t.spend >= rules.minWastedTermSpend && t.orders === 0)
+        .filter(
+          (t) =>
+            t.orders === 0 &&
+            t.spend >= rules.minWastedTermSpend &&
+            t.clicks >= rules.minClicksForNegative
+        )
         .sort((a, b) => b.spend - a.spend)
         .slice(0, 5);
 
@@ -94,9 +128,9 @@ export async function scanStoreAnomalies(params: {
           severity: term.spend >= rules.minWastedTermSpend * 2 ? 'critical' : 'warning',
           category: 'wasted_search_term',
           title: `烧钱搜索词：「${term.searchTerm}」花费 $${term.spend.toFixed(2)} 零转化`,
-          detail: `位于广告活动 ${term.campaignName}，近 30 天点击 ${term.clicks} 次、花费 $${term.spend.toFixed(2)}，0 订单，建议评估添加否定精准词。`,
+          detail: `位于广告活动 ${term.campaignName}，近 30 天点击 ${term.clicks} 次、花费 $${term.spend.toFixed(2)}，0 订单。请先区分词性：若为不相关词/属性不符词建议否定精准；若为核心大词请改为降竞价或排查 Listing 转化。`,
           metricValue: `$${term.spend.toFixed(2)} / ${term.clicks} 点击`,
-          thresholdValue: `>= $${rules.minWastedTermSpend} 且 0 单`,
+          thresholdValue: `>= $${rules.minWastedTermSpend} 且 >= ${rules.minClicksForNegative} 点击 0 单`,
         });
       }
     }

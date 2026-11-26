@@ -116,6 +116,9 @@ export interface AmazonConnector {
     status: 'ready' | 'syncing' | 'not_configured';
     totalAdSpend30d?: number;
     totalAdSales30d?: number;
+    totalAdSpend7d?: number;
+    totalAdSales7d?: number;
+    trend7dWindow?: string;
     startDate?: string;
     endDate?: string;
   }>;
