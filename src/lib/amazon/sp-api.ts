@@ -191,20 +191,49 @@ export async function searchCompetitorCatalog(
     query: {
       marketplaceIds: config.marketplaceId,
       keywords,
-      includedData: 'summaries',
-      pageSize: '8',
+      includedData: 'summaries,attributes,salesRanks',
+      pageSize: '15',
     },
   });
   if (!res.ok) return [];
 
   const json = (await res.json()) as {
-    items?: Array<{ asin: string; summaries?: Array<{ brand?: string; itemName?: string }> }>;
+    items?: Array<{
+      asin: string;
+      summaries?: Array<{ brand?: string; itemName?: string }>;
+      attributes?: {
+        bullet_point?: Array<{ value?: string }>;
+      };
+      salesRanks?: Array<{
+        displayGroupRanks?: Array<{ title?: string; rank?: number }>;
+        classificationRanks?: Array<{ title?: string; rank?: number }>;
+      }>;
+    }>;
   };
-  return (json.items ?? []).map((item) => ({
-    asin: item.asin,
-    brand: item.summaries?.[0]?.brand ?? 'Unknown',
-    title: item.summaries?.[0]?.itemName ?? '',
-  }));
+
+  const list = (json.items ?? []).map((item) => {
+    const rankGroup = item.salesRanks?.[0];
+    const bestRank =
+      rankGroup?.classificationRanks?.[0] ?? rankGroup?.displayGroupRanks?.[0];
+    const bullets = (item.attributes?.bullet_point ?? [])
+      .map((b) => String(b.value ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 5)
+      .map((s) => (s.length > 180 ? `${s.slice(0, 180)}...` : s));
+
+    return {
+      asin: item.asin,
+      brand: item.summaries?.[0]?.brand ?? 'Unknown',
+      title: item.summaries?.[0]?.itemName ?? '',
+      ...(typeof bestRank?.rank === 'number'
+        ? { bsrRank: bestRank.rank, bsrCategory: bestRank.title }
+        : {}),
+      ...(bullets.length > 0 ? { bulletPoints: bullets } : {}),
+    };
+  });
+
+  // 按 BSR 畅销榜排名升序排列，把头部爆款排在最前面
+  return list.sort((a, b) => (a.bsrRank ?? 9_999_999) - (b.bsrRank ?? 9_999_999));
 }
 
 const SHIPMENT_STATUS_LABELS: Record<string, string> = {

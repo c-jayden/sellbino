@@ -17,7 +17,11 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const sessions = await listSessionsFromDb(auth.user.id);
+    const sessions = await listSessionsFromDb(
+      auth.user.id,
+      auth.user.workspaceUserId,
+      auth.user.canApproveActions !== false
+    );
     return NextResponse.json({ ok: true, sessions });
   } catch (err) {
     return NextResponse.json(

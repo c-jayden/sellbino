@@ -57,6 +57,11 @@ export interface CompetitorItem {
   asin: string;
   brand: string;
   title: string;
+  /** 类目畅销榜 BSR 排名（越小卖得越火） */
+  bsrRank?: number;
+  bsrCategory?: string;
+  /** 竞品五点卖点摘要（供提炼通用卖点与差异化痛点，严禁照抄） */
+  bulletPoints?: string[];
 }
 
 export interface ProductAdMapping {

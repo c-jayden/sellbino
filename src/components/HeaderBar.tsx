@@ -59,6 +59,7 @@ export function HeaderBar({
   const menuRef = useRef<HTMLDivElement>(null);
   const isDemo = user.role === 'demo';
   const isOwner = !isDemo && user.isOwner !== false;
+  const canOpenSettings = isOwner || (!isDemo && Boolean(user.canApproveActions));
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -130,17 +131,17 @@ export function HeaderBar({
         </div>
       )}
 
-      {/* 桌面端右侧：设置（主账号可见） + 用户下拉 */}
+      {/* 桌面端右侧：设置（主账号全量设置 / 可审批子账号仅运营策略） + 用户下拉 */}
       <div className="hidden md:flex items-center gap-2 shrink-0">
-        {isOwner && (
+        {canOpenSettings && (
           <button
             type="button"
             onClick={onOpenSettings}
-            title="模型列表与店铺授权设置"
+            title={isOwner ? '模型列表与店铺授权设置' : 'SKU 成本档案与店铺运营 SOP'}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>设置</span>
+            <span>{isOwner ? '设置' : '运营策略'}</span>
           </button>
         )}
 

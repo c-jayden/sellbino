@@ -160,13 +160,15 @@ const PAGE_SIZE = 6;
 export function OperationsStrategySection({
   skuProfiles,
   customSop,
+  defaultExpanded = false,
   onSave,
 }: {
   skuProfiles: SkuStrategyProfile[];
   customSop: string;
+  defaultExpanded?: boolean;
   onSave: (patch: { skuProfiles: SkuStrategyProfile[]; customSop: string }) => Promise<void>;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [saving, setSaving] = useState(false);
   const [syncingSkus, setSyncingSkus] = useState(false);
   const [hasSyncedStore, setHasSyncedStore] = useState(false);

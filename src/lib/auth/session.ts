@@ -109,3 +109,20 @@ export async function requireOwnerAuth(
   }
   return auth;
 }
+
+/** 校验可审批运营权限（主账号或具备审批权限的运营子账号，用于读写 SKU 成本档案与店铺 SOP） */
+export async function requireApproverAuth(
+  req: NextRequest
+): Promise<{ user: AuthUser; error?: never } | { user?: never; error: NextResponse }> {
+  const auth = await requireNonDemoAuth(req);
+  if (auth.error) return auth;
+  if (!auth.user.isOwner && !auth.user.canApproveActions) {
+    return {
+      error: NextResponse.json(
+        { ok: false, error: '当前账号为仅查看权限，仅主账号或可审批运营账号可维护 SKU 成本与 SOP' },
+        { status: 403 }
+      ),
+    };
+  }
+  return auth;
+}

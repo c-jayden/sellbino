@@ -6,8 +6,8 @@ import { AMAZON_OPERATIONS_PLAYBOOK, formatCustomSopSection } from './amazon-pla
 
 export function buildSystemPrompt(canApproveActions: boolean, customSop?: string): string {
   const listingRule = canApproveActions
-    ? '   - 优化 Listing：先调用 research_competitor_keywords 提取通用高频词根与竞品商标黑名单，再 100% 原创撰写并调用 propose_listing_update 提交审批。'
-    : '   - 优化 Listing：先调用 research_competitor_keywords 提取通用高频词根与竞品商标黑名单，再 100% 原创撰写标题与五点文案并以纯文本/表格形式输出建议（不要调用任何审批工具）。';
+    ? '   - 优化 Listing：先调用 research_competitor_keywords 获取头部竞品 BSR/卖点、通用高频词根、竞品商标黑名单及自家高转化出单词，优先将自家高转化词埋入标题前 80 字符与五点开头，100% 原创撰写并调用 propose_listing_update 提交审批。'
+    : '   - 优化 Listing：先调用 research_competitor_keywords 获取头部竞品 BSR/卖点、通用高频词根、竞品商标黑名单及自家高转化出单词，优先将自家高转化词埋入标题前 80 字符与五点开头，100% 原创撰写标题与五点文案并以纯文本/表格形式输出建议（不要调用任何审批工具）。';
 
   const actionRule = canApproveActions
     ? `3. 【主动提案原则（严守老运营护栏）】当你诊断出明确可执行动作时：

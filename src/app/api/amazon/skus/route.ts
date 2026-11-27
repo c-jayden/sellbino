@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAmazonConnector } from '@/lib/amazon';
-import { requireOwnerAuth } from '@/lib/auth/session';
+import { requireApproverAuth } from '@/lib/auth/session';
 import type { AmazonSkuRecord, SkuLifecycleStage } from '@/lib/harness/store';
 
 export interface StoreSkuSummary {
@@ -40,7 +40,7 @@ function inferInitialStage(r: AmazonSkuRecord): SkuLifecycleStage {
  * 按近 30 天销量降序排列（主力款排最前），并附带一次性初始阶段推荐。
  */
 export async function GET(req: NextRequest) {
-  const auth = await requireOwnerAuth(req);
+  const auth = await requireApproverAuth(req);
   if (auth.error) return auth.error;
 
   try {

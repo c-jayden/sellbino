@@ -12,6 +12,7 @@ import { AmazonSettingsTab } from './AmazonSettingsTab';
 import { ModelEditorForm, ModelEditorState } from './settings/ModelEditorForm';
 import { ModelListView } from './settings/ModelListView';
 import { PatrolSettingsTab } from './settings/PatrolSettingsTab';
+import { StrategySettingsTab } from './settings/StrategySettingsTab';
 import { UsageOverviewTab } from './settings/UsageOverviewTab';
 import { Tooltip } from './Tooltip';
 
@@ -20,12 +21,14 @@ import { Tooltip } from './Tooltip';
  */
 export function SettingsModal({
   open,
+  isOwner = true,
   registry,
   onSaveRegistry,
   onOpenPatrolSession,
   onClose,
 }: {
   open: boolean;
+  isOwner?: boolean;
   registry: ModelRegistryState;
   onSaveRegistry: (payload: ModelRegistrySavePayload) => Promise<ModelRegistryState>;
   onOpenPatrolSession?: (sessionId: string) => void;
@@ -209,7 +212,9 @@ export function SettingsModal({
         <div className="px-4 sm:px-7 py-3.5 sm:py-4 hairline-b flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <SlidersHorizontal className="w-4 h-4 text-[var(--sb-accent)]" />
-            <h3 className="text-[15px] font-semibold text-[var(--sb-text)]">系统设置</h3>
+            <h3 className="text-[15px] font-semibold text-[var(--sb-text)]">
+              {isOwner ? '系统设置' : '运营策略设置'}
+            </h3>
           </div>
           <Tooltip content="关闭">
             <button
@@ -223,6 +228,11 @@ export function SettingsModal({
           </Tooltip>
         </div>
 
+        {!isOwner ? (
+          <div className="flex-1 min-w-0 overflow-y-auto">
+            <StrategySettingsTab />
+          </div>
+        ) : (
         <div className="flex-1 flex flex-col md:flex-row min-h-0">
           <nav
             className="w-full md:w-56 lg:w-60 shrink-0 p-2.5 sm:p-3 md:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto hairline-b md:border-b-0 md:border-r md:border-[var(--sb-divider)]"
@@ -375,6 +385,7 @@ export function SettingsModal({
             />
           )}
         </div>
+        )}
       </div>
     </div>,
     document.body

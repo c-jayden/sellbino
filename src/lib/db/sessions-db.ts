@@ -15,19 +15,46 @@ export interface PersistedSession {
   artifact: unknown | null;
   pendingApprovalBatch?: unknown | null;
   totalTokens: number;
+  /** 标记是否为工作区共享的主账号巡检早报（子账号可查看、不可篡改或删除） */
+  isSharedPatrol?: boolean;
 }
 
-export async function listSessionsFromDb(userId: string): Promise<PersistedSession[]> {
+export async function listSessionsFromDb(
+  userId: string,
+  workspaceUserId?: string,
+  canApproveActions = true
+): Promise<PersistedSession[]> {
   const db = await getD1();
-  const { results } = await db
-    .prepare('SELECT payload_json FROM sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 30')
-    .bind(userId)
-    .all<{ payload_json: string }>();
+  const isSubAccount = Boolean(workspaceUserId && workspaceUserId !== userId);
+
+  const { results } = isSubAccount
+    ? await db
+        .prepare(
+          `SELECT user_id, payload_json FROM sessions
+           WHERE user_id = ? OR (user_id = ? AND id LIKE 'patrol-%')
+           ORDER BY updated_at DESC LIMIT 30`
+        )
+        .bind(userId, workspaceUserId)
+        .all<{ user_id: string; payload_json: string }>()
+    : await db
+        .prepare(
+          'SELECT user_id, payload_json FROM sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 30'
+        )
+        .bind(userId)
+        .all<{ user_id: string; payload_json: string }>();
 
   return (results ?? [])
     .map((row) => {
       try {
-        return JSON.parse(row.payload_json) as PersistedSession;
+        const parsed = JSON.parse(row.payload_json) as PersistedSession;
+        const isShared = row.user_id !== userId;
+        if (!isShared) return parsed;
+        return {
+          ...parsed,
+          isSharedPatrol: true,
+          // 仅查看权限子账号严禁下发待审批队列，彻底防越权
+          pendingApprovalBatch: canApproveActions ? parsed.pendingApprovalBatch : null,
+        };
       } catch {
         return null;
       }

@@ -74,6 +74,8 @@ export default function SellBinoWorkspace() {
 
   const isDemo = auth.user.role === 'demo';
   const isOwner = !isDemo && auth.user.isOwner !== false;
+  const canApproveActions = auth.user.canApproveActions !== false;
+  const canOpenSettings = isOwner || (!isDemo && canApproveActions);
   const activeSession = session.sessions.find((s) => s.id === session.activeSessionId);
   const sessionTitle = activeSession?.title || '新运营会话';
 
@@ -86,7 +88,7 @@ export default function SellBinoWorkspace() {
         onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         onCreateSession={session.createSession}
         onOpenSettings={() => {
-          if (isOwner) setShowSettings(true);
+          if (canOpenSettings) setShowSettings(true);
         }}
         onOpenAccount={() => {
           if (!isDemo) setShowAccount(true);
@@ -124,7 +126,7 @@ export default function SellBinoWorkspace() {
           onDelete={session.deleteSession}
           onChangeThemePreference={setThemePreference}
           onOpenSettings={() => {
-            if (isOwner) setShowSettings(true);
+            if (canOpenSettings) setShowSettings(true);
           }}
           onOpenAccount={() => {
             if (!isDemo) setShowAccount(true);
@@ -170,13 +172,13 @@ export default function SellBinoWorkspace() {
             }
           }}
           onOpenSettings={() => {
-            if (isOwner) setShowSettings(true);
+            if (canOpenSettings) setShowSettings(true);
           }}
           onCreateSession={session.createSession}
           onOpenMobileInspector={() => setMobileInspectorOpen(true)}
           hasInspectorActivity={session.traces.length > 0 || Boolean(session.artifact)}
-          canOpenSettings={isOwner}
-          canApproveActions={auth.user.canApproveActions !== false}
+          canOpenSettings={canOpenSettings}
+          canApproveActions={canApproveActions}
         />
 
         {rightCollapsed ? (
@@ -360,18 +362,18 @@ export default function SellBinoWorkspace() {
         />
       )}
 
-      {isOwner && (
-        <>
-          <SettingsModal
-            open={showSettings}
-            registry={session.modelRegistry}
-            onSaveRegistry={session.saveModelRegistry}
-            onOpenPatrolSession={(sid) => void session.refreshSessions(sid)}
-            onClose={() => setShowSettings(false)}
-          />
-          <TeamModal open={showTeam} onClose={() => setShowTeam(false)} />
-        </>
+      {canOpenSettings && (
+        <SettingsModal
+          open={showSettings}
+          isOwner={isOwner}
+          registry={session.modelRegistry}
+          onSaveRegistry={session.saveModelRegistry}
+          onOpenPatrolSession={(sid) => void session.refreshSessions(sid)}
+          onClose={() => setShowSettings(false)}
+        />
       )}
+
+      {isOwner && <TeamModal open={showTeam} onClose={() => setShowTeam(false)} />}
     </div>
   );
 }
