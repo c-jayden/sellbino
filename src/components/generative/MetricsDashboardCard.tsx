@@ -169,6 +169,7 @@ export function MetricsDashboardCard({
       <div className="space-y-2">
         {visibleItems.map((item) => {
           const hasAcos = item.acos !== null;
+          const isZeroSalesAcos = hasAcos && item.acos! >= 999;
           const overTarget = hasAcos && item.acos! > item.targetAcos;
           const lowStock = item.daysOfSupply < 14;
           const tightStock = !lowStock && item.daysOfSupply < 21;
@@ -214,7 +215,7 @@ export function MetricsDashboardCard({
                 />
                 <MetricCell
                   label={`ACOS (目标 ≤${item.targetAcos}%)`}
-                  value={hasAcos ? `${item.acos}%` : '—'}
+                  value={!hasAcos ? '—' : isZeroSalesAcos ? '∞ (0单)' : `${item.acos}%`}
                   valueColor={
                     !hasAcos
                       ? 'var(--sb-text-subtle)'
@@ -222,7 +223,13 @@ export function MetricsDashboardCard({
                         ? 'var(--sb-danger)'
                         : 'var(--sb-success)'
                   }
-                  barPct={hasAcos ? Math.min(100, (item.acos! / Math.max(item.targetAcos * 2, 50)) * 100) : 0}
+                  barPct={
+                    !hasAcos
+                      ? 0
+                      : isZeroSalesAcos
+                        ? 100
+                        : Math.min(100, (item.acos! / Math.max(item.targetAcos * 2, 50)) * 100)
+                  }
                   barColor={overTarget ? 'var(--sb-danger)' : 'var(--sb-success)'}
                 />
                 <MetricCell

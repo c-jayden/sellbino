@@ -21,10 +21,14 @@ export const listCampaignProductAdsTool: RegisteredTool = {
     const { campaignIds } = rawArgs as { campaignIds?: string[] };
     const connector = await getAmazonConnector();
     const mappings = await connector.fetchProductAds(campaignIds);
+    // 优先把 ENABLED 投放中的商品映射排在前面，并放宽上限避免多变体店铺被截断
+    const sorted = [...mappings].sort(
+      (a, b) => (a.state === 'ENABLED' ? 0 : 1) - (b.state === 'ENABLED' ? 0 : 1)
+    );
     return {
       connectorMode: connector.mode,
-      count: mappings.length,
-      mappings: mappings.slice(0, 40),
+      count: sorted.length,
+      mappings: sorted.slice(0, 200),
     };
   },
 };

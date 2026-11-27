@@ -11,6 +11,7 @@ import {
   dedupeToolCards,
   formatMessageTime,
   normalizeCjkMarkdown,
+  remarkCjkStrong,
   stripMarkdownToPlainText,
 } from './message-utils';
 
@@ -204,7 +205,7 @@ export function MessageItem({
               <>
                 <div className="min-w-0">
                   <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
+                    remarkPlugins={[remarkGfm, remarkCjkStrong]}
                     components={{
                       table: ({ children, ...props }) => (
                         <div className="sb-table-wrap">

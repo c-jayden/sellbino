@@ -59,21 +59,21 @@ export async function handleSandboxSelfHeal(
     callId,
     toolName: 'render_custom_dashboard',
     riskLevel: 'safe_read',
-    args: { title: 'SB-ERG-MOUSE-01 广告调价利润模拟器 (已自愈)' },
+    args: { title: '广告调价利润模拟器 (已自愈)' },
     status: 'pending',
     uiComponent: 'sandbox_artifact',
   };
 
   emit({ type: 'tool_start', stepIndex: 1, call });
   const { result, durationMs, uiComponent } = await executeToolViaGateway('render_custom_dashboard', {
-    title: 'SB-ERG-MOUSE-01 广告调价利润模拟器 (已自愈)',
+    title: '广告调价利润模拟器 (已自愈)',
     code: healedCode,
   });
   emit({ type: 'tool_result', stepIndex: 1, callId, result, durationMs, uiComponent });
 
   const artifact: SandboxArtifact = {
     id: report.artifactId,
-    title: 'SB-ERG-MOUSE-01 广告调价利润模拟器',
+    title: '广告调价利润模拟器',
     code: healedCode,
     version: report.healAttempts + 1,
     lastError: null,

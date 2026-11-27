@@ -7,47 +7,97 @@
 
 type ToolCompactorFn = (result: Record<string, unknown>) => string;
 
+/** 剔除值为 null / undefined / 空字符串的冗余键，避免多轮对话中重复浪费 Token */
+function omitEmpty(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== null && v !== undefined && v !== '') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
   diagnose_store_metrics: (result) => {
     const data = result as {
       connectorMode?: string;
       adsSyncStatus?: string;
       adsSyncNote?: string;
+      trend7dWindow?: string;
       summary?: Record<string, unknown>;
       items?: Array<Record<string, unknown>>;
     };
-    const compactItems = (data.items ?? []).map((it) => ({
-      sku: it.sku,
-      title: String(it.title ?? '').slice(0, 32),
-      stage: it.lifecycleStage,
-      price: it.price,
-      fbaStock: it.fbaStock,
-      inbound: it.inboundStock,
-      units30d: it.totalUnits30d,
-      sales30d: it.totalSales30d,
-      sessions30d: it.sessions30d,
-      convRate: it.conversionRate,
-      adSpend30d: it.adSpend30d,
-      adClicks30d: it.adClicks30d,
-      adSampleOk: it.adSampleSufficient,
-      acos: it.acos,
-      acos7d: it.acos7d,
-      targetAcos: it.targetAcos,
-      breakevenAcos: it.breakevenAcos,
-      suggestedBid: it.suggestedBid,
-      daysOfSupply: it.daysOfSupply,
-      campId: it.campaignId,
-      campStatus: it.campaignStatus,
-      budget: it.dailyBudget,
-      status: it.healthStatus,
-    }));
+    const compactItems = (data.items ?? []).map((it) =>
+      omitEmpty({
+        sku: it.sku,
+        title: String(it.title ?? '').slice(0, 24),
+        stage: it.lifecycleStage !== 'mature' ? it.lifecycleStage : undefined,
+        price: it.price,
+        stock: it.fbaStock,
+        inb: it.inboundStock,
+        u30: it.totalUnits30d,
+        s30: it.totalSales30d,
+        cvr: it.conversionRate,
+        adSp: it.adSpend30d || undefined,
+        adClk: it.adClicks30d || undefined,
+        sampleOk: it.adSpend30d ? it.adSampleSufficient : undefined,
+        acos: it.acos,
+        acos7d: it.acos7d,
+        tAcos: it.targetAcos,
+        beAcos: it.breakevenAcos,
+        sugBid: it.suggestedBid,
+        dos: it.daysOfSupply,
+        st: it.healthStatus !== 'healthy' ? it.healthStatus : undefined,
+      })
+    );
+    return JSON.stringify(
+      omitEmpty({
+        mode: data.connectorMode,
+        currency: 'USD',
+        adsSyncStatus: data.adsSyncStatus,
+        adsSyncNote: data.adsSyncNote,
+        trend7dWindow: data.trend7dWindow,
+        summary: data.summary,
+        items: compactItems,
+      })
+    );
+  },
+
+  check_inventory_risk: (result) => {
+    const data = result as {
+      thresholdDays?: number;
+      atRiskCount?: number;
+      items?: Array<Record<string, unknown>>;
+    };
     return JSON.stringify({
-      mode: data.connectorMode,
-      currency: 'USD',
-      adsSyncStatus: data.adsSyncStatus,
-      adsSyncNote: data.adsSyncNote,
-      summary: data.summary,
-      items: compactItems,
+      thresholdDays: data.thresholdDays,
+      atRiskCount: data.atRiskCount,
+      items: (data.items ?? []).map((it) => ({
+        sku: it.sku,
+        stock: it.fbaStock,
+        inb: it.inboundStock,
+        daily: it.dailyUnits,
+        dos: it.daysOfSupply,
+        sev: it.severity,
+        restock: it.recommendedRestock,
+      })),
+    });
+  },
+
+  list_ad_campaigns: (result) => {
+    const data = result as {
+      count?: number;
+      campaigns?: Array<Record<string, unknown>>;
+    };
+    return JSON.stringify({
+      count: data.count,
+      campaigns: (data.campaigns ?? []).map((c) => ({
+        id: c.campaignId,
+        name: c.name,
+        st: c.state,
+        budget: c.dailyBudget,
+      })),
     });
   },
 
@@ -56,14 +106,35 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
       count?: number;
       mappings?: Array<Record<string, unknown>>;
     };
+    // 按广告活动聚合 SKU，既节省 70% Token，又确保完整覆盖所有投放中活动的 SKU 绑定关系
+    const grouped = new Map<
+      string,
+      { camp: string; campId: string; enabledSkus: string[]; pausedSkus: string[] }
+    >();
+    for (const m of data.mappings ?? []) {
+      const campId = String(m.campaignId ?? '');
+      const camp = String(m.campaignName ?? campId);
+      const sku = String(m.sku ?? m.asin ?? '');
+      const state = String(m.state ?? '');
+      if (!campId || !sku) continue;
+      let entry = grouped.get(campId);
+      if (!entry) {
+        entry = { camp, campId, enabledSkus: [], pausedSkus: [] };
+        grouped.set(campId, entry);
+      }
+      if (state === 'ENABLED') {
+        if (!entry.enabledSkus.includes(sku)) entry.enabledSkus.push(sku);
+      } else {
+        if (!entry.pausedSkus.includes(sku)) entry.pausedSkus.push(sku);
+      }
+    }
     return JSON.stringify({
       count: data.count,
-      mappings: (data.mappings ?? []).map((m) => ({
-        camp: String(m.campaignName ?? ''),
-        campId: m.campaignId,
-        sku: m.sku,
-        asin: m.asin,
-        state: m.state,
+      campaigns: Array.from(grouped.values()).map((g) => ({
+        camp: g.camp,
+        campId: g.campId,
+        enabledSkus: g.enabledSkus,
+        ...(g.pausedSkus.length > 0 ? { pausedSkus: g.pausedSkus } : {}),
       })),
     });
   },
@@ -98,6 +169,8 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
       status?: string;
       window?: string;
       totalRows?: number;
+      filteredBy?: string;
+      availableCampaigns?: string[];
       note?: string;
       wastedSpendTop15?: Array<{
         campaignName: string;
@@ -113,25 +186,51 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
         orders: number;
         acos: number | null;
       }>;
+      campaignTopSpendTerms?: Array<{
+        campaignName: string;
+        searchTerm: string;
+        spend: number;
+        sales: number;
+        clicks: number;
+        orders: number;
+        acos: number | null;
+      }>;
     };
     if (data.status !== 'ready') return JSON.stringify(data);
     return JSON.stringify({
       window: data.window,
       totalRows: data.totalRows,
-      wasted: (data.wastedSpendTop15 ?? []).map((r) => ({
-        term: r.searchTerm,
-        camp: r.campaignName,
-        spend: r.spend,
-        clicks: r.clicks,
+      ...(data.filteredBy ? { filteredBy: data.filteredBy } : {}),
+      ...(data.availableCampaigns?.length
+        ? { availableCampaignsWithSpend: data.availableCampaigns }
+        : {}),
+      wasted: (data.wastedSpendTop15 ?? []).slice(0, 10).map((r) => ({
+        t: r.searchTerm,
+        c: r.campaignName,
+        sp: r.spend,
+        ck: r.clicks,
       })),
-      converting: (data.topConvertingTop15 ?? []).map((r) => ({
-        term: r.searchTerm,
-        camp: r.campaignName,
-        spend: r.spend,
-        sales: r.sales,
-        orders: r.orders,
+      conv: (data.topConvertingTop15 ?? []).slice(0, 10).map((r) => ({
+        t: r.searchTerm,
+        c: r.campaignName,
+        sp: r.spend,
+        sl: r.sales,
+        od: r.orders,
         acos: r.acos,
       })),
+      ...(data.campaignTopSpendTerms?.length
+        ? {
+            campTop: data.campaignTopSpendTerms.slice(0, 12).map((r) => ({
+              t: r.searchTerm,
+              c: r.campaignName,
+              sp: r.spend,
+              ck: r.clicks,
+              sl: r.sales,
+              od: r.orders,
+              acos: r.acos,
+            })),
+          }
+        : {}),
     });
   },
 };

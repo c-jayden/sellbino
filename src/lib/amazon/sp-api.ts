@@ -233,9 +233,9 @@ export interface SpInboundShipmentResult {
   }>;
 }
 
-function formatMmDd(iso?: string): string {
+function formatYmd(iso?: string): string {
   if (!iso || iso.length < 10) return '';
-  return `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+  return iso.slice(0, 10);
 }
 
 /**
@@ -286,8 +286,8 @@ async function fetchV2024DeliveryWindows(
               selectedDeliveryWindow?: { startDate?: string; endDate?: string };
             };
             const confId = detail.shipmentConfirmationId?.trim();
-            const start = formatMmDd(detail.selectedDeliveryWindow?.startDate);
-            const end = formatMmDd(detail.selectedDeliveryWindow?.endDate);
+            const start = formatYmd(detail.selectedDeliveryWindow?.startDate);
+            const end = formatYmd(detail.selectedDeliveryWindow?.endDate);
             if (confId && start && end) {
               map.set(confId, `${start}~${end}`);
             }

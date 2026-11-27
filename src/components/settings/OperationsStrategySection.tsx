@@ -1,15 +1,160 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Loader2, Plus, Sliders, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Loader2,
+  Plus,
+  Search,
+  Sliders,
+  Trash2,
+} from 'lucide-react';
+import type { StoreSkuSummary } from '@/app/api/amazon/skus/route';
 import type { SkuLifecycleStage, SkuStrategyProfile } from '@/lib/harness/store';
 
-const STAGE_OPTIONS: Array<{ value: SkuLifecycleStage; label: string }> = [
-  { value: 'launch', label: '新品推广期' },
-  { value: 'growth', label: '成长爬坡期' },
-  { value: 'mature', label: '成熟利润期' },
-  { value: 'clearance', label: '尾货清仓期' },
+const STAGE_OPTIONS: Array<{
+  value: SkuLifecycleStage;
+  label: string;
+  dotColor: string;
+}> = [
+  { value: 'launch', label: '新品推广', dotColor: '#60a5fa' },
+  { value: 'growth', label: '成长爬坡', dotColor: '#a78bfa' },
+  { value: 'mature', label: '成熟利润', dotColor: '#34d399' },
+  { value: 'clearance', label: '尾货清仓', dotColor: '#fbbf24' },
 ];
+
+/** 自定义浮层阶段选择器（Portal 渲染，不被表格滚动容器裁切，替代原生 select） */
+function StageSelect({
+  value,
+  onChange,
+}: {
+  value: SkuLifecycleStage;
+  onChange: (next: SkuLifecycleStage) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 108,
+  });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const current = STAGE_OPTIONS.find((o) => o.value === value) ?? STAGE_OPTIONS[2];
+
+  const handleToggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const menuHeight = 128;
+      const top = spaceBelow < menuHeight + 12 ? rect.top - menuHeight - 4 : rect.bottom + 4;
+      setPos({ top, left: rect.left, width: Math.max(rect.width, 108) });
+    }
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onScrollOrResize = () => setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={handleToggle}
+        className="w-full inline-flex items-center justify-between gap-1 rounded-md hairline-input px-2 py-1 text-[10.5px] text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-1.5 truncate">
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+            style={{ backgroundColor: current.dotColor }}
+          />
+          <span className="truncate">{current.label}</span>
+        </span>
+        <ChevronDown
+          className={`w-3 h-3 text-[var(--sb-text-subtle)] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              top: pos.top,
+              left: pos.left,
+              width: pos.width,
+              zIndex: 9999,
+              background: 'var(--sb-bg)',
+              border: '0.5px solid var(--sb-panel-border)',
+              boxShadow: '0 10px 28px -6px rgba(0, 0, 0, 0.45)',
+            }}
+            className="rounded-xl p-1 space-y-0.5 animate-sb-enter"
+          >
+            {STAGE_OPTIONS.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
+                  className={`w-full flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg text-[11px] transition cursor-pointer ${
+                    active
+                      ? 'text-[var(--sb-text)] font-medium'
+                      : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: opt.dotColor }}
+                    />
+                    <span>{opt.label}</span>
+                  </span>
+                  {active && <Check className="w-3 h-3 text-[var(--sb-accent)] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
+type FilterMode = 'all' | 'configured' | 'launch';
+const PAGE_SIZE = 6;
 
 export function OperationsStrategySection({
   skuProfiles,
@@ -22,6 +167,12 @@ export function OperationsStrategySection({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncingSkus, setSyncingSkus] = useState(false);
+  const [syncHint, setSyncHint] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [page, setPage] = useState(1);
+  const [storeSkuMeta, setStoreSkuMeta] = useState<Record<string, StoreSkuSummary>>({});
   const [draftProfiles, setDraftProfiles] = useState<SkuStrategyProfile[]>(skuProfiles);
   const [draftSop, setDraftSop] = useState<string>(customSop);
 
@@ -31,14 +182,77 @@ export function OperationsStrategySection({
       if (next) {
         setDraftProfiles(skuProfiles);
         setDraftSop(customSop);
+        setSyncHint(null);
+        setSearchQuery('');
+        setFilterMode('all');
+        setPage(1);
       }
       return next;
     });
   };
 
+  /** 从当前店铺（Live SP-API / Mock）一键拉取活跃 SKU，保留已有配置并补齐未配置 SKU */
+  const handleFetchStoreSkus = async () => {
+    setSyncingSkus(true);
+    setSyncHint(null);
+    try {
+      const res = await fetch('/api/amazon/skus');
+      const json = (await res.json()) as {
+        ok?: boolean;
+        mode?: 'mock' | 'live';
+        skus?: StoreSkuSummary[];
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !Array.isArray(json.skus)) {
+        throw new Error(json.error || `拉取 SKU 失败 (HTTP ${res.status})`);
+      }
+
+      const metaMap: Record<string, StoreSkuSummary> = {};
+      for (const s of json.skus) {
+        metaMap[s.sku.toLowerCase()] = s;
+      }
+      setStoreSkuMeta((prev) => ({ ...prev, ...metaMap }));
+
+      let addedCount = 0;
+      setDraftProfiles((prev) => {
+        const existingKeys = new Set(prev.map((p) => p.sku.trim().toLowerCase()).filter(Boolean));
+        const next = [...prev];
+        for (const s of json.skus ?? []) {
+          const key = s.sku.trim().toLowerCase();
+          if (!key || existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          addedCount += 1;
+          next.push({
+            sku: s.sku,
+            lifecycleStage: 'mature',
+            unitCost: undefined,
+            fbaFee: undefined,
+            inboundShippingCost: undefined,
+            referralFeeRate: 0.15,
+            refundRate: 0.03,
+            targetAcos: 25,
+          });
+        }
+        return next;
+      });
+
+      const sourceText = json.mode === 'live' ? '真实店铺' : 'Mock 演示店铺';
+      setSyncHint(
+        addedCount > 0
+          ? `已从${sourceText}同步 ${json.skus.length} 个活跃 SKU（新增 ${addedCount} 个），填完后点击底部保存。`
+          : `已同步${sourceText}共 ${json.skus.length} 个活跃 SKU，全部已在列表中。`
+      );
+    } catch (err) {
+      setSyncHint(`⚠️ ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSyncingSkus(false);
+    }
+  };
+
   const addRow = () => {
+    setFilterMode('all');
+    setSearchQuery('');
     setDraftProfiles((prev) => [
-      ...prev,
       {
         sku: '',
         lifecycleStage: 'mature',
@@ -49,6 +263,7 @@ export function OperationsStrategySection({
         refundRate: 0.03,
         targetAcos: 25,
       },
+      ...prev,
     ]);
   };
 
@@ -71,6 +286,7 @@ export function OperationsStrategySection({
         customSop: draftSop.trim(),
       });
       setDraftProfiles(cleaned);
+      setSyncHint(null);
     } finally {
       setSaving(false);
     }
@@ -83,6 +299,46 @@ export function OperationsStrategySection({
     return Number.isFinite(n) ? n : undefined;
   };
 
+  const configuredCount = useMemo(
+    () =>
+      draftProfiles.filter(
+        (p) =>
+          (p.unitCost ?? 0) > 0 ||
+          (p.fbaFee ?? 0) > 0 ||
+          p.lifecycleStage !== 'mature' ||
+          (p.targetAcos !== undefined && p.targetAcos !== 25)
+      ).length,
+    [draftProfiles]
+  );
+
+  const visibleEntries = useMemo(() => {
+    const kw = searchQuery.trim().toLowerCase();
+    return draftProfiles
+      .map((row, idx) => ({ row, idx, meta: storeSkuMeta[row.sku.trim().toLowerCase()] }))
+      .filter(({ row, meta }) => {
+        if (filterMode === 'configured') {
+          const isConfigured =
+            (row.unitCost ?? 0) > 0 ||
+            (row.fbaFee ?? 0) > 0 ||
+            row.lifecycleStage !== 'mature' ||
+            (row.targetAcos !== undefined && row.targetAcos !== 25);
+          if (!isConfigured) return false;
+        } else if (filterMode === 'launch') {
+          if (row.lifecycleStage !== 'launch') return false;
+        }
+        if (!kw) return true;
+        return (
+          row.sku.toLowerCase().includes(kw) ||
+          (meta?.title.toLowerCase().includes(kw) ?? false) ||
+          (meta?.asin.toLowerCase().includes(kw) ?? false)
+        );
+      });
+  }, [draftProfiles, storeSkuMeta, searchQuery, filterMode]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleEntries.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedEntries = visibleEntries.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   return (
     <div className="rounded-xl glass-card overflow-hidden">
       <div className="px-3.5 py-3 flex items-center justify-between gap-2">
@@ -91,7 +347,7 @@ export function OperationsStrategySection({
           <div className="min-w-0">
             <div className="font-medium text-[var(--sb-text)]">运营策略与 SKU 成本档案</div>
             <div className="text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-              已配置 {skuProfiles.length} 个 SKU 阶段/成本 ·{' '}
+              已保存 {skuProfiles.length} 个 SKU ·{' '}
               {customSop.trim() ? '已启用专属 SOP' : '使用默认亚马逊老运营 Playbook'}
             </div>
           </div>
@@ -114,158 +370,293 @@ export function OperationsStrategySection({
         >
           {/* 1. SKU 成本与生命周期档案 */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="text-[11px] font-medium text-[var(--sb-text)]">
-                  SKU 生命周期与真实成本（用于计算真实保本 ACOS 与分层预警）
+                  SKU 生命周期与真实成本
                 </div>
                 <div className="text-[10px] text-[var(--sb-text-subtle)]">
-                  默认按 15% 佣金 + 3% 退货损耗自动扣减；只需录入主力 SKU 即可生效
+                  默认扣减 15% 佣金 + 3% 退货损耗；支持 Tab 键横向快速录入
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={addRow}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hairline-card text-[11px] text-[var(--sb-accent)] hover:bg-slate-400/10 cursor-pointer shrink-0"
-              >
-                <Plus className="w-3 h-3" />
-                新增 SKU
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={syncingSkus}
+                  onClick={() => void handleFetchStoreSkus()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hairline-card text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-50 cursor-pointer"
+                >
+                  {syncingSkus ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Download className="w-3 h-3" />
+                  )}
+                  {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
+                </button>
+                <button
+                  type="button"
+                  onClick={addRow}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hairline-card text-[11px] text-[var(--sb-accent)] hover:bg-slate-400/10 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  新增
+                </button>
+              </div>
             </div>
 
+            {syncHint && (
+              <div className="rounded-lg bg-slate-400/10 px-2.5 py-1.5 text-[10px] text-[var(--sb-text-muted)]">
+                {syncHint}
+              </div>
+            )}
+
+            {/* 搜索与筛选工具栏（超过 3 条时显示） */}
+            {draftProfiles.length > 3 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[160px]">
+                  <Search className="w-3 h-3 text-[var(--sb-text-subtle)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder={`搜索 ${draftProfiles.length} 个 SKU 或商品名...`}
+                    className="w-full rounded-lg hairline-input pl-7 pr-2.5 py-1 text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                  />
+                </div>
+                <div
+                  style={{ background: 'var(--sb-pill-bg)' }}
+                  className="inline-flex p-0.5 rounded-lg text-[10.5px] shrink-0"
+                >
+                  {(
+                    [
+                      { key: 'all', label: `全部 ${draftProfiles.length}` },
+                      { key: 'configured', label: `已改 ${configuredCount}` },
+                      { key: 'launch', label: '新品期' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setFilterMode(tab.key);
+                        setPage(1);
+                      }}
+                      style={{
+                        background:
+                          filterMode === tab.key ? 'var(--sb-pill-active-bg)' : 'transparent',
+                      }}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                        filterMode === tab.key
+                          ? 'text-[var(--sb-text)] font-medium'
+                          : 'text-[var(--sb-text-muted)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {draftProfiles.length === 0 ? (
-              <div className="rounded-xl hairline-card px-3 py-2.5 text-[11px] text-[var(--sb-text-subtle)]">
-                暂无自定义 SKU 档案。未配置时默认按「成熟利润期」评估；点击右上角「新增 SKU」可录入新品推广期或真实采购/FBA 成本。
+              <div className="rounded-xl hairline-card px-3 py-3 text-[11px] text-[var(--sb-text-subtle)]">
+                暂无自定义 SKU 档案。点击右上角「从店铺拉取 SKU」即可一键带入所有活跃商品，再按需标注新品期或填写成本。
               </div>
             ) : (
-              <div className="space-y-2">
-                {draftProfiles.map((row, idx) => (
+              <div className="rounded-xl hairline-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[540px]">
+                    <thead
+                      style={{
+                        background: 'var(--sb-pill-bg)',
+                        borderBottom: '0.5px solid var(--sb-divider)',
+                      }}
+                      className="text-[10px] text-[var(--sb-text-muted)]"
+                    >
+                      <tr>
+                        <th className="py-2 pl-2.5 pr-1.5 font-medium w-[155px]">SKU</th>
+                        <th className="py-2 px-1 font-medium w-[100px]">阶段</th>
+                        <th className="py-2 px-1 font-medium text-right w-[56px]">采购$</th>
+                        <th className="py-2 px-1 font-medium text-right w-[56px]">FBA$</th>
+                        <th className="py-2 px-1 font-medium text-right w-[52px]">头程$</th>
+                        <th className="py-2 px-1 font-medium text-right w-[50px]">佣金%</th>
+                        <th className="py-2 px-1 font-medium text-right w-[58px]">目标ACOS</th>
+                        <th className="py-2 pl-1 pr-2 font-medium w-[28px]" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-400/10">
+                      {pagedEntries.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="py-4 text-center text-[11px] text-[var(--sb-text-subtle)]"
+                          >
+                            没有匹配的 SKU
+                          </td>
+                        </tr>
+                      ) : (
+                        pagedEntries.map(({ row, idx, meta }) => (
+                          <tr
+                            key={idx}
+                            className="hover:bg-slate-400/5 transition-colors group"
+                          >
+                            <td className="py-1.5 pl-2.5 pr-1.5 align-middle">
+                              <input
+                                type="text"
+                                title={
+                                  meta
+                                    ? `${meta.title} | 售价 $${meta.price.toFixed(2)} | 可售 ${meta.fbaStock} 件 | 30天售 ${meta.totalUnits30d} 件`
+                                    : row.sku
+                                }
+                                placeholder="输入 SKU"
+                                value={row.sku}
+                                onChange={(e) => updateRow(idx, { sku: e.target.value })}
+                                className="w-full bg-transparent border border-transparent hover:border-slate-400/20 focus:border-[var(--sb-accent)] rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--sb-text)] focus:outline-none truncate"
+                              />
+                              {meta && (
+                                <div className="px-1.5 text-[9.5px] text-[var(--sb-text-subtle)] truncate max-w-[148px]">
+                                  ${meta.price.toFixed(2)} · 存{meta.fbaStock} · 售{meta.totalUnits30d}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <StageSelect
+                                value={row.lifecycleStage}
+                                onChange={(nextStage) =>
+                                  updateRow(idx, { lifecycleStage: nextStage })
+                                }
+                              />
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="-"
+                                value={row.unitCost ?? ''}
+                                onChange={(e) =>
+                                  updateRow(idx, { unitCost: parseOptNum(e.target.value) })
+                                }
+                                className="w-full rounded-md hairline-input px-1.5 py-1 text-right font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="-"
+                                value={row.fbaFee ?? ''}
+                                onChange={(e) =>
+                                  updateRow(idx, { fbaFee: parseOptNum(e.target.value) })
+                                }
+                                className="w-full rounded-md hairline-input px-1.5 py-1 text-right font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="-"
+                                value={row.inboundShippingCost ?? ''}
+                                onChange={(e) =>
+                                  updateRow(idx, {
+                                    inboundShippingCost: parseOptNum(e.target.value),
+                                  })
+                                }
+                                className="w-full rounded-md hairline-input px-1.5 py-1 text-right font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <input
+                                type="number"
+                                step="1"
+                                min="0"
+                                max="50"
+                                placeholder="15"
+                                value={
+                                  row.referralFeeRate !== undefined
+                                    ? Math.round(row.referralFeeRate * 100)
+                                    : ''
+                                }
+                                onChange={(e) => {
+                                  const n = parseOptNum(e.target.value);
+                                  updateRow(idx, {
+                                    referralFeeRate:
+                                      n !== undefined ? Number((n / 100).toFixed(3)) : undefined,
+                                  });
+                                }}
+                                className="w-full rounded-md hairline-input px-1.5 py-1 text-right font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1 align-middle">
+                              <input
+                                type="number"
+                                step="1"
+                                min="1"
+                                max="300"
+                                placeholder="25"
+                                value={row.targetAcos ?? ''}
+                                onChange={(e) =>
+                                  updateRow(idx, { targetAcos: parseOptNum(e.target.value) })
+                                }
+                                className="w-full rounded-md hairline-input px-1.5 py-1 text-right font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 pl-0.5 pr-2 align-middle text-right">
+                              <button
+                                type="button"
+                                onClick={() => removeRow(idx)}
+                                title="删除"
+                                className="p-1 rounded-md text-[var(--sb-text-subtle)] opacity-60 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {totalPages > 1 && (
                   <div
-                    key={idx}
-                    className="rounded-xl hairline-card p-2.5 space-y-2"
+                    style={{ borderTop: '0.5px solid var(--sb-divider)' }}
+                    className="px-3 py-1.5 flex items-center justify-between text-[10.5px] text-[var(--sb-text-muted)]"
                   >
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Seller SKU（如 MY-SKU-01）"
-                        value={row.sku}
-                        onChange={(e) => updateRow(idx, { sku: e.target.value })}
-                        className="flex-1 min-w-0 rounded-lg hairline-input px-2 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                      />
-                      <select
-                        value={row.lifecycleStage}
-                        onChange={(e) =>
-                          updateRow(idx, {
-                            lifecycleStage: e.target.value as SkuLifecycleStage,
-                          })
-                        }
-                        className="rounded-lg hairline-input px-2 py-1 text-[11px] text-[var(--sb-text)] focus:outline-none"
-                      >
-                        {STAGE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                    <span>
+                      第 {(safePage - 1) * PAGE_SIZE + 1}–
+                      {Math.min(safePage * PAGE_SIZE, visibleEntries.length)} 条，共{' '}
+                      {visibleEntries.length} 条
+                    </span>
+                    <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => removeRow(idx)}
-                        title="删除此 SKU"
-                        className="p-1 rounded-lg text-[var(--sb-text-subtle)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                        disabled={safePage <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="px-2 py-0.5 rounded-md hairline-card hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        上一页
+                      </button>
+                      <span className="font-mono text-[10px] px-1">
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                        className="px-2 py-0.5 rounded-md hairline-card hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        下一页
                       </button>
                     </div>
-
-                    <div className="grid grid-cols-5 gap-1.5">
-                      <div>
-                        <label className="block text-[9px] text-[var(--sb-text-subtle)] mb-0.5">
-                          采购价($)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          placeholder="0"
-                          value={row.unitCost ?? ''}
-                          onChange={(e) => updateRow(idx, { unitCost: parseOptNum(e.target.value) })}
-                          className="w-full rounded-lg hairline-input px-1.5 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] text-[var(--sb-text-subtle)] mb-0.5">
-                          FBA费($)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          placeholder="0"
-                          value={row.fbaFee ?? ''}
-                          onChange={(e) => updateRow(idx, { fbaFee: parseOptNum(e.target.value) })}
-                          className="w-full rounded-lg hairline-input px-1.5 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] text-[var(--sb-text-subtle)] mb-0.5">
-                          头程($)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          placeholder="0"
-                          value={row.inboundShippingCost ?? ''}
-                          onChange={(e) =>
-                            updateRow(idx, { inboundShippingCost: parseOptNum(e.target.value) })
-                          }
-                          className="w-full rounded-lg hairline-input px-1.5 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] text-[var(--sb-text-subtle)] mb-0.5">
-                          佣金(%)
-                        </label>
-                        <input
-                          type="number"
-                          step="1"
-                          min="0"
-                          max="50"
-                          placeholder="15"
-                          value={
-                            row.referralFeeRate !== undefined
-                              ? Math.round(row.referralFeeRate * 100)
-                              : ''
-                          }
-                          onChange={(e) => {
-                            const n = parseOptNum(e.target.value);
-                            updateRow(idx, {
-                              referralFeeRate: n !== undefined ? Number((n / 100).toFixed(3)) : undefined,
-                            });
-                          }}
-                          className="w-full rounded-lg hairline-input px-1.5 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] text-[var(--sb-text-subtle)] mb-0.5">
-                          目标ACOS(%)
-                        </label>
-                        <input
-                          type="number"
-                          step="1"
-                          min="1"
-                          max="300"
-                          placeholder="25"
-                          value={row.targetAcos ?? ''}
-                          onChange={(e) =>
-                            updateRow(idx, { targetAcos: parseOptNum(e.target.value) })
-                          }
-                          className="w-full rounded-lg hairline-input px-1.5 py-1 font-mono text-[11px] text-[var(--sb-text)] focus:outline-none"
-                        />
-                      </div>
-                    </div>
                   </div>
-                ))}
+                )}
               </div>
             )}
           </div>
@@ -291,7 +682,7 @@ export function OperationsStrategySection({
               disabled={saving}
               onClick={() => void handleSave()}
               style={{ background: 'var(--sb-accent)' }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
             >
               {saving && <Loader2 className="w-3 h-3 animate-spin" />}
               保存运营策略

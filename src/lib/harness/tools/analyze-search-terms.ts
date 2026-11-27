@@ -5,7 +5,7 @@ import { RegisteredTool } from './types';
 export const analyzeSearchTermsTool: RegisteredTool = {
   name: 'analyze_search_terms',
   description:
-    '分析亚马逊近 30 天广告搜索词报表（Search Term Report），精准定位「高花费但 0 出单的烧钱无效词」（建议否定）与「高转化出单核心词」（建议扩量）。重要：不传 campaignFilter 时已一次性完整返回全店 Top 烧钱 0 出单词与 Top 高转化词，只需调用 1 次即可，严禁拿到全量结果后再按单个关键词或活动拆分重复调用！',
+    '分析亚马逊近 30 天广告搜索词报表（Search Term Report），精准定位「高花费但 0 出单的烧钱无效词」（建议否定）与「高转化出单核心词」（建议扩量）。不传 campaignFilter 返回全店 Top 烧钱词与高转化词；当需要针对某个高 ACOS SKU 对应的具体广告活动下钻排查烧钱词时，可传入该活动名/活动 ID 作为 campaignFilter 精准过滤。',
   riskLevel: 'safe_read',
   uiComponent: 'search_terms_analysis',
   parameters: z.object({
@@ -31,13 +31,42 @@ export const analyzeSearchTermsTool: RegisteredTool = {
     }
 
     const r = res.report;
+    const isFilteredEmpty =
+      Boolean(campaignFilter) &&
+      r.wastedTerms.length === 0 &&
+      r.topConvertingTerms.length === 0 &&
+      r.allTopSpendTerms.length === 0;
+
+    let availableCampaigns: string[] | undefined;
+    if (isFilteredEmpty) {
+      const fullRes = await connector.fetchSearchTerms30d();
+      if (fullRes.status === 'ready' && fullRes.report) {
+        availableCampaigns = Array.from(
+          new Set(
+            [
+              ...fullRes.report.allTopSpendTerms,
+              ...fullRes.report.wastedTerms,
+              ...fullRes.report.topConvertingTerms,
+            ]
+              .map((row) => row.campaignName)
+              .filter(Boolean)
+          )
+        ).slice(0, 20);
+      }
+    }
+
     return {
       connectorMode: connector.mode,
       status: 'ready',
       window: `${r.startDate} ~ ${r.endDate}`,
       totalRows: r.totalRows,
+      filteredBy: campaignFilter || undefined,
       wastedSpendTop15: r.wastedTerms.slice(0, 15),
       topConvertingTop15: r.topConvertingTerms.slice(0, 15),
+      ...(campaignFilter
+        ? { campaignTopSpendTerms: r.allTopSpendTerms.slice(0, 20) }
+        : {}),
+      ...(availableCampaigns ? { availableCampaigns } : {}),
     };
   },
 };

@@ -8,6 +8,7 @@ export interface SearchTermsResult {
   status: 'ready' | 'syncing' | 'not_configured';
   window?: string;
   totalRows?: number;
+  filteredBy?: string;
   note?: string;
   wastedSpendTop15?: SearchTermRow[];
   topConvertingTop15?: SearchTermRow[];
@@ -60,6 +61,14 @@ export function SearchTermsCard({
           >
             广告搜索词诊断
           </span>
+          {data.filteredBy && (
+            <span
+              title={data.filteredBy}
+              className="px-2 py-0.5 text-[10px] rounded-full bg-slate-400/10 text-[var(--sb-text-muted)] max-w-[180px] truncate"
+            >
+              筛选：{data.filteredBy}
+            </span>
+          )}
           {durationMs !== undefined && (
             <span className="text-[11px] font-mono text-[var(--sb-text-subtle)]">{durationMs}ms</span>
           )}
@@ -114,7 +123,11 @@ export function SearchTermsCard({
       {/* 列表 */}
       {rows.length === 0 ? (
         <div className="rounded-xl glass-card p-4 text-center text-xs text-[var(--sb-text-muted)]">
-          {tab === 'wasted' ? '暂无高花费零出单的搜索词' : '暂无出单搜索词记录'}
+          {data.filteredBy
+            ? `活动「${data.filteredBy}」近 30 天暂无${tab === 'wasted' ? '高花费零出单' : '出单'}搜索词记录`
+            : tab === 'wasted'
+              ? '暂无高花费零出单的搜索词'
+              : '暂无出单搜索词记录'}
         </div>
       ) : (
         <div className="space-y-1.5">

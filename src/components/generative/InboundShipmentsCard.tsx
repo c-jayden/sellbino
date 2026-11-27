@@ -39,8 +39,13 @@ export function InboundShipmentsCard({
   durationMs?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [expandedSkuIds, setExpandedSkuIds] = useState<Record<string, boolean>>({});
   const visible = expanded ? data.shipments : data.shipments.slice(0, DEFAULT_VISIBLE);
   const hiddenCount = Math.max(0, data.shipments.length - DEFAULT_VISIBLE);
+
+  const toggleShipmentSkus = (shipmentId: string) => {
+    setExpandedSkuIds((prev) => ({ ...prev, [shipmentId]: !prev[shipmentId] }));
+  };
 
   return (
     <div className="rounded-2xl glass-card p-4">
@@ -161,44 +166,64 @@ export function InboundShipmentsCard({
                 </div>
 
                 {/* SKU 发货与接收进度明细 */}
-                {sh.items.length > 0 && (
-                  <div
-                    style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-                    className="pt-2 space-y-1.5"
-                  >
-                    {sh.items.slice(0, 6).map((it) => {
-                      const pct =
-                        it.quantityShipped > 0
-                          ? Math.min(100, Math.round((it.quantityReceived / it.quantityShipped) * 100))
-                          : 0;
-                      return (
-                        <div key={it.sku} className="flex items-center justify-between gap-3 text-[11px]">
-                          <span className="font-mono text-[var(--sb-text)] truncate">{it.sku}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="w-16 h-1.5 rounded-full bg-slate-400/15 overflow-hidden">
-                              <div
-                                className="h-full rounded-full"
-                                style={{
-                                  width: `${pct}%`,
-                                  background: pct === 100 ? 'var(--sb-success)' : 'var(--sb-accent)',
-                                }}
-                              />
+                {sh.items.length > 0 && (() => {
+                  const skusExpanded = Boolean(expandedSkuIds[sh.shipmentId]);
+                  const visibleItems = skusExpanded ? sh.items : sh.items.slice(0, 6);
+                  return (
+                    <div
+                      style={{ borderTop: '0.5px solid var(--sb-divider)' }}
+                      className="pt-2 space-y-1.5"
+                    >
+                      {visibleItems.map((it) => {
+                        const pct =
+                          it.quantityShipped > 0
+                            ? Math.min(100, Math.round((it.quantityReceived / it.quantityShipped) * 100))
+                            : 0;
+                        return (
+                          <div key={it.sku} className="flex items-center justify-between gap-3 text-[11px]">
+                            <span className="font-mono text-[var(--sb-text)] truncate">{it.sku}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="w-16 h-1.5 rounded-full bg-slate-400/15 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${pct}%`,
+                                    background: pct === 100 ? 'var(--sb-success)' : 'var(--sb-accent)',
+                                  }}
+                                />
+                              </div>
+                              <span className="font-mono tabular-nums text-[var(--sb-text-muted)] w-24 text-right">
+                                已收 <strong className="text-[var(--sb-text)]">{it.quantityReceived}</strong> /{' '}
+                                {it.quantityShipped}
+                              </span>
                             </div>
-                            <span className="font-mono tabular-nums text-[var(--sb-text-muted)] w-24 text-right">
-                              已收 <strong className="text-[var(--sb-text)]">{it.quantityReceived}</strong> /{' '}
-                              {it.quantityShipped}
-                            </span>
                           </div>
+                        );
+                      })}
+                      {sh.items.length > 6 && (
+                        <div className="flex justify-end pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleShipmentSkus(sh.shipmentId)}
+                            className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--sb-accent)] hover:opacity-80 transition cursor-pointer"
+                          >
+                            {skusExpanded ? (
+                              <>
+                                收起 SKU 明细
+                                <ChevronUp className="w-3 h-3" />
+                              </>
+                            ) : (
+                              <>
+                                展开全部 {sh.items.length} 个 SKU（另有 {sh.items.length - 6} 个）
+                                <ChevronDown className="w-3 h-3" />
+                              </>
+                            )}
+                          </button>
                         </div>
-                      );
-                    })}
-                    {sh.items.length > 6 && (
-                      <div className="text-[10px] text-[var(--sb-text-subtle)] text-right">
-                        另有 {sh.items.length - 6} 个 SKU 未展开
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}

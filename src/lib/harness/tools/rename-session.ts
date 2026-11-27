@@ -11,7 +11,7 @@ export const renameCurrentSessionTool: RegisteredTool = {
     '修改当前对话会话的标题（6~14字精炼业务短标题），当用户要求重命名会话，或在开启全新运营话题时使用。',
   riskLevel: 'safe_read',
   parameters: z.object({
-    title: z.string().min(2).max(24).describe('精炼的中文业务短标题，例如：红酒色断货与Listing优化'),
+    title: z.string().min(2).max(24).describe('精炼的中文业务短标题，例如：主力款断货与广告排查'),
   }),
   execute: async (rawArgs) => {
     const { title } = rawArgs as { title: string };

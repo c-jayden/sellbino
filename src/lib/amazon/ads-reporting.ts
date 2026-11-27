@@ -460,16 +460,16 @@ export async function checkAdsSearchTermsJobOnce(
   const wastedTerms = rows
     .filter((r) => r.spend > 0 && r.sales === 0)
     .sort((a, b) => b.spend - a.spend)
-    .slice(0, 30);
+    .slice(0, 100);
 
   const topConvertingTerms = rows
     .filter((r) => r.sales > 0)
     .sort((a, b) => b.sales - a.sales)
-    .slice(0, 30);
+    .slice(0, 100);
 
   const allTopSpendTerms = [...rows]
     .sort((a, b) => b.spend - a.spend)
-    .slice(0, 80);
+    .slice(0, 300);
 
   return {
     status: 'ready',

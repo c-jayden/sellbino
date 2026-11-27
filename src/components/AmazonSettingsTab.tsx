@@ -199,7 +199,7 @@ export function AmazonSettingsTab() {
   }
 
   return (
-    <div className="p-5 space-y-3 overflow-y-auto max-h-[65vh] text-xs">
+    <div className="p-5 space-y-3 text-xs">
       {/* 行 1：运行开关与站点（极简一排，点击即时生效） */}
       <div className="rounded-xl glass-card p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-3">

@@ -23,7 +23,8 @@ export const LIVE_QUICK_PROMPTS: QuickPromptItem[] = [
   {
     label: '店铺每日早检',
     desc: '盘点全店 30 天销售额、转化率、ACOS 与断货风险',
-    prompt: '帮我做今天的店铺早检：看全店近 30 天销量、哪些 SKU 快断货、哪些广告需要关注。',
+    prompt:
+      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
   },
   {
     label: '广告搜索词诊断',
@@ -39,7 +40,7 @@ export const LIVE_QUICK_PROMPTS: QuickPromptItem[] = [
     label: '广告与商品排查',
     desc: '查看在投广告绑定的 ASIN/SKU 与预算分布',
     prompt:
-      '帮我查一下目前正在投放中（ENABLED）的广告活动分别针对了哪些商品（ASIN 和 SKU），并评估是否需要调整预算或暂停。',
+      '帮我查一下目前正在投放中（ENABLED）的广告活动分别绑了哪些商品（ASIN/SKU），哪些活动值得加预算、哪些需要温和控速或优化。',
   },
   {
     label: '原创 Listing 优化',
@@ -59,7 +60,8 @@ export const DEMO_QUICK_PROMPTS: QuickPromptItem[] = [
   {
     label: '店铺早检 + 批量 HITL 审批',
     desc: '体验归因大盘卡片与高危调价/暂停双项挂起审批',
-    prompt: '帮我做今天的店铺早检：看全店近 30 天销量、哪些 SKU 快断货、哪些广告需要关注。',
+    prompt:
+      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
   },
   {
     label: '广告搜索词诊断',
@@ -109,7 +111,8 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     desc: '盘点近 30 天销量、断货风险与广告健康度',
     keywords: ['check', '早检', '巡检', '大盘', '库存', '销量'],
     kind: 'prompt',
-    prompt: '帮我做今天的店铺早检：看全店近 30 天销量、哪些 SKU 快断货、哪些广告需要关注。',
+    prompt:
+      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
     icon: <TrendingUp className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
   },
   {
@@ -137,7 +140,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['ads', '广告', '活动', '预算', 'acos'],
     kind: 'prompt',
     prompt:
-      '帮我查一下目前正在投放中（ENABLED）的广告活动分别针对了哪些商品（ASIN 和 SKU），并评估是否需要调整预算或暂停。',
+      '帮我查一下目前正在投放中（ENABLED）的广告活动分别绑了哪些商品（ASIN/SKU），哪些活动值得加预算、哪些需要温和控速或优化。',
     icon: <Package className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
   },
   {

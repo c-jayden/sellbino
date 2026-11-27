@@ -143,17 +143,108 @@ export function dedupeToolCards(toolCalls: HarnessMessage['toolCalls']) {
   });
 }
 
-/** 修复 CommonMark 规范中「全角标点紧贴 ** 导致中文加粗失效」的边界问题 */
+interface MdastNode {
+  type: string;
+  value?: string;
+  children?: MdastNode[];
+}
+
+/**
+ * 彻底根治 CommonMark 中文/符号加粗失效的 Remark 插件（零外部依赖）：
+ * - 正常被 CommonMark 解析的加粗早已成为 `strong` 节点，不会出现在 `text` 节点中；
+ * - 凡是因中文字符紧贴 `$6,979.34`、全角标点、`*` 内侧空格等边界导致解析失败而残留的 `**...**`，
+ *   都在 AST 层的普通 `text` 节点中被直接转换为标准 `strong` 节点；
+ * - 代码块（code）与行内代码（inlineCode）不是 `text` 节点，天然 100% 免疫误伤，且不引入多余空格。
+ */
+export function remarkCjkStrong() {
+  const SKIP_PARENT_TYPES = new Set(['code', 'inlineCode', 'strong', 'html']);
+  const BOLD_RE = /\*\*([^*\n]+?)\*\*/g;
+
+  const transformNode = (node: MdastNode) => {
+    if (!node.children || SKIP_PARENT_TYPES.has(node.type)) return;
+
+    const nextChildren: MdastNode[] = [];
+    for (const child of node.children) {
+      if (child.type === 'text' && typeof child.value === 'string' && child.value.includes('**')) {
+        const text = child.value;
+        BOLD_RE.lastIndex = 0;
+        let lastIdx = 0;
+        let match: RegExpExecArray | null;
+        let matched = false;
+
+        while ((match = BOLD_RE.exec(text)) !== null) {
+          const inner = match[1].trim();
+          if (!inner) continue;
+          matched = true;
+          if (match.index > lastIdx) {
+            nextChildren.push({ type: 'text', value: text.slice(lastIdx, match.index) });
+          }
+          nextChildren.push({
+            type: 'strong',
+            children: [{ type: 'text', value: inner }],
+          });
+          lastIdx = match.index + match[0].length;
+        }
+
+        if (matched) {
+          if (lastIdx < text.length) {
+            nextChildren.push({ type: 'text', value: text.slice(lastIdx) });
+          }
+          continue;
+        }
+      }
+
+      transformNode(child);
+      nextChildren.push(child);
+    }
+
+    node.children = nextChildren;
+  };
+
+  return (tree: MdastNode) => {
+    transformNode(tree);
+  };
+}
+
+/**
+ * 预处理中文 Markdown（在送入 CommonMark 解析前消除 flanking 错配陷阱，配合 remarkCjkStrong 双保险）：
+ * - 只按围栏代码块 ```...``` 拆分，严禁把单行内的 `inlineCode` 拆断（否则 `**`code`**` 会把左右 `**` 劈开导致整行错位！）
+ * - 使用单次扫描正则：独立行内代码原样保留；成对 `**...**`（允许内部包含行内代码）先清理内侧多余空格，
+ *   再按字符边界在必要位置补安全空格，让 CommonMark 100% 准确切分每一段加粗。
+ */
 export function normalizeCjkMarkdown(raw: string): string {
-  return raw
-    .replace(
-      /\*\*([^*\n]+?[：:，,。！!？?）)》】”"'`])\*\*(?=[\u4e00-\u9fa5A-Za-z0-9])/g,
-      '**$1** '
-    )
-    .replace(
-      /([\u4e00-\u9fa5A-Za-z0-9])\*\*([（(《【“"'][^*\n]+?)\*\*/g,
-      '$1 **$2**'
-    );
+  const parts = raw.split(/(```[\s\S]*?```)/g);
+  const WORD_CHAR = /[\u4e00-\u9fa5A-Za-z0-9]/;
+  const NON_WORD_NON_SPACE = /[^\u4e00-\u9fa5A-Za-z0-9\s]/;
+  const TOKEN_RE = /(`[^`\n]+`)|\*\*((?:[^*`\n]|`[^`\n]+`)+?)\*\*/g;
+
+  return parts
+    .map((segment, idx) => {
+      if (idx % 2 === 1) return segment;
+      return segment.replace(
+        TOKEN_RE,
+        (full, inlineCode: string | undefined, rawInner: string | undefined, offset: number, str: string) => {
+          if (inlineCode !== undefined) return inlineCode;
+          const inner = (rawInner ?? '').trim();
+          if (!inner) return full;
+
+          const prevChar = offset > 0 ? str[offset - 1] : '';
+          const nextChar = offset + full.length < str.length ? str[offset + full.length] : '';
+          const firstInner = inner[0] ?? '';
+          const lastInner = inner[inner.length - 1] ?? '';
+
+          const needLeftSpace = Boolean(
+            prevChar && WORD_CHAR.test(prevChar) && NON_WORD_NON_SPACE.test(firstInner)
+          );
+          const needRightSpace = Boolean(
+            nextChar && WORD_CHAR.test(nextChar) && NON_WORD_NON_SPACE.test(lastInner)
+          );
+
+          return `${needLeftSpace ? ' ' : ''}**${inner}**${needRightSpace ? ' ' : ''}`;
+        }
+      );
+    })
+    .join('');
 }
 
 /**

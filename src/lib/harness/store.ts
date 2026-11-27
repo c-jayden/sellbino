@@ -259,14 +259,15 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
 
   // ACOS 诊断：严格结合样本量与生命周期阶段，避免小样本或新品期误报
   if (acos !== null && item.adSpend30d > 0) {
+    const acosLabel = acos >= 999 ? '∞ (0出单)' : `${acos}%`;
     if (!adSampleSufficient) {
       issues.push(
-        `广告样本量偏小（花费 $${item.adSpend30d.toFixed(1)}），ACOS ${acos}% 暂作观察`
+        `广告样本量偏小（花费 $${item.adSpend30d.toFixed(1)}），${acos >= 999 ? '暂未出单' : `ACOS ${acosLabel}`}，暂作观察`
       );
     } else if (lifecycleStage === 'launch') {
       if (acos > Math.max(100, item.targetAcos * 2.5)) {
         healthStatus = 'warning';
-        issues.push(`新品推广期 ACOS 偏高 (${acos}%)，建议排查无效废词与转化率`);
+        issues.push(`新品推广期 ACOS 偏高 (${acosLabel})，建议排查无效废词与转化率`);
       }
     } else if (lifecycleStage !== 'clearance') {
       const alertLine =
@@ -277,8 +278,8 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
         healthStatus = 'critical';
         issues.push(
           breakevenAcos !== null
-            ? `ACOS 超越真实保本线 (${acos}% vs 保本 ${breakevenAcos}% / 目标 ${item.targetAcos}%)`
-            : `ACOS 严重超标 (${acos}% vs 目标 ${item.targetAcos}%)`
+            ? `ACOS 超越真实保本线 (${acosLabel} vs 保本 ${breakevenAcos}% / 目标 ${item.targetAcos}%)`
+            : `ACOS 严重超标 (${acosLabel} vs 目标 ${item.targetAcos}%)`
         );
       }
     }

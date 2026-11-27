@@ -194,7 +194,7 @@ export interface AdsProductAdSummary {
   state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
 }
 
-/** 查询广告活动下真实绑定的推广商品（Sponsored Products Product Ads） */
+/** 查询广告活动下真实绑定的推广商品（Sponsored Products Product Ads，支持自动翻页确保不漏掉活跃 SKU） */
 export async function fetchAdsProductAds(
   config: AmazonLiveConfig,
   campaignIds?: string[]
@@ -202,42 +202,59 @@ export async function fetchAdsProductAds(
   const endpoint = ADS_ENDPOINTS[config.region];
   const headers = await getAdsHeaders(config, 'application/vnd.spProductAd.v3+json');
 
-  const body: Record<string, unknown> = {
-    stateFilter: { include: ['ENABLED', 'PAUSED'] },
-    maxResults: 100,
-  };
-  if (campaignIds && campaignIds.length > 0) {
-    body.campaignIdFilter = { include: campaignIds };
+  const collected: AdsProductAdSummary[] = [];
+  let nextToken: string | undefined;
+
+  for (let page = 0; page < 3; page += 1) {
+    const body: Record<string, unknown> = {
+      // 优先仅拉取投放中（ENABLED）映射，避免历史大量 PAUSED 广告把当前活跃 SKU 映射挤掉
+      stateFilter: { include: campaignIds && campaignIds.length > 0 ? ['ENABLED', 'PAUSED'] : ['ENABLED'] },
+      maxResults: 500,
+    };
+    if (campaignIds && campaignIds.length > 0) {
+      body.campaignIdFilter = { include: campaignIds };
+    }
+    if (nextToken) {
+      body.nextToken = nextToken;
+    }
+
+    const res = await fetch(`${endpoint}/sp/productAds/list`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Amazon Ads API 商品广告映射拉取失败 (${res.status}): ${errText}`);
+    }
+
+    const json = (await res.json()) as {
+      nextToken?: string;
+      productAds?: Array<{
+        adId: string;
+        campaignId: string;
+        adGroupId: string;
+        asin?: string;
+        sku?: string;
+        state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
+      }>;
+    };
+
+    for (const p of json.productAds ?? []) {
+      collected.push({
+        adId: p.adId,
+        campaignId: p.campaignId,
+        adGroupId: p.adGroupId,
+        asin: p.asin ?? 'UNKNOWN',
+        sku: p.sku ?? 'UNKNOWN',
+        state: p.state,
+      });
+    }
+
+    if (!json.nextToken) break;
+    nextToken = json.nextToken;
   }
 
-  const res = await fetch(`${endpoint}/sp/productAds/list`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Amazon Ads API 商品广告映射拉取失败 (${res.status}): ${errText}`);
-  }
-
-  const json = (await res.json()) as {
-    productAds?: Array<{
-      adId: string;
-      campaignId: string;
-      adGroupId: string;
-      asin?: string;
-      sku?: string;
-      state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
-    }>;
-  };
-
-  return (json.productAds ?? []).map((p) => ({
-    adId: p.adId,
-    campaignId: p.campaignId,
-    adGroupId: p.adGroupId,
-    asin: p.asin ?? 'UNKNOWN',
-    sku: p.sku ?? 'UNKNOWN',
-    state: p.state,
-  }));
+  return collected;
 }
