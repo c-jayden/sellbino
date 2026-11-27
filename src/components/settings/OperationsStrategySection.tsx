@@ -412,7 +412,11 @@ export function OperationsStrategySection({
                     type="button"
                     disabled={syncingSkus}
                     onClick={() => void handleFetchStoreSkus()}
-                    className="inline-flex items-center gap-1.5 sm:gap-1 h-9 sm:h-auto px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg hairline-card text-xs sm:text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-50 cursor-pointer"
+                    style={{
+                      background: 'var(--sb-pill-active-bg)',
+                      border: '0.5px solid var(--sb-panel-border)',
+                    }}
+                    className="inline-flex items-center gap-1.5 sm:gap-1 h-9 sm:h-auto px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium text-[var(--sb-text)] hover:brightness-110 active:scale-[0.98] disabled:opacity-50 transition cursor-pointer"
                   >
                     {syncingSkus ? (
                       <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
@@ -425,7 +429,11 @@ export function OperationsStrategySection({
                 <button
                   type="button"
                   onClick={addRow}
-                  className="inline-flex items-center gap-1 h-9 sm:h-auto px-3 sm:px-2 py-1.5 sm:py-1 rounded-xl sm:rounded-lg hairline-card text-xs sm:text-[11px] text-[var(--sb-accent)] hover:bg-slate-400/10 cursor-pointer"
+                  style={{
+                    background: 'var(--sb-accent-soft)',
+                    border: '0.5px solid transparent',
+                  }}
+                  className="inline-flex items-center gap-1 h-9 sm:h-auto px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium text-[var(--sb-accent)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                   新增
@@ -493,11 +501,14 @@ export function OperationsStrategySection({
             )}
 
             {draftProfiles.length === 0 ? (
-              <div className="rounded-xl hairline-card px-3.5 py-3.5 text-xs sm:text-[11px] text-[var(--sb-text-subtle)] leading-relaxed">
+              <div className="rounded-xl glass-card px-3.5 py-3.5 text-xs sm:text-[11px] text-[var(--sb-text-subtle)] leading-relaxed">
                 暂无自定义 SKU 档案。点击上方「从店铺拉取 SKU」即可一键带入所有活跃商品，再按需标注新品期或填写成本。
               </div>
             ) : (
-              <div className="rounded-xl hairline-card overflow-hidden">
+              <div
+                style={{ border: '0.5px solid var(--sb-divider)' }}
+                className="rounded-xl overflow-hidden"
+              >
                 {/* 移动端舒展卡片列表（大热区、分两排输入，无需横向滚动） */}
                 <div className="sm:hidden divide-y divide-slate-400/15">
                   {pagedEntries.length === 0 ? (
@@ -809,30 +820,34 @@ export function OperationsStrategySection({
                 {totalPages > 1 && (
                   <div
                     style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-                    className="px-3.5 sm:px-3 py-2.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[10.5px] text-[var(--sb-text-muted)]"
+                    className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-[10.5px] text-[var(--sb-text-muted)]"
                   >
-                    <span className="whitespace-nowrap">
-                      第 {(safePage - 1) * PAGE_SIZE + 1}–
-                      {Math.min(safePage * PAGE_SIZE, visibleEntries.length)} 条，共{' '}
-                      {visibleEntries.length} 条
-                    </span>
-                    <div className="inline-flex items-center gap-2 sm:gap-1.5 shrink-0">
+                    <span className="whitespace-nowrap">共 {visibleEntries.length} 条</span>
+                    <div className="inline-flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         disabled={safePage <= 1}
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className="min-h-[34px] sm:min-h-0 px-3 sm:px-2 py-1.5 sm:py-0.5 rounded-lg sm:rounded-md hairline-card whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                        style={{
+                          background: 'var(--sb-pill-active-bg)',
+                          border: '0.5px solid var(--sb-panel-border)',
+                        }}
+                        className="px-2.5 py-1 sm:py-0.5 rounded-lg sm:rounded-md text-[var(--sb-text)] whitespace-nowrap hover:brightness-110 active:scale-[0.98] disabled:opacity-35 transition cursor-pointer disabled:cursor-not-allowed"
                       >
                         上一页
                       </button>
-                      <span className="font-mono text-xs sm:text-[10px] px-1 whitespace-nowrap">
+                      <span className="font-mono text-[11px] sm:text-[10px] px-1 whitespace-nowrap">
                         {safePage} / {totalPages}
                       </span>
                       <button
                         type="button"
                         disabled={safePage >= totalPages}
                         onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                        className="min-h-[34px] sm:min-h-0 px-3 sm:px-2 py-1.5 sm:py-0.5 rounded-lg sm:rounded-md hairline-card whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                        style={{
+                          background: 'var(--sb-pill-active-bg)',
+                          border: '0.5px solid var(--sb-panel-border)',
+                        }}
+                        className="px-2.5 py-1 sm:py-0.5 rounded-lg sm:rounded-md text-[var(--sb-text)] whitespace-nowrap hover:brightness-110 active:scale-[0.98] disabled:opacity-35 transition cursor-pointer disabled:cursor-not-allowed"
                       >
                         下一页
                       </button>

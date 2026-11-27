@@ -438,7 +438,11 @@ export function TeamModal({
                     setAdding(false);
                     setError(null);
                   }}
-                  className="h-9 px-2.5 sm:px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                  style={{
+                    background: 'var(--sb-pill-active-bg)',
+                    border: '0.5px solid var(--sb-panel-border)',
+                  }}
+                  className="h-9 px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
                 >
                   取消
                 </button>
@@ -589,7 +593,11 @@ export function TeamModal({
                                 setEditingId(null);
                                 setError(null);
                               }}
-                              className="h-9 px-2.5 sm:px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                              style={{
+                                background: 'var(--sb-pill-active-bg)',
+                                border: '0.5px solid var(--sb-panel-border)',
+                              }}
+                              className="h-9 px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
                             >
                               取消
                             </button>

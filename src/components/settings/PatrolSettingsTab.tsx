@@ -382,7 +382,7 @@ export function PatrolSettingsTab({
   return (
     <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-3 text-xs">
       {/* 1. 极简总控栏：开关 + 每日时间 + 立即巡检 */}
-      <div className="rounded-2xl hairline-card px-3.5 sm:px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl glass-card px-3.5 sm:px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 rounded-xl bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] shrink-0">
             <Radar className="w-4 h-4" />
@@ -453,13 +453,16 @@ export function PatrolSettingsTab({
       )}
 
       {/* 2. 通知推送 */}
-      <div className="rounded-2xl hairline-card px-3.5 sm:px-4 py-3.5 space-y-3 sm:space-y-2.5">
+      <div className="rounded-2xl glass-card px-3.5 sm:px-4 py-3.5 space-y-3 sm:space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2">
           <div className="flex items-center gap-2 text-[13px] sm:text-[12px] font-semibold text-[var(--sb-text)]">
             <Bell className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
             <span>异常推送渠道</span>
           </div>
-          <div className="grid grid-cols-3 sm:flex items-center gap-1">
+          <div
+            style={{ background: 'var(--sb-pill-bg)' }}
+            className="grid grid-cols-3 sm:flex items-center gap-1 p-1 sm:p-0.5 rounded-xl sm:rounded-lg"
+          >
             {CHANNEL_OPTIONS.map((ch) => {
               const active = config.webhookChannel === ch.id;
               return (
@@ -500,7 +503,11 @@ export function PatrolSettingsTab({
               type="button"
               disabled={testing || (!config.hasWebhookUrl && !webhookUrlInput.trim())}
               onClick={() => void handleTestWebhook()}
-              className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-3 py-2 rounded-xl hairline-card text-[13px] sm:text-xs text-[var(--sb-text)] whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-40 transition cursor-pointer shrink-0"
+              style={{
+                background: 'var(--sb-pill-active-bg)',
+                border: '0.5px solid var(--sb-panel-border)',
+              }}
+              className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-3 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--sb-text)] whitespace-nowrap hover:brightness-110 active:scale-[0.98] disabled:opacity-40 transition cursor-pointer shrink-0"
             >
               {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
               <span>发送测试</span>
@@ -525,7 +532,7 @@ export function PatrolSettingsTab({
       </div>
 
       {/* 3. 折叠的规则与高级选项（默认收起，保持主界面清爽） */}
-      <div className="rounded-2xl hairline-card overflow-hidden">
+      <div className="rounded-2xl glass-card overflow-hidden">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
@@ -712,7 +719,7 @@ export function PatrolSettingsTab({
           {runs.slice(0, 4).map((r) => (
             <div
               key={r.id}
-              className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 hairline-card"
+              className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 glass-card"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0">

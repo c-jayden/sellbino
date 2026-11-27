@@ -151,6 +151,24 @@ body {
   border-top: 0.5px solid var(--sb-divider);
 }
 
+.hairline-card {
+  background: var(--sb-card-bg);
+  border: 0.5px solid var(--sb-card-border);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+/* 次级操作按钮：柔和实体底色 + 0.5px 极淡贴色微边 */
+button.hairline-card {
+  background: var(--sb-pill-active-bg);
+  border: 0.5px solid var(--sb-panel-border);
+}
+button.hairline-card:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+button.hairline-card:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
 .hairline-input {
   background: var(--sb-input-bg);
   border: 0.5px solid var(--sb-input-border);
