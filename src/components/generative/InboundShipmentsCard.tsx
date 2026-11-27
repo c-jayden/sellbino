@@ -77,24 +77,37 @@ export function InboundShipmentsCard({
             const stageIdx = getStageIndex(sh.status);
             return (
               <div key={sh.shipmentId} className="rounded-xl glass-card px-3.5 py-3 space-y-2.5">
-                {/* 顶部：货件号 + 名称 + 目的仓 + 状态 */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                {/* 顶部：移动端自动折成两行防重叠，桌面端单行左右对齐 */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2">
+                  <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 sm:flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+                        className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
+                      >
+                        {sh.shipmentId}
+                      </span>
+                      <span
+                        title={sh.shipmentName}
+                        className="truncate text-xs text-[var(--sb-text)] font-medium"
+                      >
+                        {sh.shipmentName}
+                      </span>
+                    </div>
+                    {/* 移动端状态胶囊放首行最右，避免与预计日期重叠 */}
                     <span
-                      style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                      className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
+                      style={{
+                        background:
+                          stageIdx >= 4 ? 'var(--sb-success-soft)' : 'var(--sb-info-soft)',
+                        color: stageIdx >= 4 ? 'var(--sb-success)' : 'var(--sb-info)',
+                      }}
+                      className="sm:hidden shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-medium"
                     >
-                      {sh.shipmentId}
-                    </span>
-                    <span
-                      title={sh.shipmentName}
-                      className="truncate text-xs text-[var(--sb-text)] font-medium"
-                    >
-                      {sh.shipmentName}
+                      {sh.statusLabel.replace(/\s*\([A-Z_]+\)/, '')}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {sh.deliveryWindow && (
                       <span
                         title="亚马逊预计送达时间窗"
@@ -102,9 +115,9 @@ export function InboundShipmentsCard({
                           background: 'var(--sb-pill-bg)',
                           border: '0.5px solid var(--sb-card-border)',
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10.5px] text-[var(--sb-text-muted)]"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] sm:text-[10.5px] text-[var(--sb-text-muted)] whitespace-nowrap"
                       >
-                        <Calendar className="w-2.5 h-2.5 opacity-80" />
+                        <Calendar className="w-2.5 h-2.5 opacity-80 shrink-0" />
                         预计 {sh.deliveryWindow}
                       </span>
                     )}
@@ -113,9 +126,9 @@ export function InboundShipmentsCard({
                         background: 'var(--sb-pill-bg)',
                         border: '0.5px solid var(--sb-card-border)',
                       }}
-                      className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md font-mono text-[10.5px] text-[var(--sb-text-muted)]"
+                      className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md font-mono text-[10px] sm:text-[10.5px] text-[var(--sb-text-muted)] whitespace-nowrap"
                     >
-                      <MapPin className="w-2.5 h-2.5" />
+                      <MapPin className="w-2.5 h-2.5 shrink-0" />
                       {sh.destinationFc}
                     </span>
                     <span
@@ -124,7 +137,7 @@ export function InboundShipmentsCard({
                           stageIdx >= 4 ? 'var(--sb-success-soft)' : 'var(--sb-info-soft)',
                         color: stageIdx >= 4 ? 'var(--sb-success)' : 'var(--sb-info)',
                       }}
-                      className="px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+                      className="hidden sm:inline-flex shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10.5px] font-medium"
                     >
                       {sh.statusLabel.replace(/\s*\([A-Z_]+\)/, '')}
                     </span>
@@ -180,10 +193,12 @@ export function InboundShipmentsCard({
                             ? Math.min(100, Math.round((it.quantityReceived / it.quantityShipped) * 100))
                             : 0;
                         return (
-                          <div key={it.sku} className="flex items-center justify-between gap-3 text-[11px]">
-                            <span className="font-mono text-[var(--sb-text)] truncate">{it.sku}</span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="w-16 h-1.5 rounded-full bg-slate-400/15 overflow-hidden">
+                          <div key={it.sku} className="flex items-center justify-between gap-2 sm:gap-3 text-[11px]">
+                            <span title={it.sku} className="font-mono text-[var(--sb-text)] truncate min-w-0">
+                              {it.sku}
+                            </span>
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                              <div className="w-10 sm:w-16 h-1.5 rounded-full bg-slate-400/15 overflow-hidden">
                                 <div
                                   className="h-full rounded-full"
                                   style={{
@@ -192,9 +207,8 @@ export function InboundShipmentsCard({
                                   }}
                                 />
                               </div>
-                              <span className="font-mono tabular-nums text-[var(--sb-text-muted)] w-24 text-right">
-                                已收 <strong className="text-[var(--sb-text)]">{it.quantityReceived}</strong> /{' '}
-                                {it.quantityShipped}
+                              <span className="font-mono tabular-nums text-[var(--sb-text-muted)] whitespace-nowrap sm:w-24 text-right text-[10.5px] sm:text-[11px]">
+                                已收 <strong className="text-[var(--sb-text)]">{it.quantityReceived}</strong>/{it.quantityShipped}
                               </span>
                             </div>
                           </div>

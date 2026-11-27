@@ -235,7 +235,7 @@ export function SettingsModal({
         ) : (
         <div className="flex-1 flex flex-col md:flex-row min-h-0">
           <nav
-            className="w-full md:w-56 lg:w-60 shrink-0 p-2.5 sm:p-3 md:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto hairline-b md:border-b-0 md:border-r md:border-[var(--sb-divider)]"
+            className="w-full md:w-56 lg:w-60 shrink-0 p-2 sm:p-3 md:p-4 grid grid-cols-4 md:flex md:flex-col gap-1 md:gap-1.5 md:overflow-y-auto hairline-b md:border-b-0 md:border-r md:border-[var(--sb-divider)]"
           >
             <button
               type="button"
@@ -244,16 +244,16 @@ export function SettingsModal({
                 setStatusMsg(null);
               }}
               style={navSection === 'model' ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start justify-between gap-2 cursor-pointer ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-between gap-1 md:gap-2 cursor-pointer ${
                 navSection === 'model'
                   ? 'text-[var(--sb-text)]'
                   : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
               }`}
             >
-              <div className="flex items-center md:items-start gap-2 md:gap-2.5 min-w-0">
+              <div className="flex flex-col md:flex-row items-center md:items-start gap-1 md:gap-2.5 min-w-0">
                 <Cpu className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
                 <div className="min-w-0">
-                  <div className="text-xs md:text-[13px] font-semibold truncate">模型配置</div>
+                  <div className="text-[11px] md:text-[13px] font-semibold truncate">模型配置</div>
                   <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                     AI 模型与安全护栏
                   </div>
@@ -261,7 +261,7 @@ export function SettingsModal({
               </div>
               <span
                 style={{ background: 'var(--sb-pill-bg)' }}
-                className="px-1.5 py-0.5 rounded-md text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0 md:mt-0.5"
+                className="hidden md:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0 md:mt-0.5"
               >
                 {modelsState.models.length}
               </span>
@@ -277,7 +277,7 @@ export function SettingsModal({
               style={
                 navSection === 'amazon' ? { background: 'var(--sb-pill-active-bg)' } : undefined
               }
-              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'amazon'
                   ? 'text-[var(--sb-text)]'
                   : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -285,7 +285,7 @@ export function SettingsModal({
             >
               <KeyRound className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
               <div className="min-w-0">
-                <div className="text-xs md:text-[13px] font-semibold truncate">亚马逊配置</div>
+                <div className="text-[11px] md:text-[13px] font-semibold truncate">亚马逊</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   SP-API 与广告授权
                 </div>
@@ -302,7 +302,7 @@ export function SettingsModal({
               style={
                 navSection === 'patrol' ? { background: 'var(--sb-pill-active-bg)' } : undefined
               }
-              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer shrink-0 ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'patrol'
                   ? 'text-[var(--sb-text)]'
                   : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -310,7 +310,7 @@ export function SettingsModal({
             >
               <Radar className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
               <div className="min-w-0">
-                <div className="text-xs md:text-[13px] font-semibold truncate">主动巡检</div>
+                <div className="text-[11px] md:text-[13px] font-semibold truncate">主动巡检</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   异常规则与群推送
                 </div>
@@ -327,7 +327,7 @@ export function SettingsModal({
               style={
                 navSection === 'usage' ? { background: 'var(--sb-pill-active-bg)' } : undefined
               }
-              className={`flex-1 md:flex-none md:w-full text-left px-3 md:px-3.5 py-2 md:py-3 rounded-xl transition flex items-center md:items-start gap-2 md:gap-2.5 cursor-pointer shrink-0 ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'usage'
                   ? 'text-[var(--sb-text)]'
                   : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -335,7 +335,7 @@ export function SettingsModal({
             >
               <BarChart3 className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
               <div className="min-w-0">
-                <div className="text-xs md:text-[13px] font-semibold truncate">使用概览</div>
+                <div className="text-[11px] md:text-[13px] font-semibold truncate">使用概览</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   本地活跃与能力统计
                 </div>

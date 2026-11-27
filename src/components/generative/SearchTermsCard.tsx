@@ -134,7 +134,7 @@ export function SearchTermsCard({
           {rows.slice(0, 8).map((r, idx) => (
             <div
               key={`${r.campaignId}-${r.searchTerm}-${idx}`}
-              className="rounded-xl glass-card px-3 py-2 flex items-center justify-between gap-3 text-xs"
+              className="rounded-xl glass-card px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 text-xs"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -150,7 +150,7 @@ export function SearchTermsCard({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums text-[11px]">
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 font-mono tabular-nums text-[11px] pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-400/10">
                 <div className="text-right">
                   <div className="text-[9.5px] text-[var(--sb-text-subtle)] font-sans">花费</div>
                   <span style={{ color: tab === 'wasted' ? 'var(--sb-danger)' : 'var(--sb-text)' }}>

@@ -176,9 +176,9 @@ export function MetricsDashboardCard({
 
           return (
             <div key={item.sku} className="rounded-xl glass-card px-3.5 py-3 flex flex-col gap-2.5">
-              {/* 第一行：不换行的 SKU 标签 + 单行截断标题（悬停看完整） + 状态胶囊 */}
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+              {/* 第一行：移动端 SKU+状态放首行、标题单起一行防挤压；桌面端单行对齐 */}
+              <div className="space-y-1 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2.5">
+                <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 sm:flex-1">
                   <span
                     style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
                     className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
@@ -187,12 +187,23 @@ export function MetricsDashboardCard({
                   </span>
                   <span
                     title={item.title}
-                    className="truncate text-xs text-[var(--sb-text)] font-medium"
+                    className="hidden sm:inline truncate text-xs text-[var(--sb-text)] font-medium"
                   >
                     {item.title}
                   </span>
+                  <div className="sm:hidden">
+                    <StatusBadge status={item.healthStatus} />
+                  </div>
                 </div>
-                <StatusBadge status={item.healthStatus} />
+                <div
+                  title={item.title}
+                  className="sm:hidden truncate text-[11px] text-[var(--sb-text-muted)]"
+                >
+                  {item.title}
+                </div>
+                <div className="hidden sm:block shrink-0">
+                  <StatusBadge status={item.healthStatus} />
+                </div>
               </div>
 
               {/* 第二行：按容器宽度自适应 2 列 / 4 列，确保毛利率与 ROAS 在平板与窄栏下不截断 */}

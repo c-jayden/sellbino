@@ -46,49 +46,61 @@ export function InventoryAlertCard({ data }: { data: InventoryResult }) {
         {visible.map((item) => {
           const isCritical = item.severity === 'critical';
           return (
-            <div key={item.sku} className="rounded-xl glass-card px-3.5 py-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div key={item.sku} className="rounded-xl glass-card px-3 sm:px-3.5 py-2.5 space-y-2">
+              <div className="space-y-1 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2">
+                <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 sm:flex-1">
                   <span
                     style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
                     className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
                   >
                     {item.sku}
                   </span>
-                  <span title={item.title} className="truncate text-xs text-[var(--sb-text)] font-medium">
+                  <span title={item.title} className="hidden sm:inline truncate text-xs text-[var(--sb-text)] font-medium">
                     {item.title}
                   </span>
+                  <span
+                    style={{
+                      background: isCritical ? 'var(--sb-danger-soft)' : 'var(--sb-warn-soft)',
+                      color: isCritical ? 'var(--sb-danger)' : 'var(--sb-warn)',
+                    }}
+                    className="sm:hidden shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10.5px] font-semibold font-mono tabular-nums"
+                  >
+                    {item.daysOfSupply} 天断货
+                  </span>
+                </div>
+                <div title={item.title} className="sm:hidden truncate text-[11px] text-[var(--sb-text-muted)]">
+                  {item.title}
                 </div>
                 <span
                   style={{
                     background: isCritical ? 'var(--sb-danger-soft)' : 'var(--sb-warn-soft)',
                     color: isCritical ? 'var(--sb-danger)' : 'var(--sb-warn)',
                   }}
-                  className="shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold font-mono tabular-nums"
+                  className="hidden sm:inline-flex shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10.5px] font-semibold font-mono tabular-nums"
                 >
                   {item.daysOfSupply} 天断货
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] text-[var(--sb-text-subtle)] block">FBA 可售</span>
                   <strong
                     style={{ color: isCritical ? 'var(--sb-danger)' : 'var(--sb-text)' }}
-                    className="font-mono tabular-nums"
+                    className="font-mono tabular-nums whitespace-nowrap"
                   >
                     {item.fbaStock} 件
                   </strong>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[10px] text-[var(--sb-text-subtle)] block">在途 / 日均</span>
-                  <span className="font-mono tabular-nums text-[var(--sb-text)]">
-                    {item.inboundStock} 件 · {item.dailyUnits}/天
+                  <span className="font-mono tabular-nums text-[var(--sb-text)] whitespace-nowrap text-[10.5px] sm:text-[11px]">
+                    {item.inboundStock}件 · {item.dailyUnits}/天
                   </span>
                 </div>
-                <div className="text-right">
+                <div className="text-right min-w-0">
                   <span className="text-[10px] text-[var(--sb-text-subtle)] block">建议补货</span>
-                  <strong style={{ color: 'var(--sb-success)' }} className="font-mono tabular-nums">
+                  <strong style={{ color: 'var(--sb-success)' }} className="font-mono tabular-nums whitespace-nowrap">
                     +{item.recommendedRestock} 件
                   </strong>
                 </div>

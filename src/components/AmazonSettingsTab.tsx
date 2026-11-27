@@ -202,11 +202,11 @@ export function AmazonSettingsTab() {
 
   return (
     <div className="p-5 space-y-3 text-xs">
-      {/* 行 1：运行开关与站点（极简一排，点击即时生效） */}
+      {/* 行 1：运行开关与站点（移动端自动换行防挤压，点击即时生效） */}
       <div className="rounded-xl glass-card p-3.5 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-[var(--sb-text)]">数据源</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-medium text-[var(--sb-text)] whitespace-nowrap">数据源</span>
             <div style={{ background: 'var(--sb-pill-bg)' }} className="inline-flex p-0.5 rounded-lg">
               {(['mock', 'live'] as const).map((m) => (
                 <button
@@ -217,7 +217,7 @@ export function AmazonSettingsTab() {
                     void persistQuickPatch({ connectorMode: m });
                   }}
                   style={{ background: connectorMode === m ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer transition ${
                     connectorMode === m ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
                   }`}
                 >
@@ -239,18 +239,18 @@ export function AmazonSettingsTab() {
                 ? { background: 'var(--sb-success-soft)', color: 'var(--sb-success)' }
                 : { background: 'var(--sb-danger-soft)', color: 'var(--sb-danger)' }
             }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition shrink-0"
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             {dryRun ? '演练安全锁已开启' : '警告：真实写入已解锁'}
           </button>
         </div>
 
         <div
           style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="flex items-center justify-between gap-3 pt-2.5"
+          className="flex flex-wrap items-center justify-between gap-2 pt-2.5"
         >
-          <span className="text-[var(--sb-text-muted)]">亚马逊站点</span>
+          <span className="text-[var(--sb-text-muted)] whitespace-nowrap">亚马逊站点</span>
           <div style={{ background: 'var(--sb-pill-bg)' }} className="inline-flex p-0.5 rounded-lg">
             {REGION_PRESETS.map((item) => (
               <button
@@ -317,7 +317,7 @@ export function AmazonSettingsTab() {
             style={{ borderTop: '0.5px solid var(--sb-divider)' }}
             className="px-3.5 pb-3.5 pt-2.5 space-y-2.5 animate-sb-enter"
           >
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Client ID</label>
                 <input
@@ -424,7 +424,7 @@ export function AmazonSettingsTab() {
             style={{ borderTop: '0.5px solid var(--sb-divider)' }}
             className="px-3.5 pb-3.5 pt-2.5 space-y-2.5 animate-sb-enter"
           >
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Client ID</label>
                 <input

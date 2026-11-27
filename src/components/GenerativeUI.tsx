@@ -35,17 +35,30 @@ export function GenerativeUIRenderer({
   if (call.status === 'pending') {
     const label = TOOL_LOADING_LABELS[call.toolName] ?? `正在查询店铺数据 (${call.toolName})...`;
     return (
-      <div className="glass-card rounded-2xl p-4 animate-pulse">
-        <div style={{ color: 'var(--sb-accent)' }} className="flex items-center gap-2 text-xs font-medium">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>{label}</span>
+      <>
+        {/* 移动端：极简三圆点加载 + 纯文字胶囊，不渲染占屏大骨架卡片 */}
+        <div className="sm:hidden inline-flex items-center gap-2.5 glass-card rounded-2xl px-3.5 py-2 text-xs text-[var(--sb-text-muted)] animate-sb-enter">
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+          </div>
+          <span className="leading-snug">{label}</span>
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="h-11 rounded-xl bg-slate-400/15" />
-          <div className="h-11 rounded-xl bg-slate-400/15" />
-          <div className="h-11 rounded-xl bg-slate-400/15" />
+
+        {/* 桌面/平板端：完整骨架屏占位卡片 */}
+        <div className="hidden sm:block glass-card rounded-2xl p-4 animate-pulse">
+          <div style={{ color: 'var(--sb-accent)' }} className="flex items-center gap-2 text-xs font-medium">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>{label}</span>
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="h-11 rounded-xl bg-slate-400/15" />
+            <div className="h-11 rounded-xl bg-slate-400/15" />
+            <div className="h-11 rounded-xl bg-slate-400/15" />
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
