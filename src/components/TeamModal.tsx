@@ -372,7 +372,7 @@ export function TeamModal({
             noValidate
             onSubmit={handleCreate}
             style={{ background: 'var(--sb-card-bg)' }}
-            className="px-7 py-3.5 hairline-b flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 animate-sb-enter"
+            className="px-4 sm:px-7 py-3.5 hairline-b flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 animate-sb-enter"
           >
             <input
               ref={usernameInputRef}
@@ -384,7 +384,7 @@ export function TeamModal({
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              className="flex-1 h-9 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+              className="w-full sm:flex-1 h-9 shrink-0 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
             />
             <input
               type="text"
@@ -394,59 +394,61 @@ export function TeamModal({
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
-              className="flex-1 h-9 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+              className="w-full sm:flex-1 h-9 shrink-0 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
             />
-            <div
-              style={{ background: 'var(--sb-pill-bg)', border: '0.5px solid var(--sb-card-border)' }}
-              className="inline-flex h-9 p-0.5 rounded-xl shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => setCanApproveNew(false)}
-                style={{ background: !canApproveNew ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-                className={`px-2.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                  !canApproveNew ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-                }`}
+            <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+              <div
+                style={{ background: 'var(--sb-pill-bg)', border: '0.5px solid var(--sb-card-border)' }}
+                className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-none h-9 p-0.5 rounded-xl shrink-0"
               >
-                仅查看
-              </button>
-              <button
-                type="button"
-                onClick={() => setCanApproveNew(true)}
-                style={{ background: canApproveNew ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-                className={`px-2.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                  canApproveNew ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-                }`}
-              >
-                允许审批
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="submit"
-                disabled={creating}
-                style={{ background: 'var(--sb-accent)' }}
-                className="h-9 px-4 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
-              >
-                {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>创建</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdding(false);
-                  setError(null);
-                }}
-                className="h-9 px-3 rounded-xl text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
-              >
-                取消
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setCanApproveNew(false)}
+                  style={{ background: !canApproveNew ? 'var(--sb-pill-active-bg)' : 'transparent' }}
+                  className={`px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                    !canApproveNew ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
+                  }`}
+                >
+                  仅查看
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCanApproveNew(true)}
+                  style={{ background: canApproveNew ? 'var(--sb-pill-active-bg)' : 'transparent' }}
+                  className={`px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                    canApproveNew ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
+                  }`}
+                >
+                  允许审批
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="submit"
+                  disabled={creating}
+                  style={{ background: 'var(--sb-accent)' }}
+                  className="h-9 px-4 rounded-xl text-xs font-medium text-white whitespace-nowrap inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>创建</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdding(false);
+                    setError(null);
+                  }}
+                  className="h-9 px-2.5 sm:px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                >
+                  取消
+                </button>
+              </div>
             </div>
           </form>
         )}
 
         {error && (
-          <div className="mx-7 mt-4 rounded-xl px-3.5 py-2 text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 shrink-0">
+          <div className="mx-4 sm:mx-7 mt-4 rounded-xl px-3.5 py-2 text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 shrink-0">
             {error}
           </div>
         )}
@@ -526,7 +528,7 @@ export function TeamModal({
                           autoCapitalize="none"
                           autoCorrect="off"
                           spellCheck={false}
-                          className="flex-1 h-9 px-3 rounded-xl hairline-input font-mono text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                          className="w-full sm:flex-1 h-9 shrink-0 px-3 rounded-xl hairline-input font-mono text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
                         />
                         <input
                           type="text"
@@ -536,247 +538,282 @@ export function TeamModal({
                           autoComplete="off"
                           autoCorrect="off"
                           spellCheck={false}
-                          className="flex-1 h-9 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                          className="w-full sm:flex-1 h-9 shrink-0 px-3 rounded-xl hairline-input text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
                         />
-                        <div
-                          style={{
-                            background: 'var(--sb-pill-bg)',
-                            border: '0.5px solid var(--sb-card-border)',
-                          }}
-                          className="inline-flex h-9 p-0.5 rounded-xl shrink-0"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setEditCanApprove(false)}
+                        <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+                          <div
                             style={{
-                              background: !editCanApprove ? 'var(--sb-pill-active-bg)' : 'transparent',
+                              background: 'var(--sb-pill-bg)',
+                              border: '0.5px solid var(--sb-card-border)',
                             }}
-                            className={`px-2.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                              !editCanApprove ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-                            }`}
+                            className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-none h-9 p-0.5 rounded-xl shrink-0"
                           >
-                            仅查看
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditCanApprove(true)}
-                            style={{
-                              background: editCanApprove ? 'var(--sb-pill-active-bg)' : 'transparent',
-                            }}
-                            className={`px-2.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                              editCanApprove ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-                            }`}
-                          >
-                            允许审批
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="submit"
-                            disabled={editBusy}
-                            style={{ background: 'var(--sb-accent)' }}
-                            className="h-9 px-4 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
-                          >
-                            {editBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>保存</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(null);
-                              setError(null);
-                            }}
-                            className="h-9 px-3 rounded-xl text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
-                          >
-                            取消
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditCanApprove(false)}
+                              style={{
+                                background: !editCanApprove ? 'var(--sb-pill-active-bg)' : 'transparent',
+                              }}
+                              className={`px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                                !editCanApprove ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
+                              }`}
+                            >
+                              仅查看
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditCanApprove(true)}
+                              style={{
+                                background: editCanApprove ? 'var(--sb-pill-active-bg)' : 'transparent',
+                              }}
+                              className={`px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+                                editCanApprove ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
+                              }`}
+                            >
+                              允许审批
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="submit"
+                              disabled={editBusy}
+                              style={{ background: 'var(--sb-accent)' }}
+                              className="h-9 px-4 rounded-xl text-xs font-medium text-white whitespace-nowrap inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                            >
+                              {editBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                              <span>保存</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(null);
+                                setError(null);
+                              }}
+                              className="h-9 px-2.5 sm:px-3 rounded-xl text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                            >
+                              取消
+                            </button>
+                          </div>
                         </div>
                       </form>
                     );
                   }
 
-                  return (
-                    <div
-                      key={m.id}
-                      className="py-3.5 hairline-b grid grid-cols-1 md:grid-cols-[200px_86px_84px_136px_1fr] gap-2.5 md:gap-4 items-center"
-                    >
-                      {/* 成员 */}
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          style={{
-                            background: 'var(--sb-pill-bg)',
-                            color: 'var(--sb-text)',
-                          }}
-                          className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+                  const renderActions = () =>
+                    isConfirmingReset ? (
+                      <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={resetBusyId === m.id}
+                          onClick={() => void handleResetPassword(m)}
+                          style={{ color: 'var(--sb-accent)' }}
+                          className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
                         >
-                          {initial}
+                          {resetBusyId === m.id ? '重置中...' : '确认重置'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetId(null)}
+                          className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    ) : isConfirmingDel ? (
+                      <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={deleteBusyId === m.id}
+                          onClick={() => void handleDelete(m.id)}
+                          style={{ color: 'var(--sb-danger)' }}
+                          className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          {deleteBusyId === m.id ? '移除中...' : '确认移除'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {canCopyCreds && (
+                          <Tooltip content={isCopied ? '已复制模板' : '复制账号密码模板'}>
+                            <button
+                              type="button"
+                              onClick={() => void copyCredentials(m)}
+                              aria-label="复制账号密码模板"
+                              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-accent)] hover:bg-slate-400/10 transition cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </Tooltip>
+                        )}
+
+                        <Tooltip content="编辑成员信息与权限">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmResetId(null);
+                              setConfirmDeleteId(null);
+                              setError(null);
+                              setEditingId(m.id);
+                              setEditUsername(m.username);
+                              setEditDisplayName(m.displayName);
+                              setEditCanApprove(m.canApproveActions);
+                            }}
+                            aria-label="编辑成员信息与权限"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content="重置密码">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              setConfirmResetId(m.id);
+                            }}
+                            aria-label="重置密码"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                        </Tooltip>
+
+                        <Tooltip content="移除子账号">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmResetId(null);
+                              setConfirmDeleteId(m.id);
+                            }}
+                            aria-label="移除子账号"
+                            style={{ color: 'var(--sb-danger)' }}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-rose-500/10 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </Tooltip>
+                      </>
+                    );
+
+                  const roleBadge = m.canApproveActions ? (
+                    <span
+                      style={{
+                        background: 'var(--sb-accent-soft)',
+                        color: 'var(--sb-accent)',
+                      }}
+                      className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap"
+                    >
+                      允许审批
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        background: 'var(--sb-pill-bg)',
+                        color: 'var(--sb-text-muted)',
+                      }}
+                      className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap"
+                    >
+                      仅查看
+                    </span>
+                  );
+
+                  const statusIndicator = (
+                    <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          m.mustChangePassword ? 'bg-amber-500' : 'bg-emerald-500'
+                        }`}
+                      />
+                      <span
+                        className={
+                          m.mustChangePassword
+                            ? 'text-amber-500'
+                            : 'text-[var(--sb-text-muted)]'
+                        }
+                      >
+                        {m.mustChangePassword ? '待改密' : '已改密'}
+                      </span>
+                    </div>
+                  );
+
+                  return (
+                    <div key={m.id} className="py-3.5 hairline-b">
+                      {/* 移动端紧凑两行卡片布局 */}
+                      <div className="md:hidden space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              style={{
+                                background: 'var(--sb-pill-bg)',
+                                color: 'var(--sb-text)',
+                              }}
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+                            >
+                              {initial}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-medium text-[var(--sb-text)] truncate">
+                                {m.displayName}
+                              </div>
+                              <div className="text-xs text-[var(--sb-text-subtle)] font-mono truncate">
+                                @{m.username}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {renderActions()}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-[var(--sb-text)] truncate">
-                            {m.displayName}
-                          </div>
-                          <div className="text-xs text-[var(--sb-text-subtle)] font-mono truncate">
-                            @{m.username}
-                          </div>
+                        <div className="pl-[42px] flex flex-wrap items-center gap-x-3 gap-y-1">
+                          {roleBadge}
+                          {statusIndicator}
+                          <span className="text-[11px] text-[var(--sb-text-subtle)] font-mono whitespace-nowrap">
+                            {formatLastLogin(m.lastLoginAt)}
+                          </span>
                         </div>
                       </div>
 
-                      {/* 操作权限 */}
-                      <div>
-                        {m.canApproveActions ? (
-                          <span
-                            style={{
-                              background: 'var(--sb-accent-soft)',
-                              color: 'var(--sb-accent)',
-                            }}
-                            className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium"
-                          >
-                            允许审批
-                          </span>
-                        ) : (
-                          <span
+                      {/* 桌面端 5 列表格布局 */}
+                      <div className="hidden md:grid md:grid-cols-[200px_86px_84px_136px_1fr] gap-4 items-center">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
                             style={{
                               background: 'var(--sb-pill-bg)',
-                              color: 'var(--sb-text-muted)',
+                              color: 'var(--sb-text)',
                             }}
-                            className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-medium"
+                            className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
                           >
-                            仅查看
-                          </span>
-                        )}
-                      </div>
-
-                      {/* 状态 */}
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            m.mustChangePassword ? 'bg-amber-500' : 'bg-emerald-500'
-                          }`}
-                        />
-                        <span
-                          className={
-                            m.mustChangePassword
-                              ? 'text-amber-500'
-                              : 'text-[var(--sb-text-muted)]'
-                          }
-                        >
-                          {m.mustChangePassword ? '待改密' : '已改密'}
-                        </span>
-                      </div>
-
-                      {/* 上次登录 */}
-                      <div className="text-xs text-[var(--sb-text-subtle)] font-mono">
-                        {formatLastLogin(m.lastLoginAt)}
-                      </div>
-
-                      {/* 图标操作列：复制账号密码（仅待改密态显示） / 编辑 / 重置密码 / 移除 */}
-                      <div className="flex items-center md:justify-end gap-1.5">
-                        {isConfirmingReset ? (
-                          <div className="flex items-center gap-2 text-xs">
-                            <button
-                              type="button"
-                              disabled={resetBusyId === m.id}
-                              onClick={() => void handleResetPassword(m)}
-                              style={{ color: 'var(--sb-accent)' }}
-                              className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
-                            >
-                              {resetBusyId === m.id ? '重置中...' : '确认重置'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmResetId(null)}
-                              className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
-                            >
-                              取消
-                            </button>
+                            {initial}
                           </div>
-                        ) : isConfirmingDel ? (
-                          <div className="flex items-center gap-2 text-xs">
-                            <button
-                              type="button"
-                              disabled={deleteBusyId === m.id}
-                              onClick={() => void handleDelete(m.id)}
-                              style={{ color: 'var(--sb-danger)' }}
-                              className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
-                            >
-                              {deleteBusyId === m.id ? '移除中...' : '确认移除'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
-                            >
-                              取消
-                            </button>
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[var(--sb-text)] truncate">
+                              {m.displayName}
+                            </div>
+                            <div className="text-xs text-[var(--sb-text-subtle)] font-mono truncate">
+                              @{m.username}
+                            </div>
                           </div>
-                        ) : (
-                          <>
-                            {canCopyCreds && (
-                              <Tooltip content={isCopied ? '已复制模板' : '复制账号密码模板'}>
-                                <button
-                                  type="button"
-                                  onClick={() => void copyCredentials(m)}
-                                  aria-label="复制账号密码模板"
-                                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-accent)] hover:bg-slate-400/10 transition cursor-pointer"
-                                >
-                                  {isCopied ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                              </Tooltip>
-                            )}
-
-                            <Tooltip content="编辑成员信息与权限">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setConfirmResetId(null);
-                                  setConfirmDeleteId(null);
-                                  setError(null);
-                                  setEditingId(m.id);
-                                  setEditUsername(m.username);
-                                  setEditDisplayName(m.displayName);
-                                  setEditCanApprove(m.canApproveActions);
-                                }}
-                                aria-label="编辑成员信息与权限"
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                            </Tooltip>
-
-                            <Tooltip content="重置密码">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setConfirmDeleteId(null);
-                                  setConfirmResetId(m.id);
-                                }}
-                                aria-label="重置密码"
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
-                            </Tooltip>
-
-                            <Tooltip content="移除子账号">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setConfirmResetId(null);
-                                  setConfirmDeleteId(m.id);
-                                }}
-                                aria-label="移除子账号"
-                                style={{ color: 'var(--sb-danger)' }}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-rose-500/10 transition cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </Tooltip>
-                          </>
-                        )}
+                        </div>
+                        <div>{roleBadge}</div>
+                        {statusIndicator}
+                        <div className="text-xs text-[var(--sb-text-subtle)] font-mono">
+                          {formatLastLogin(m.lastLoginAt)}
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {renderActions()}
+                        </div>
                       </div>
                     </div>
                   );
@@ -789,7 +826,7 @@ export function TeamModal({
         {/* 底部静默说明 / 轻量操作反馈 */}
         <div
           style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="px-7 py-3 flex items-center justify-between gap-4 text-[11px] shrink-0"
+          className="px-4 sm:px-7 py-3 flex items-center justify-between gap-4 text-[11px] shrink-0"
         >
           {toast ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-500 animate-sb-enter">

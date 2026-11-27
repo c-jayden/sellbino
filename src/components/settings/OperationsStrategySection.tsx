@@ -442,8 +442,8 @@ export function OperationsStrategySection({
 
             {/* 搜索与筛选工具栏（超过 3 条时显示） */}
             {draftProfiles.length > 3 && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative w-48 sm:w-56">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="relative w-full sm:w-56">
                   <Search className="w-3 h-3 text-[var(--sb-text-subtle)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
@@ -453,12 +453,12 @@ export function OperationsStrategySection({
                       setPage(1);
                     }}
                     placeholder={`搜索 ${draftProfiles.length} 个 SKU...`}
-                    className="w-full rounded-lg hairline-input pl-7 pr-2.5 py-1 text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                    className="w-full rounded-lg hairline-input pl-7 pr-2.5 py-1.5 sm:py-1 text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
                   />
                 </div>
                 <div
                   style={{ background: 'var(--sb-pill-bg)' }}
-                  className="inline-flex p-0.5 rounded-lg text-[10.5px] shrink-0"
+                  className="inline-flex self-start sm:self-auto p-0.5 rounded-lg text-[10.5px] shrink-0"
                 >
                   {(
                     [
@@ -478,7 +478,7 @@ export function OperationsStrategySection({
                         background:
                           filterMode === tab.key ? 'var(--sb-pill-active-bg)' : 'transparent',
                       }}
-                      className={`px-2 py-0.5 rounded-md cursor-pointer transition ${
+                      className={`px-2 py-0.5 rounded-md whitespace-nowrap cursor-pointer transition ${
                         filterMode === tab.key
                           ? 'text-[var(--sb-text)] font-medium'
                           : 'text-[var(--sb-text-muted)]'
@@ -497,7 +497,149 @@ export function OperationsStrategySection({
               </div>
             ) : (
               <div className="rounded-xl hairline-card overflow-hidden">
-                <div className="overflow-x-auto">
+                {/* 移动端卡片列表（无需横向滚动） */}
+                <div className="sm:hidden divide-y divide-slate-400/10">
+                  {pagedEntries.length === 0 ? (
+                    <div className="py-4 text-center text-[11px] text-[var(--sb-text-subtle)]">
+                      没有匹配的 SKU
+                    </div>
+                  ) : (
+                    pagedEntries.map(({ row, idx, meta }) => (
+                      <div key={idx} className="p-2.5 space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex-1 min-w-0">
+                            <input
+                              type="text"
+                              placeholder="输入 SKU"
+                              value={row.sku}
+                              onChange={(e) => updateRow(idx, { sku: e.target.value })}
+                              className="w-full bg-transparent border border-transparent focus:border-[var(--sb-accent)] rounded-md px-1 py-0.5 font-mono text-[11.5px] font-medium text-[var(--sb-text)] focus:outline-none truncate"
+                            />
+                            {meta && (
+                              <div className="px-1 text-[9.5px] text-[var(--sb-text-subtle)] truncate">
+                                ${meta.price.toFixed(2)} · 存{meta.fbaStock} · 售{meta.totalUnits30d}
+                              </div>
+                            )}
+                          </div>
+                          <div className="w-[98px] shrink-0">
+                            <StageSelect
+                              value={row.lifecycleStage}
+                              onChange={(nextStage) =>
+                                updateRow(idx, { lifecycleStage: nextStage })
+                              }
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeRow(idx)}
+                            title="删除"
+                            className="p-1.5 rounded-md text-[var(--sb-text-subtle)] hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1">
+                          <div>
+                            <label className="block text-[9.5px] text-[var(--sb-text-subtle)] mb-0.5 text-center">
+                              采购$
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              placeholder="-"
+                              value={row.unitCost ?? ''}
+                              onChange={(e) =>
+                                updateRow(idx, { unitCost: parseOptNum(e.target.value) })
+                              }
+                              className="w-full rounded-md hairline-input px-1 py-1 text-center font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9.5px] text-[var(--sb-text-subtle)] mb-0.5 text-center">
+                              FBA$
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              placeholder="-"
+                              value={row.fbaFee ?? ''}
+                              onChange={(e) =>
+                                updateRow(idx, { fbaFee: parseOptNum(e.target.value) })
+                              }
+                              className="w-full rounded-md hairline-input px-1 py-1 text-center font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9.5px] text-[var(--sb-text-subtle)] mb-0.5 text-center">
+                              头程$
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              placeholder="-"
+                              value={row.inboundShippingCost ?? ''}
+                              onChange={(e) =>
+                                updateRow(idx, {
+                                  inboundShippingCost: parseOptNum(e.target.value),
+                                })
+                              }
+                              className="w-full rounded-md hairline-input px-1 py-1 text-center font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9.5px] text-[var(--sb-text-subtle)] mb-0.5 text-center">
+                              佣金%
+                            </label>
+                            <input
+                              type="number"
+                              step="1"
+                              min="0"
+                              max="50"
+                              placeholder="15"
+                              value={
+                                row.referralFeeRate !== undefined
+                                  ? Math.round(row.referralFeeRate * 100)
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const n = parseOptNum(e.target.value);
+                                updateRow(idx, {
+                                  referralFeeRate:
+                                    n !== undefined ? Number((n / 100).toFixed(3)) : undefined,
+                                });
+                              }}
+                              className="w-full rounded-md hairline-input px-1 py-1 text-center font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[9.5px] text-[var(--sb-text-subtle)] mb-0.5 text-center">
+                              ACOS%
+                            </label>
+                            <input
+                              type="number"
+                              step="1"
+                              min="1"
+                              max="300"
+                              placeholder="25"
+                              value={row.targetAcos ?? ''}
+                              onChange={(e) =>
+                                updateRow(idx, { targetAcos: parseOptNum(e.target.value) })
+                              }
+                              className="w-full rounded-md hairline-input px-1 py-1 text-center font-mono text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* 桌面端完整表格 */}
+                <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-left border-collapse min-w-[540px]">
                     <thead
                       style={{
@@ -657,30 +799,30 @@ export function OperationsStrategySection({
                 {totalPages > 1 && (
                   <div
                     style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-                    className="px-3 py-1.5 flex items-center justify-between text-[10.5px] text-[var(--sb-text-muted)]"
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--sb-text-muted)]"
                   >
-                    <span>
+                    <span className="whitespace-nowrap">
                       第 {(safePage - 1) * PAGE_SIZE + 1}–
                       {Math.min(safePage * PAGE_SIZE, visibleEntries.length)} 条，共{' '}
                       {visibleEntries.length} 条
                     </span>
-                    <div className="inline-flex items-center gap-1.5">
+                    <div className="inline-flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         disabled={safePage <= 1}
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className="px-2 py-0.5 rounded-md hairline-card hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                        className="px-2 py-0.5 rounded-md hairline-card whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
                       >
                         上一页
                       </button>
-                      <span className="font-mono text-[10px] px-1">
+                      <span className="font-mono text-[10px] px-1 whitespace-nowrap">
                         {safePage} / {totalPages}
                       </span>
                       <button
                         type="button"
                         disabled={safePage >= totalPages}
                         onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                        className="px-2 py-0.5 rounded-md hairline-card hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                        className="px-2 py-0.5 rounded-md hairline-card whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
                       >
                         下一页
                       </button>

@@ -30,7 +30,7 @@ export function ModelEditorForm({
 }) {
   return (
     <form noValidate onSubmit={onSubmit} className="flex-1 min-w-0 flex flex-col">
-      <div className="px-6 py-3.5 hairline-b flex items-center justify-between gap-3 shrink-0">
+      <div className="px-4 sm:px-6 py-3.5 hairline-b flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -49,7 +49,7 @@ export function ModelEditorForm({
         </div>
       </div>
 
-      <div className="flex-1 p-6 space-y-4 overflow-y-auto text-xs">
+      <div className="flex-1 p-4 sm:p-6 space-y-4 overflow-y-auto text-xs">
         {statusMsg && (
           <div
             className={`rounded-xl px-3.5 py-2.5 text-xs ${
@@ -264,16 +264,16 @@ export function ModelEditorForm({
 
       <div
         style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-        className="px-6 py-3.5 flex items-center justify-between gap-2 shrink-0"
+        className="px-4 sm:px-6 py-3 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 shrink-0"
       >
-        <span className="text-[11px] text-[var(--sb-text-subtle)]">
+        <span className="text-[11px] text-[var(--sb-text-subtle)] leading-relaxed">
           密钥采用 AES-256-GCM 加密保存于服务端，永不回传浏览器
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onBack}
-            className="px-3.5 py-1.5 rounded-xl glass-card glass-card-interactive text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl glass-card glass-card-interactive text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
           >
             取消
           </button>
@@ -281,9 +281,9 @@ export function ModelEditorForm({
             type="submit"
             disabled={saving}
             style={{ background: 'var(--sb-accent)' }}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium text-white hover:opacity-90 disabled:opacity-40 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium text-white whitespace-nowrap hover:opacity-90 disabled:opacity-40 transition cursor-pointer shrink-0"
           >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Save className="w-3.5 h-3.5 shrink-0" />}
             <span>{editor.isNew ? '创建模型' : '保存更改'}</span>
           </button>
         </div>
