@@ -92,7 +92,7 @@ export function HeaderBar({
                 type="button"
                 aria-label="打开会话历史"
                 onClick={onOpenMobileSidebar}
-                className="w-8 h-8 rounded-xl glass-card glass-card-interactive flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                className="w-9 h-9 rounded-xl glass-card glass-card-interactive flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -123,7 +123,7 @@ export function HeaderBar({
               type="button"
               aria-label="新建运营会话"
               onClick={onCreateSession}
-              className="w-8 h-8 rounded-xl glass-card glass-card-interactive flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+              className="w-9 h-9 rounded-xl glass-card glass-card-interactive flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
             </button>

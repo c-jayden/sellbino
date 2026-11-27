@@ -313,7 +313,7 @@ export function TeamModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
       onClick={onClose}
     >
       <div
@@ -323,10 +323,10 @@ export function TeamModal({
           border: '0.5px solid var(--sb-panel-border)',
           boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
         }}
-        className="w-[96vw] sm:w-[90vw] max-w-[880px] h-[88dvh] sm:h-[72vh] md:min-h-[500px] max-h-[720px] rounded-2xl flex flex-col overflow-hidden"
+        className="w-full sm:w-[90vw] max-w-[880px] h-[94dvh] sm:h-[72vh] md:min-h-[500px] sm:max-h-[720px] rounded-2xl flex flex-col overflow-hidden"
       >
         {/* 极简顶栏 */}
-        <div className="px-4 sm:px-7 py-3.5 sm:py-4 hairline-b flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Users className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
             <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">团队管理</h2>
@@ -347,7 +347,7 @@ export function TeamModal({
                   setAdding(true);
                 }}
                 style={{ background: 'var(--sb-accent)' }}
-                className="h-8 px-3.5 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 transition cursor-pointer"
+                className="h-9 sm:h-8 px-3.5 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>添加子账号</span>
@@ -358,7 +358,7 @@ export function TeamModal({
                 type="button"
                 onClick={onClose}
                 aria-label="关闭"
-                className="p-1.5 rounded-xl text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -601,39 +601,39 @@ export function TeamModal({
 
                   const renderActions = () =>
                     isConfirmingReset ? (
-                      <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
                         <button
                           type="button"
                           disabled={resetBusyId === m.id}
                           onClick={() => void handleResetPassword(m)}
                           style={{ color: 'var(--sb-accent)' }}
-                          className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                          className="px-2.5 py-1.5 sm:px-1 sm:py-0 rounded-lg bg-[var(--sb-accent-soft)] sm:bg-transparent font-medium hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           {resetBusyId === m.id ? '重置中...' : '确认重置'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmResetId(null)}
-                          className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
+                          className="px-2 py-1.5 sm:px-1 sm:py-0 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
                         >
                           取消
                         </button>
                       </div>
                     ) : isConfirmingDel ? (
-                      <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
                         <button
                           type="button"
                           disabled={deleteBusyId === m.id}
                           onClick={() => void handleDelete(m.id)}
                           style={{ color: 'var(--sb-danger)' }}
-                          className="font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                          className="px-2.5 py-1.5 sm:px-1 sm:py-0 rounded-lg bg-rose-500/10 sm:bg-transparent font-medium hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           {deleteBusyId === m.id ? '移除中...' : '确认移除'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
+                          className="px-2 py-1.5 sm:px-1 sm:py-0 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] cursor-pointer"
                         >
                           取消
                         </button>
@@ -646,12 +646,12 @@ export function TeamModal({
                               type="button"
                               onClick={() => void copyCredentials(m)}
                               aria-label="复制账号密码模板"
-                              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-accent)] hover:bg-slate-400/10 transition cursor-pointer"
+                              className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--sb-accent)] hover:bg-slate-400/10 transition cursor-pointer"
                             >
                               {isCopied ? (
-                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-500" />
                               ) : (
-                                <Copy className="w-3.5 h-3.5" />
+                                <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                               )}
                             </button>
                           </Tooltip>
@@ -670,9 +670,9 @@ export function TeamModal({
                               setEditCanApprove(m.canApproveActions);
                             }}
                             aria-label="编辑成员信息与权限"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </Tooltip>
 
@@ -684,9 +684,9 @@ export function TeamModal({
                               setConfirmResetId(m.id);
                             }}
                             aria-label="重置密码"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
                           >
-                            <KeyRound className="w-3.5 h-3.5" />
+                            <KeyRound className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </Tooltip>
 
@@ -699,9 +699,9 @@ export function TeamModal({
                             }}
                             aria-label="移除子账号"
                             style={{ color: 'var(--sb-danger)' }}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-rose-500/10 transition cursor-pointer"
+                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-rose-500/10 transition cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </Tooltip>
                       </>

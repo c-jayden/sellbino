@@ -198,7 +198,7 @@ export function SettingsModal({
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/45 backdrop-blur-[6px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/45 backdrop-blur-[6px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -207,9 +207,9 @@ export function SettingsModal({
           border: '0.5px solid var(--sb-panel-border)',
           boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
         }}
-        className="w-[96vw] sm:w-[92vw] max-w-[1160px] h-[90dvh] sm:h-[84vh] md:min-h-[600px] max-h-[860px] rounded-2xl overflow-hidden flex flex-col animate-sb-enter"
+        className="w-full sm:w-[92vw] max-w-[1160px] h-[94dvh] sm:h-[84vh] md:min-h-[600px] sm:max-h-[860px] rounded-2xl overflow-hidden flex flex-col animate-sb-enter"
       >
-        <div className="px-4 sm:px-7 py-3.5 sm:py-4 hairline-b flex items-center justify-between shrink-0">
+        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <SlidersHorizontal className="w-4 h-4 text-[var(--sb-accent)]" />
             <h3 className="text-[15px] font-semibold text-[var(--sb-text)]">
@@ -221,7 +221,7 @@ export function SettingsModal({
               type="button"
               onClick={onClose}
               aria-label="关闭"
-              className="p-2 rounded-xl text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

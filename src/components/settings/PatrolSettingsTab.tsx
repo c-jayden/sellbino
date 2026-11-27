@@ -123,7 +123,7 @@ function ModelSelect({
         ref={btnRef}
         type="button"
         onClick={handleToggle}
-        className="w-full inline-flex items-center justify-between gap-2 rounded-xl hairline-input px-3 py-1.5 text-xs text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+        className="w-full min-h-[38px] sm:min-h-0 inline-flex items-center justify-between gap-2 rounded-xl hairline-input px-3 py-2 sm:py-1.5 text-[13px] sm:text-xs text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
       >
         <span className="truncate">{selected.label}</span>
         <ChevronDown
@@ -161,7 +161,7 @@ function ModelSelect({
                     setOpen(false);
                   }}
                   style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-left text-xs sm:text-[11px] transition cursor-pointer ${
                     active
                       ? 'text-[var(--sb-text)] font-medium'
                       : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -380,9 +380,9 @@ export function PatrolSettingsTab({
   const llmModels = models.filter((m) => m.mode !== 'demo');
 
   return (
-    <div className="p-4 sm:p-5 space-y-3 text-xs">
+    <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-3 text-xs">
       {/* 1. 极简总控栏：开关 + 每日时间 + 立即巡检 */}
-      <div className="rounded-2xl hairline-card px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl hairline-card px-3.5 sm:px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 rounded-xl bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] shrink-0">
             <Radar className="w-4 h-4" />
@@ -395,18 +395,18 @@ export function PatrolSettingsTab({
                 role="switch"
                 aria-checked={config.enabled}
                 onClick={() => setConfig({ ...config, enabled: !config.enabled })}
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                className={`relative inline-flex h-6 w-11 sm:h-5 sm:w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
                   config.enabled ? 'bg-[var(--sb-accent)]' : 'bg-slate-400/30'
                 }`}
               >
                 <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                    config.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                  className={`inline-block h-4.5 w-4.5 sm:h-3.5 sm:w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    config.enabled ? 'translate-x-5.5 sm:translate-x-4.5' : 'translate-x-0.5'
                   }`}
                 />
               </button>
             </div>
-            <p className="text-[11px] text-[var(--sb-text-muted)] mt-0.5">
+            <p className="text-[11px] text-[var(--sb-text-muted)] mt-0.5 leading-relaxed">
               先用规则 0 Token 扫描，发现异常才唤醒 AI 生成早报与审批卡
             </p>
           </div>
@@ -418,13 +418,13 @@ export function PatrolSettingsTab({
             aria-label="每日巡检时间"
             value={config.scheduleTime}
             onChange={(e) => setConfig({ ...config, scheduleTime: e.target.value || '09:00' })}
-            className="rounded-xl hairline-input px-2.5 py-1.5 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
+            className="flex-1 sm:flex-none h-10 sm:h-auto rounded-xl hairline-input px-3 sm:px-2.5 py-2 sm:py-1.5 font-mono text-[13px] sm:text-xs text-[var(--sb-text)] focus:outline-none"
           />
           <button
             type="button"
             disabled={running}
             onClick={() => void handleRunNow()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sb-accent)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+            className="flex-1 sm:flex-none h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl bg-[var(--sb-accent)] text-white text-[13px] sm:text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
           >
             {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             <span>{running ? '巡检中...' : '立即巡检'}</span>
@@ -452,14 +452,14 @@ export function PatrolSettingsTab({
         />
       )}
 
-      {/* 2. 通知推送（发送测试按钮与 Webhook 输入框同行对齐，紧凑无多余留白） */}
-      <div className="rounded-2xl hairline-card px-4 py-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--sb-text)]">
+      {/* 2. 通知推送 */}
+      <div className="rounded-2xl hairline-card px-3.5 sm:px-4 py-3.5 space-y-3 sm:space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2">
+          <div className="flex items-center gap-2 text-[13px] sm:text-[12px] font-semibold text-[var(--sb-text)]">
             <Bell className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
             <span>异常推送渠道</span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1">
             {CHANNEL_OPTIONS.map((ch) => {
               const active = config.webhookChannel === ch.id;
               return (
@@ -468,7 +468,7 @@ export function PatrolSettingsTab({
                   type="button"
                   onClick={() => setConfig({ ...config, webhookChannel: ch.id })}
                   style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer ${
+                  className={`px-2.5 py-2 sm:py-1 rounded-lg text-xs sm:text-[11px] whitespace-nowrap transition cursor-pointer ${
                     active
                       ? 'text-[var(--sb-text)] font-semibold'
                       : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
@@ -481,8 +481,8 @@ export function PatrolSettingsTab({
           </div>
         </div>
 
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
+        <div className="space-y-2.5 sm:space-y-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <PasswordInput
               wrapperClassName="flex-1 min-w-0"
               autoComplete="off"
@@ -494,13 +494,13 @@ export function PatrolSettingsTab({
                   ? `已加密保存（${config.webhookUrlPreview}），留空保持不变`
                   : activeChannel.placeholder
               }
-              className="w-full rounded-xl hairline-input px-3 py-2 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
+              className="w-full h-10 sm:h-auto rounded-xl hairline-input px-3 py-2 font-mono text-[13px] sm:text-xs text-[var(--sb-text)] focus:outline-none"
             />
             <button
               type="button"
               disabled={testing || (!config.hasWebhookUrl && !webhookUrlInput.trim())}
               onClick={() => void handleTestWebhook()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl hairline-card text-xs text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-40 transition cursor-pointer shrink-0"
+              className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-3 py-2 rounded-xl hairline-card text-[13px] sm:text-xs text-[var(--sb-text)] whitespace-nowrap hover:bg-slate-400/10 disabled:opacity-40 transition cursor-pointer shrink-0"
             >
               {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
               <span>发送测试</span>
@@ -518,7 +518,7 @@ export function PatrolSettingsTab({
                   ? '加签密钥已保存（留空保持不变）'
                   : '加签密钥 Secret（可选，未开启加签可留空）'
               }
-              className="w-full rounded-xl hairline-input px-3 py-2 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
+              className="w-full h-10 sm:h-auto rounded-xl hairline-input px-3 py-2 font-mono text-[13px] sm:text-xs text-[var(--sb-text)] focus:outline-none"
             />
           )}
         </div>
@@ -698,7 +698,7 @@ export function PatrolSettingsTab({
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--sb-accent)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+          className="w-full sm:w-auto h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--sb-accent)] text-white text-[13px] sm:text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
         >
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
           <span>保存巡检配置</span>

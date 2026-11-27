@@ -31,7 +31,7 @@ export function ModelListView({
       <div className="px-4 sm:px-8 py-4 sm:py-5 hairline-b flex items-center justify-between gap-3 shrink-0">
         <div className="min-w-0">
           <h4 className="text-sm sm:text-[15px] font-semibold text-[var(--sb-text)]">模型配置</h4>
-          <p className="text-[11px] sm:text-xs text-[var(--sb-text-subtle)] mt-0.5 sm:mt-1 truncate">
+          <p className="text-[11px] sm:text-xs text-[var(--sb-text-subtle)] mt-0.5 sm:mt-1 line-clamp-2 sm:truncate">
             管理 OpenAI 兼容协议大模型与安全护栏，API Key 仅加密保存在服务端
           </p>
         </div>
@@ -39,7 +39,7 @@ export function ModelListView({
           type="button"
           onClick={onCreateModel}
           style={{ background: 'var(--sb-accent)' }}
-          className="inline-flex items-center gap-1.5 h-8 sm:h-9 px-3 sm:px-4 rounded-xl text-xs font-medium text-white hover:opacity-90 transition cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 sm:px-4 rounded-xl text-xs font-medium text-white whitespace-nowrap hover:opacity-90 transition cursor-pointer shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>新增模型</span>

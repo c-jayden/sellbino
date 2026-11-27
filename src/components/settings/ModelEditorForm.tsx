@@ -273,7 +273,7 @@ export function ModelEditorForm({
           <button
             type="button"
             onClick={onBack}
-            className="px-3.5 py-1.5 rounded-xl glass-card glass-card-interactive text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
+            className="h-10 sm:h-auto px-4 sm:px-3.5 py-2 sm:py-1.5 rounded-xl glass-card glass-card-interactive text-[13px] sm:text-xs whitespace-nowrap text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
           >
             取消
           </button>
@@ -281,7 +281,7 @@ export function ModelEditorForm({
             type="submit"
             disabled={saving}
             style={{ background: 'var(--sb-accent)' }}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium text-white whitespace-nowrap hover:opacity-90 disabled:opacity-40 transition cursor-pointer shrink-0"
+            className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-xl text-[13px] sm:text-xs font-medium text-white whitespace-nowrap hover:opacity-90 disabled:opacity-40 transition cursor-pointer shrink-0"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Save className="w-3.5 h-3.5 shrink-0" />}
             <span>{editor.isNew ? '创建模型' : '保存更改'}</span>

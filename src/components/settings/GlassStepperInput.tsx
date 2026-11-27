@@ -35,15 +35,15 @@ export function GlassStepperInput({
   };
 
   return (
-    <div className="inline-flex w-full items-center rounded-xl hairline-input px-1 py-1">
+    <div className="inline-flex w-full items-center rounded-xl hairline-input px-1 py-0.5 sm:py-1">
       <Tooltip content="减少">
         <button
           type="button"
           onClick={() => commit(String(value - step))}
           aria-label="减少"
-          className="p-1 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+          className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer shrink-0"
         >
-          <Minus className="w-3 h-3" />
+          <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
         </button>
       </Tooltip>
       <input
@@ -55,16 +55,16 @@ export function GlassStepperInput({
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
         }}
-        className="w-full bg-transparent text-center font-mono text-xs text-[var(--sb-text)] focus:outline-none"
+        className="w-full bg-transparent text-center font-mono text-[13px] sm:text-xs text-[var(--sb-text)] focus:outline-none"
       />
       <Tooltip content="增加">
         <button
           type="button"
           onClick={() => commit(String(value + step))}
           aria-label="增加"
-          className="p-1 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+          className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer shrink-0"
         >
-          <Plus className="w-3 h-3" />
+          <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
         </button>
       </Tooltip>
     </div>

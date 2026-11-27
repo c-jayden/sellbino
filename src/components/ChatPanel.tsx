@@ -453,7 +453,7 @@ export function ChatPanel({
                   border: '0.5px solid var(--sb-panel-border)',
                   boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.32)',
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                className="w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
               >
                 <ArrowDown className="w-4 h-4" />
               </button>

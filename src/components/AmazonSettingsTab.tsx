@@ -201,10 +201,10 @@ export function AmazonSettingsTab() {
   }
 
   return (
-    <div className="p-5 space-y-3 text-xs">
+    <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-3 text-xs">
       {/* 行 1：运行开关与站点（移动端自动换行防挤压，点击即时生效） */}
       <div className="rounded-xl glass-card p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-2">
           <div className="flex items-center gap-2 shrink-0">
             <span className="font-medium text-[var(--sb-text)] whitespace-nowrap">数据源</span>
             <div style={{ background: 'var(--sb-pill-bg)' }} className="inline-flex p-0.5 rounded-lg">
@@ -217,7 +217,7 @@ export function AmazonSettingsTab() {
                     void persistQuickPatch({ connectorMode: m });
                   }}
                   style={{ background: connectorMode === m ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer transition ${
+                  className={`px-3 sm:px-2.5 py-1.5 sm:py-0.5 rounded-md text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer transition ${
                     connectorMode === m ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
                   }`}
                 >
@@ -239,7 +239,7 @@ export function AmazonSettingsTab() {
                 ? { background: 'var(--sb-success-soft)', color: 'var(--sb-success)' }
                 : { background: 'var(--sb-danger-soft)', color: 'var(--sb-danger)' }
             }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer transition shrink-0"
           >
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             {dryRun ? '演练安全锁已开启' : '警告：真实写入已解锁'}
@@ -248,7 +248,7 @@ export function AmazonSettingsTab() {
 
         <div
           style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="flex flex-wrap items-center justify-between gap-2 pt-2.5"
+          className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-2 pt-2.5"
         >
           <span className="text-[var(--sb-text-muted)] whitespace-nowrap">亚马逊站点</span>
           <div style={{ background: 'var(--sb-pill-bg)' }} className="inline-flex p-0.5 rounded-lg">
@@ -262,7 +262,7 @@ export function AmazonSettingsTab() {
                   void persistQuickPatch({ region: item.region, marketplaceId: item.marketplaceId });
                 }}
                 style={{ background: region === item.region ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-                className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                className={`px-3 sm:px-2.5 py-1.5 sm:py-0.5 rounded-md text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer transition ${
                   region === item.region ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
                 }`}
               >
@@ -305,10 +305,10 @@ export function AmazonSettingsTab() {
           <button
             type="button"
             onClick={() => setExpandSp((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-card glass-card-interactive text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg glass-card glass-card-interactive text-xs sm:text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
           >
             {expandSp ? '收起' : masked?.spVerified ? '修改凭证' : '去配置'}
-            {expandSp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {expandSp ? <ChevronUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" /> : <ChevronDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
           </button>
         </div>
 
@@ -412,10 +412,10 @@ export function AmazonSettingsTab() {
           <button
             type="button"
             onClick={() => setExpandAds((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-card glass-card-interactive text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg glass-card glass-card-interactive text-xs sm:text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
           >
             {expandAds ? '收起' : masked?.adsVerified ? '修改凭证' : '去配置'}
-            {expandAds ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            {expandAds ? <ChevronUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" /> : <ChevronDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
           </button>
         </div>
 

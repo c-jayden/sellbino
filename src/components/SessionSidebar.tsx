@@ -250,8 +250,8 @@ export function SessionSidebar({
                     }
                   : undefined
               }
-              className={`group relative rounded-xl px-2.5 py-2 transition cursor-pointer flex items-center justify-between gap-2 ${
-                isMobileDrawer ? 'select-none active:scale-[0.985]' : ''
+              className={`group relative rounded-xl px-3 sm:px-2.5 transition cursor-pointer flex items-center justify-between gap-2 ${
+                isMobileDrawer ? 'py-3 select-none active:scale-[0.985]' : 'py-2'
               } ${active ? '' : 'hover:bg-slate-400/10'}`}
             >
               <div className="min-w-0 flex-1">

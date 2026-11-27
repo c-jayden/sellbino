@@ -156,7 +156,7 @@ export function AccountModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
       onClick={onClose}
     >
       <div
@@ -166,10 +166,10 @@ export function AccountModal({
           border: '0.5px solid var(--sb-panel-border)',
           boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
         }}
-        className="w-[94vw] sm:w-[90vw] max-w-[580px] max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col"
+        className="w-full sm:w-[90vw] max-w-[580px] max-h-[94dvh] sm:max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col"
       >
         {/* 顶栏 */}
-        <div className="px-5 sm:px-7 py-4 hairline-b flex items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5">
             <UserCog className="w-4 h-4 text-[var(--sb-accent)]" />
             <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">个人账户</h2>
@@ -189,7 +189,7 @@ export function AccountModal({
               type="button"
               onClick={onClose}
               aria-label="关闭"
-              className="p-1.5 rounded-xl text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
+              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
