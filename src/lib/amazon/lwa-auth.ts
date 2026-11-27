@@ -43,11 +43,34 @@ export async function getLwaAccessToken(params: {
     client_secret: params.clientSecret,
   });
 
-  const res = await fetch(LWA_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
+  let res: Response | null = null;
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await fetch(LWA_TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+  }
+
+  if (!res) {
+    const cause =
+      lastErr && typeof lastErr === 'object' && 'cause' in lastErr
+        ? String((lastErr as { cause?: { code?: string; message?: string } }).cause?.code ??
+            (lastErr as { cause?: { message?: string } }).cause?.message ??
+            '')
+        : '';
+    const detail = cause || (lastErr instanceof Error ? lastErr.message : String(lastErr));
+    throw new Error(`连接 Amazon LWA 鉴权接口失败 (${detail})，请检查本地代理或网络连通性`);
+  }
 
   if (!res.ok) {
     const errText = await res.text();

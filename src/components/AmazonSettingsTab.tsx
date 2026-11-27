@@ -14,6 +14,8 @@ import type { AmazonRegion } from '@/lib/amazon/types';
 import type { MaskedAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { AmazonHelpModal } from './settings/AmazonHelpModal';
 import { OperationsStrategySection } from './settings/OperationsStrategySection';
+import { PasswordInput } from './ui/PasswordInput';
+import { StatusNotice } from './ui/StatusNotice';
 
 const OAUTH_HOSTS: Record<AmazonRegion, string> = {
   NA: 'https://www.amazon.com/ap/oa',
@@ -328,8 +330,7 @@ export function AmazonSettingsTab() {
               </div>
               <div>
                 <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Client Secret</label>
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="off"
                   placeholder={masked?.hasSpClientSecret ? '已安全保存，留空保持不变' : '请输入 Client Secret'}
                   value={spClientSecret}
@@ -340,8 +341,7 @@ export function AmazonSettingsTab() {
             </div>
             <div>
               <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Refresh Token</label>
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="off"
                 placeholder={
                   masked?.hasSpRefreshToken
@@ -437,8 +437,7 @@ export function AmazonSettingsTab() {
               </div>
               <div>
                 <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Client Secret</label>
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="off"
                   placeholder={masked?.hasAdsClientSecret ? '已安全保存，留空保持不变' : '请输入 Client Secret'}
                   value={adsClientSecret}
@@ -452,8 +451,7 @@ export function AmazonSettingsTab() {
               <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">
                 授权码 / Refresh Token（自动换票并静默获取 Profile ID）
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="off"
                 placeholder={
                   masked?.hasAdsRefreshToken
@@ -501,17 +499,13 @@ export function AmazonSettingsTab() {
         }}
       />
 
-      {/* 反馈提示 */}
+      {/* 反馈提示（成功 4 秒自动关闭且可手动关闭；报错常驻可手动关闭） */}
       {feedback && (
-        <div
-          style={{
-            background: feedback.type === 'ok' ? 'var(--sb-success-soft)' : 'var(--sb-danger-soft)',
-            color: feedback.type === 'ok' ? 'var(--sb-success)' : 'var(--sb-danger)',
-          }}
-          className="rounded-xl px-3 py-2 text-[11px] leading-relaxed"
-        >
-          {feedback.text}
-        </div>
+        <StatusNotice
+          type={feedback.type}
+          text={feedback.text}
+          onClose={() => setFeedback(null)}
+        />
       )}
 
       {/* 配置帮助文档弹窗 */}

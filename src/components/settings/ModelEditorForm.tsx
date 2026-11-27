@@ -4,6 +4,7 @@ import React from 'react';
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
 import { ModelProfile } from '@/hooks/useHarnessSession';
 import { GlassStepperInput } from './GlassStepperInput';
+import { PasswordInput } from '../ui/PasswordInput';
 
 export interface ModelEditorState {
   isNew: boolean;
@@ -208,8 +209,7 @@ export function ModelEditorForm({
                   </span>
                 )}
               </div>
-              <input
-                type="password"
+              <PasswordInput
                 autoComplete="off"
                 placeholder={editor.profile.hasApiKey ? '已安全保存，留空保持不变' : 'sk-...'}
                 value={editor.apiKeyInput}

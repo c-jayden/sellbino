@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  AlertTriangle,
   ArrowUpRight,
   Bell,
-  CheckCircle2,
+  Check,
   ChevronDown,
   Loader2,
   Play,
@@ -16,6 +16,8 @@ import {
 import { ModelProfile } from '@/hooks/useHarnessSession';
 import { MaskedPatrolConfig, PatrolRunRecord, WebhookChannelType } from '@/lib/patrol/types';
 import { GlassStepperInput } from './GlassStepperInput';
+import { PasswordInput } from '../ui/PasswordInput';
+import { StatusNotice } from '../ui/StatusNotice';
 
 const CHANNEL_OPTIONS: Array<{
   id: WebhookChannelType;
@@ -47,6 +49,141 @@ function formatTime(ts: number): string {
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 自定义毛玻璃浮层模型下拉框（仅展示真实 LLM 模型，排除静态 Demo 引擎） */
+function ModelSelect({
+  value,
+  llmModels,
+  onChange,
+}: {
+  value: string;
+  llmModels: ModelProfile[];
+  onChange: (nextId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 200,
+  });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const options = useMemo(
+    () => [
+      { id: '', label: '自动优选（首选可用模型）', sub: '' },
+      ...llmModels.map((m) => ({
+        id: m.id,
+        label: m.label,
+        sub: m.modelName !== m.label ? m.modelName : '',
+      })),
+    ],
+    [llmModels]
+  );
+
+  const selected = options.find((o) => o.id === value) ?? options[0];
+
+  const handleToggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const estHeight = Math.min(220, options.length * 36 + 12);
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < estHeight + 12 ? rect.top - estHeight - 4 : rect.bottom + 4;
+      setPos({ top, left: rect.left, width: Math.max(rect.width, 200) });
+    }
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onScrollOrResize = () => setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={handleToggle}
+        className="w-full inline-flex items-center justify-between gap-2 rounded-xl hairline-input px-3 py-1.5 text-xs text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+      >
+        <span className="truncate">{selected.label}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[var(--sb-text-subtle)] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              top: pos.top,
+              left: pos.left,
+              width: pos.width,
+              zIndex: 9999,
+              background: 'var(--sb-bg)',
+              border: '0.5px solid var(--sb-panel-border)',
+              boxShadow: '0 10px 28px -6px rgba(0, 0, 0, 0.45)',
+            }}
+            className="rounded-xl p-1 space-y-0.5 max-h-56 overflow-y-auto animate-sb-enter"
+          >
+            {options.map((opt) => {
+              const active = opt.id === selected.id;
+              return (
+                <button
+                  key={opt.id || '__auto__'}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.id);
+                    setOpen(false);
+                  }}
+                  style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] transition cursor-pointer ${
+                    active
+                      ? 'text-[var(--sb-text)] font-medium'
+                      : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate">{opt.label}</div>
+                    {opt.sub && (
+                      <div className="text-[10px] font-mono text-[var(--sb-text-subtle)] truncate">
+                        {opt.sub}
+                      </div>
+                    )}
+                  </div>
+                  {active && <Check className="w-3.5 h-3.5 text-[var(--sb-accent)] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </>
+  );
 }
 
 export function PatrolSettingsTab({
@@ -240,11 +377,12 @@ export function PatrolSettingsTab({
 
   const activeChannel =
     CHANNEL_OPTIONS.find((c) => c.id === config.webhookChannel) ?? CHANNEL_OPTIONS[0];
+  const llmModels = models.filter((m) => m.mode !== 'demo');
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 text-xs">
+    <div className="p-4 sm:p-5 space-y-3 text-xs">
       {/* 1. 极简总控栏：开关 + 每日时间 + 立即巡检 */}
-      <div className="rounded-2xl hairline-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl hairline-card px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 rounded-xl bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] shrink-0">
             <Radar className="w-4 h-4" />
@@ -295,36 +433,27 @@ export function PatrolSettingsTab({
       </div>
 
       {statusMsg && (
-        <div
-          className={`rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
-            statusMsg.type === 'ok'
-              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {statusMsg.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span className="leading-relaxed">{statusMsg.text}</span>
-          </div>
-          {statusMsg.sessionId && onOpenPatrolSession && (
-            <button
-              type="button"
-              onClick={() => onOpenPatrolSession(statusMsg.sessionId!)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 font-medium transition cursor-pointer shrink-0"
-            >
-              <span>直达早报</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        <StatusNotice
+          type={statusMsg.type}
+          text={statusMsg.text}
+          onClose={() => setStatusMsg(null)}
+          action={
+            statusMsg.sessionId && onOpenPatrolSession ? (
+              <button
+                type="button"
+                onClick={() => onOpenPatrolSession(statusMsg.sessionId!)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 font-medium transition cursor-pointer shrink-0"
+              >
+                <span>直达早报</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            ) : undefined
+          }
+        />
       )}
 
-      {/* 2. 通知推送 */}
-      <div className="rounded-2xl hairline-card p-4 space-y-3">
+      {/* 2. 通知推送（发送测试按钮与 Webhook 输入框同行对齐，紧凑无多余留白） */}
+      <div className="rounded-2xl hairline-card px-4 py-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--sb-text)]">
             <Bell className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
@@ -353,23 +482,33 @@ export function PatrolSettingsTab({
         </div>
 
         <div className="space-y-2">
-          <input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={webhookUrlInput}
-            onChange={(e) => setWebhookUrlInput(e.target.value)}
-            placeholder={
-              config.hasWebhookUrl
-                ? `已加密保存（${config.webhookUrlPreview}），留空保持不变`
-                : activeChannel.placeholder
-            }
-            className="w-full rounded-xl hairline-input px-3 py-2 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
-          />
+          <div className="flex items-center gap-2">
+            <PasswordInput
+              wrapperClassName="flex-1 min-w-0"
+              autoComplete="off"
+              spellCheck={false}
+              value={webhookUrlInput}
+              onChange={(e) => setWebhookUrlInput(e.target.value)}
+              placeholder={
+                config.hasWebhookUrl
+                  ? `已加密保存（${config.webhookUrlPreview}），留空保持不变`
+                  : activeChannel.placeholder
+              }
+              className="w-full rounded-xl hairline-input px-3 py-2 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={testing || (!config.hasWebhookUrl && !webhookUrlInput.trim())}
+              onClick={() => void handleTestWebhook()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl hairline-card text-xs text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-40 transition cursor-pointer shrink-0"
+            >
+              {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>发送测试</span>
+            </button>
+          </div>
 
           {activeChannel.needsSecret && (
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="off"
               spellCheck={false}
               value={webhookSecretInput}
@@ -382,28 +521,6 @@ export function PatrolSettingsTab({
               className="w-full rounded-xl hairline-input px-3 py-2 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
             />
           )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            disabled={testing || (!config.hasWebhookUrl && !webhookUrlInput.trim())}
-            onClick={() => void handleTestWebhook()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl hairline-card text-xs text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-40 transition cursor-pointer"
-          >
-            {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>发送测试</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[var(--sb-accent)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
-          >
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>保存</span>
-          </button>
         </div>
       </div>
 
@@ -418,8 +535,8 @@ export function PatrolSettingsTab({
             <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sb-text-muted)] shrink-0" />
             <span className="font-medium text-[var(--sb-text)] shrink-0">预警规则与高级选项</span>
             <span className="text-[11px] text-[var(--sb-text-subtle)] truncate">
-              断货 &lt;{config.rules.minDaysOfSupply}天 · ACOS &gt;{config.rules.maxAcosPercent}% ·
-              样本 ≥${config.rules.minAdSpendForAlert} · 烧钱词 ≥${config.rules.minWastedTermSpend}/{config.rules.minClicksForNegative}点击
+              库存 &lt;{config.rules.minDaysOfSupply}天 · ACOS &gt;{config.rules.maxAcosPercent}% ·
+              样本 ≥${config.rules.minAdSpendForAlert} · 废词 ≥${config.rules.minWastedTermSpend}/{config.rules.minClicksForNegative}点击
             </span>
           </div>
           <ChevronDown
@@ -430,11 +547,11 @@ export function PatrolSettingsTab({
         </button>
 
         {showAdvanced && (
-          <div className="px-4 pb-4 pt-2 space-y-4 hairline-t">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="px-4 pb-4 pt-3 space-y-3.5 hairline-t">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5">
               <div className="space-y-1">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  断货预警（天）
+                  库存预警（剩余天数）
                 </label>
                 <GlassStepperInput
                   value={config.rules.minDaysOfSupply}
@@ -448,7 +565,7 @@ export function PatrolSettingsTab({
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  ACOS 上限（%）
+                  ACOS 报警线（%）
                 </label>
                 <GlassStepperInput
                   value={Math.round(config.rules.maxAcosPercent)}
@@ -462,7 +579,7 @@ export function PatrolSettingsTab({
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  ROAS 下限（x）
+                  ROAS 下限（倍）
                 </label>
                 <input
                   type="text"
@@ -483,8 +600,11 @@ export function PatrolSettingsTab({
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  样本花费门槛（$）
+                <label
+                  title="单品近 30 天广告花费低于此金额时不触发 ACOS 报警，防止小样本误报"
+                  className="block text-[11px] text-[var(--sb-text-muted)]"
+                >
+                  最小样本花费（$）
                 </label>
                 <GlassStepperInput
                   value={Math.round(config.rules.minAdSpendForAlert)}
@@ -497,8 +617,11 @@ export function PatrolSettingsTab({
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  烧钱词花费（$，0单）
+                <label
+                  title="0 出单搜索词需达到此花费且点击达标才列入废词告警"
+                  className="block text-[11px] text-[var(--sb-text-muted)]"
+                >
+                  废词花费门槛（$）
                 </label>
                 <GlassStepperInput
                   value={Math.round(config.rules.minWastedTermSpend)}
@@ -511,8 +634,11 @@ export function PatrolSettingsTab({
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  否词点击门槛（次）
+                <label
+                  title="0 出单搜索词需至少达到此点击次数才列入废词告警"
+                  className="block text-[11px] text-[var(--sb-text-muted)]"
+                >
+                  废词点击门槛（次）
                 </label>
                 <GlassStepperInput
                   value={Math.round(config.rules.minClicksForNegative)}
@@ -526,47 +652,19 @@ export function PatrolSettingsTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 hairline-t">
+              <div className="space-y-1 pt-2">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">早报推理模型</label>
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setConfig({ ...config, modelId: '' })}
-                    style={
-                      config.modelId === '' ? { background: 'var(--sb-pill-active-bg)' } : undefined
-                    }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer ${
-                      config.modelId === ''
-                        ? 'text-[var(--sb-text)] font-medium'
-                        : 'text-[var(--sb-text-muted)] hover:bg-slate-400/10'
-                    }`}
-                  >
-                    自动优选
-                  </button>
-                  {models.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setConfig({ ...config, modelId: m.id })}
-                      style={
-                        config.modelId === m.id
-                          ? { background: 'var(--sb-pill-active-bg)' }
-                          : undefined
-                      }
-                      className={`px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer truncate max-w-[130px] ${
-                        config.modelId === m.id
-                          ? 'text-[var(--sb-text)] font-medium'
-                          : 'text-[var(--sb-text-muted)] hover:bg-slate-400/10'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
+                <ModelSelect
+                  value={
+                    llmModels.some((m) => m.id === config.modelId) ? config.modelId : ''
+                  }
+                  llmModels={llmModels}
+                  onChange={(nextId) => setConfig({ ...config, modelId: nextId })}
+                />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1 pt-2">
                 <label className="block text-[11px] text-[var(--sb-text-muted)]">
                   推送回链域名
                 </label>
@@ -592,6 +690,19 @@ export function PatrolSettingsTab({
             </label>
           </div>
         )}
+      </div>
+
+      {/* 统一底部保存栏（修改上方开关、时间、推送渠道或预警规则后顺手点击保存） */}
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void handleSave()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--sb-accent)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+        >
+          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          <span>保存巡检配置</span>
+        </button>
       </div>
 
       {/* 4. 最近巡检记录（仅在有记录时展示，最多 4 条） */}

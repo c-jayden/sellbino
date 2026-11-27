@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { StoreSkuSummary } from '@/app/api/amazon/skus/route';
 import type { SkuLifecycleStage, SkuStrategyProfile } from '@/lib/harness/store';
+import { StatusNotice } from '../ui/StatusNotice';
 
 const STAGE_OPTIONS: Array<{
   value: SkuLifecycleStage;
@@ -168,7 +169,8 @@ export function OperationsStrategySection({
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncingSkus, setSyncingSkus] = useState(false);
-  const [syncHint, setSyncHint] = useState<string | null>(null);
+  const [hasSyncedStore, setHasSyncedStore] = useState(false);
+  const [syncHint, setSyncHint] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [page, setPage] = useState(1);
@@ -191,7 +193,7 @@ export function OperationsStrategySection({
     });
   };
 
-  /** 从当前店铺（Live SP-API / Mock）一键拉取活跃 SKU，保留已有配置并补齐未配置 SKU */
+  /** 从当前店铺（Live SP-API / Mock）一键拉取活跃 SKU（按销量降序 + 自动匹配初始阶段），拉取后隐藏按钮 */
   const handleFetchStoreSkus = async () => {
     setSyncingSkus(true);
     setSyncHint(null);
@@ -215,35 +217,57 @@ export function OperationsStrategySection({
 
       let addedCount = 0;
       setDraftProfiles((prev) => {
-        const existingKeys = new Set(prev.map((p) => p.sku.trim().toLowerCase()).filter(Boolean));
-        const next = [...prev];
+        const existingMap = new Map(
+          prev
+            .filter((p) => p.sku.trim().length > 0)
+            .map((p) => [p.sku.trim().toLowerCase(), p])
+        );
+        const ordered: SkuStrategyProfile[] = [];
+        const seen = new Set<string>();
+
+        // 按服务端返回的 30 天销量降序排列，已有配置保留，新拉取 SKU 自动匹配初始阶段
         for (const s of json.skus ?? []) {
           const key = s.sku.trim().toLowerCase();
-          if (!key || existingKeys.has(key)) continue;
-          existingKeys.add(key);
-          addedCount += 1;
-          next.push({
-            sku: s.sku,
-            lifecycleStage: 'mature',
-            unitCost: undefined,
-            fbaFee: undefined,
-            inboundShippingCost: undefined,
-            referralFeeRate: 0.15,
-            refundRate: 0.03,
-            targetAcos: 25,
-          });
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          const existing = existingMap.get(key);
+          if (existing) {
+            ordered.push(existing);
+          } else {
+            addedCount += 1;
+            ordered.push({
+              sku: s.sku,
+              lifecycleStage: s.suggestedStage ?? 'mature',
+              unitCost: undefined,
+              fbaFee: undefined,
+              inboundShippingCost: undefined,
+              referralFeeRate: 0.15,
+              refundRate: 0.03,
+              targetAcos: 25,
+            });
+          }
         }
-        return next;
+        // 保留用户之前手动录入、但当前不在活跃库存里的自定义 SKU
+        for (const p of prev) {
+          const key = p.sku.trim().toLowerCase();
+          if (key && !seen.has(key)) {
+            ordered.push(p);
+          }
+        }
+        return ordered;
       });
 
+      setHasSyncedStore(true);
       const sourceText = json.mode === 'live' ? '真实店铺' : 'Mock 演示店铺';
-      setSyncHint(
-        addedCount > 0
-          ? `已从${sourceText}同步 ${json.skus.length} 个活跃 SKU（新增 ${addedCount} 个），填完后点击底部保存。`
-          : `已同步${sourceText}共 ${json.skus.length} 个活跃 SKU，全部已在列表中。`
-      );
+      setSyncHint({
+        type: 'ok',
+        text:
+          addedCount > 0
+            ? `已按近 30 天销量拉取${sourceText} ${json.skus.length} 个活跃 SKU（新增 ${addedCount} 个并自动匹配初始阶段），确认后点击底部保存。`
+            : `已按销量同步${sourceText}共 ${json.skus.length} 个活跃 SKU。`,
+      });
     } catch (err) {
-      setSyncHint(`⚠️ ${err instanceof Error ? err.message : String(err)}`);
+      setSyncHint({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setSyncingSkus(false);
     }
@@ -380,19 +404,21 @@ export function OperationsStrategySection({
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={syncingSkus}
-                  onClick={() => void handleFetchStoreSkus()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hairline-card text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-50 cursor-pointer"
-                >
-                  {syncingSkus ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Download className="w-3 h-3" />
-                  )}
-                  {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
-                </button>
+                {!hasSyncedStore && (
+                  <button
+                    type="button"
+                    disabled={syncingSkus}
+                    onClick={() => void handleFetchStoreSkus()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hairline-card text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 disabled:opacity-50 cursor-pointer"
+                  >
+                    {syncingSkus ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Download className="w-3 h-3" />
+                    )}
+                    {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={addRow}
@@ -405,15 +431,17 @@ export function OperationsStrategySection({
             </div>
 
             {syncHint && (
-              <div className="rounded-lg bg-slate-400/10 px-2.5 py-1.5 text-[10px] text-[var(--sb-text-muted)]">
-                {syncHint}
-              </div>
+              <StatusNotice
+                type={syncHint.type}
+                text={syncHint.text}
+                onClose={() => setSyncHint(null)}
+              />
             )}
 
             {/* 搜索与筛选工具栏（超过 3 条时显示） */}
             {draftProfiles.length > 3 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[160px]">
+                <div className="relative w-48 sm:w-56">
                   <Search className="w-3 h-3 text-[var(--sb-text-subtle)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
@@ -422,7 +450,7 @@ export function OperationsStrategySection({
                       setSearchQuery(e.target.value);
                       setPage(1);
                     }}
-                    placeholder={`搜索 ${draftProfiles.length} 个 SKU 或商品名...`}
+                    placeholder={`搜索 ${draftProfiles.length} 个 SKU...`}
                     className="w-full rounded-lg hairline-input pl-7 pr-2.5 py-1 text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
                   />
                 </div>

@@ -102,12 +102,27 @@ export async function runProactivePatrolForUser(params: {
 
   try {
     return await runWithRequestUser(user, async () => {
-      // 阶段 1：零 Token 确定性规则扫描
-      const scan = await scanStoreAnomalies({
-        userId: user.workspaceUserId,
-        role: user.role,
-        rules: config.rules,
-      });
+      // 阶段 1：零 Token 确定性规则扫描（遇到瞬时网络抖动 fetch failed 自动重试 1 次）
+      let scan;
+      try {
+        scan = await scanStoreAnomalies({
+          userId: user.workspaceUserId,
+          role: user.role,
+          rules: config.rules,
+        });
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        if (/fetch failed|ECONNRESET|ETIMEDOUT|UND_ERR/i.test(msg)) {
+          await new Promise((r) => setTimeout(r, 600));
+          scan = await scanStoreAnomalies({
+            userId: user.workspaceUserId,
+            role: user.role,
+            rules: config.rules,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
 
       const anomalies = scan.anomalies;
 
@@ -373,7 +388,18 @@ export async function runProactivePatrolForUser(params: {
       return { run, anomalies, sessionId };
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const baseMsg = err instanceof Error ? err.message : String(err);
+    const causeObj =
+      err && typeof err === 'object' && 'cause' in err
+        ? (err as { cause?: { code?: string; message?: string } }).cause
+        : undefined;
+    const causeText = causeObj?.code || causeObj?.message || '';
+    const msg =
+      baseMsg === 'fetch failed'
+        ? `网络请求失败${causeText ? ` (${causeText})` : ''}，请检查本地代理或 Amazon/LLM 接口连通性`
+        : causeText && !baseMsg.includes(causeText)
+          ? `${baseMsg} (${causeText})`
+          : baseMsg;
     const run: PatrolRunRecord = {
       id: runId,
       userId: user.id,

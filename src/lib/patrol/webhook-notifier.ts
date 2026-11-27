@@ -60,29 +60,45 @@ export async function sendPatrolWebhookNotification(
   const criticalCount = payload.anomalies.filter((a) => a.severity === 'critical').length;
   const warningCount = payload.anomalies.length - criticalCount;
 
-  const lines = payload.anomalies.slice(0, 6).map((a) => {
+  const formatLine = (a: PatrolAnomaly) => {
     const badge = a.severity === 'critical' ? '🔴' : '🟡';
-    return `- ${badge} **${a.title}**（${a.metricValue}）`;
-  });
-  if (payload.anomalies.length > 6) {
-    lines.push(`- ……另有 ${payload.anomalies.length - 6} 项异常，请进入工作台查看完整报告`);
+    const hasMetricInTitle = a.metricValue && a.title.includes(a.metricValue);
+    return hasMetricInTitle
+      ? `- ${badge} ${a.title}`
+      : `- ${badge} ${a.title}（${a.metricValue}）`;
+  };
+
+  // 全量列出异常（最多 25 条，防止超过企微 Markdown 4096 字节限制），并按库存 / 广告分组提升手机端可读性
+  const MAX_ITEMS = 25;
+  const shown = payload.anomalies.slice(0, MAX_ITEMS);
+  const invItems = shown.filter((a) => a.category === 'inventory');
+  const adItems = shown.filter((a) => a.category !== 'inventory');
+
+  const sections: string[] = [];
+  if (invItems.length > 0) {
+    sections.push(`**📦 库存预警（${invItems.length}）**\n${invItems.map(formatLine).join('\n')}`);
   }
+  if (adItems.length > 0) {
+    sections.push(`**📢 广告与搜索词（${adItems.length}）**\n${adItems.map(formatLine).join('\n')}`);
+  }
+  if (payload.anomalies.length > MAX_ITEMS) {
+    sections.push(`> 另有 ${payload.anomalies.length - MAX_ITEMS} 项异常，请进入工作台查看完整早报`);
+  }
+  const detailBlock = sections.join('\n\n');
 
   const approvalLine =
     payload.pendingApprovalCount && payload.pendingApprovalCount > 0
-      ? `\n\n🛡️ **已生成 ${payload.pendingApprovalCount} 项待审批操作建议**（已由护栏挂起，需人工确认后才会执行）。`
+      ? `\n🛡️ **已生成 ${payload.pendingApprovalCount} 项待审批建议**（需人工确认后才会执行）。`
       : '';
 
   const linkLine = payload.sessionUrl
-    ? `\n\n👉 [点击直达 SellBino 早报会话处理](${payload.sessionUrl})`
+    ? `\n👉 [点击直达 SellBino 早报会话处理](${payload.sessionUrl})`
     : '';
 
   const markdownBody = [
     `### ${payload.title}`,
-    payload.summary,
-    payload.anomalies.length > 0
-      ? `\n**异常明细**（🔴 严重 ${criticalCount} / 🟡 警告 ${warningCount}）：\n${lines.join('\n')}`
-      : '',
+    `${payload.summary}（🔴 严重 ${criticalCount} / 🟡 警告 ${warningCount}）`,
+    detailBlock ? `\n${detailBlock}` : '',
     approvalLine,
     linkLine,
   ]
@@ -112,7 +128,7 @@ export async function sendPatrolWebhookNotification(
           tag: 'markdown',
           content: [
             payload.summary,
-            lines.length > 0 ? `\n**异常明细**：\n${lines.join('\n')}` : '',
+            detailBlock ? `\n${detailBlock}` : '',
             approvalLine,
           ]
             .filter(Boolean)
