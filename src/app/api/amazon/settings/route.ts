@@ -9,6 +9,8 @@ import {
   updateAmazonSettings,
 } from '@/lib/db/amazon-settings-db';
 import { ensureUserSyncJob } from '@/lib/db/sync-jobs-db';
+import { resolveModelForExecution } from '@/lib/db/models-db';
+import { syncCustomSopInKb } from '@/lib/rag/service';
 
 const ADS_ENDPOINTS: Record<AmazonRegion, string> = {
   NA: 'https://advertising-api.amazon.com',
@@ -268,6 +270,25 @@ export async function PUT(req: NextRequest) {
       ...(verifyTarget === 'sp' ? { spVerified: false } : {}),
       ...(verifyTarget === 'ads' ? { adsVerified: false } : {}),
     });
+
+    // 若通过主设置接口同步更新或清空了店铺专属 SOP，联动刷新 RAG 知识库索引
+    if (patch.customSop !== undefined) {
+      try {
+        const model = await resolveModelForExecution(auth.user.id, auth.user.role);
+        await syncCustomSopInKb({
+          userId: auth.user.id,
+          customSop: patch.customSop,
+          creds: {
+            chatBaseUrl: model.baseUrl,
+            chatApiKey: model.mode === 'llm' ? model.apiKey : undefined,
+            chatModel: model.modelName,
+          },
+          forceReindex: true,
+        });
+      } catch {
+        // 非阻塞兜底
+      }
+    }
 
     const effective = await getEffectiveAmazonSettings(auth.user.id, auth.user.role);
 

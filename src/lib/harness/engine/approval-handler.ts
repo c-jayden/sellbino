@@ -1,5 +1,7 @@
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import { recordUsageEvent } from '@/lib/db/usage-db';
+import { getCurrentRagCredentials } from '@/lib/rag/context';
+import { ingestApprovalDecisionToKb } from '@/lib/rag/service';
 import { HarnessGuardrails } from '../guardrails';
 import { HarnessRequestPayload, ToolCallRecord } from '../protocol';
 import { consumeSuspendedRun } from '../suspend-store';
@@ -112,6 +114,22 @@ export async function handleApprovalBatchResume(
       toolName: decision.toolName,
       output: { type: 'text', value: JSON.stringify(result) },
     });
+
+    // 自动沉淀已批准的高危写操作到 RAG 知识库，便于后续复盘调价/改状态效果（非阻塞兜底）
+    if (reqUser && reqUser.role !== 'demo') {
+      try {
+        await ingestApprovalDecisionToKb({
+          userId: reqUser.workspaceUserId,
+          callId: decision.callId,
+          toolName: decision.toolName,
+          args,
+          result,
+          creds: getCurrentRagCredentials(),
+        });
+      } catch {
+        // 知识库归档异常绝不阻塞审批执行主链路
+      }
+    }
 
     summaryLines.push(`- ✅ **已批准并执行** \`${decision.toolName}\`（入参：\`${JSON.stringify(args)}\`）`);
   }

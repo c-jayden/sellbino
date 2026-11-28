@@ -233,6 +233,35 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
         : {}),
     });
   },
+
+  search_knowledge: (result) => {
+    const data = result as {
+      status?: string;
+      retrievalMode?: string;
+      instruction?: string;
+      error?: string;
+      hits?: Array<{
+        citationId: string;
+        docType: string;
+        title: string;
+        snippet: string;
+        score: number;
+      }>;
+    };
+    if (data.status === 'unavailable') return JSON.stringify({ status: 'unavailable', error: data.error });
+    return JSON.stringify({
+      status: data.status,
+      mode: data.retrievalMode,
+      instruction: data.instruction,
+      hits: (data.hits ?? []).slice(0, 5).map((h) => ({
+        id: h.citationId,
+        type: h.docType,
+        title: h.title,
+        score: h.score,
+        text: h.snippet.slice(0, 480),
+      })),
+    });
+  },
 };
 
 export function compactToolResultForLlm(toolName: string, result: unknown): string {

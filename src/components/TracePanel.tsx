@@ -26,6 +26,7 @@ const TOOL_CN_LABELS: Record<string, string> = {
   list_ad_campaigns: '拉取广告活动',
   list_campaign_product_ads: '广告商品映射',
   research_competitor_keywords: '竞品词根调研',
+  search_knowledge: '知识库混合检索',
   mutate_ad_campaign: '广告调价 / 暂停',
   propose_listing_update: 'Listing 优化提案',
   render_custom_dashboard: '生成交互沙盒',

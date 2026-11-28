@@ -10,6 +10,7 @@ import {
 } from '@/lib/db/patrol-db';
 import { PersistedSession, upsertSessionToDb } from '@/lib/db/sessions-db';
 import { runAgentHarness } from '@/lib/harness/engine';
+import { ingestPatrolReportToKb } from '@/lib/rag/service';
 import {
   HarnessMessage,
   HarnessRequestPayload,
@@ -332,6 +333,26 @@ export async function runProactivePatrolForUser(params: {
       };
 
       await upsertSessionToDb(user.id, persisted);
+
+      // 自动将本次早检异常与 AI 诊断复盘沉淀到 RAG 知识库（非阻塞兜底）
+      if (user.role !== 'demo') {
+        try {
+          await ingestPatrolReportToKb({
+            userId: user.workspaceUserId,
+            runId,
+            dateLabel: `${dateStr} ${shortLabel.split(' ')[1] || ''}`.trim(),
+            anomalies,
+            reportMarkdown: assistantMsg.content,
+            creds: {
+              chatBaseUrl: model.baseUrl,
+              chatApiKey: model.mode === 'llm' ? model.apiKey : undefined,
+              chatModel: model.modelName,
+            },
+          });
+        } catch {
+          // 归档失败不影响早检通知和会话落盘
+        }
+      }
 
       // 阶段 3：外部 Webhook 推送（仅存在异常且已配置 Webhook 时发送）
       let webhookSent = false;

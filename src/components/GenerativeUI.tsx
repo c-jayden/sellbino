@@ -19,6 +19,7 @@ const TOOL_LOADING_LABELS: Record<string, string> = {
   list_ad_campaigns: '正在拉取广告活动列表与日预算...',
   list_campaign_product_ads: '正在查询在投广告绑定的商品 (ASIN/SKU)...',
   research_competitor_keywords: '正在调研类目竞品词根与商标合规...',
+  search_knowledge: '正在混合检索运营 SOP 与历史复盘知识库...',
   mutate_ad_campaign: '正在提交广告调整方案...',
   propose_listing_update: '正在校验并生成原创 Listing 方案...',
   render_custom_dashboard: '正在生成交互式数据看板...',

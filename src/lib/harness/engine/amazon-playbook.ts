@@ -22,5 +22,9 @@ E. 防断货与在途物流实操：
 export function formatCustomSopSection(customSop?: string): string {
   const trimmed = customSop?.trim();
   if (!trimmed) return '';
-  return `\n\n【当前店铺专属运营 SOP（最高优先级，若与通用策略冲突请优先遵循本店铺规则）】\n${trimmed.slice(0, 2000)}`;
+  // 短 SOP 直接内联；长 SOP 仅注入精简摘要并引导按需调用 search_knowledge(docTypes=["sop"]) 省 Token
+  if (trimmed.length <= 600) {
+    return `\n\n【当前店铺专属运营 SOP（最高优先级，若与通用策略冲突请优先遵循本店铺规则）】\n${trimmed}`;
+  }
+  return `\n\n【当前店铺专属运营 SOP 摘要（完整细则已入 RAG 知识库，涉及具体阈值/例外请调用 search_knowledge(docTypes=["sop"])）】\n${trimmed.slice(0, 400)}...`;
 }

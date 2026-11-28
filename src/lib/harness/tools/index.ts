@@ -11,12 +11,13 @@ import { proposeListingUpdateTool } from './propose-listing';
 import { renameCurrentSessionTool } from './rename-session';
 import { renderCustomDashboardTool } from './render-dashboard';
 import { researchCompetitorKeywordsTool } from './research-competitors';
+import { searchKnowledgeTool } from './search-knowledge';
 import { RegisteredTool } from './types';
 
 export type { RegisteredTool } from './types';
 
 /**
- * 统一工具注册表（精炼高内聚的 8 个工具，覆盖读/研/改/沙盒全闭环）
+ * 统一工具注册表（覆盖读/研/知识检索/改/沙盒全闭环）
  * 新增工具只需在此注册，自动接入 Zod 校验与权限网关。
  */
 export const TOOL_REGISTRY: Record<string, RegisteredTool> = {
@@ -27,6 +28,7 @@ export const TOOL_REGISTRY: Record<string, RegisteredTool> = {
   list_campaign_product_ads: listCampaignProductAdsTool,
   analyze_search_terms: analyzeSearchTermsTool,
   research_competitor_keywords: researchCompetitorKeywordsTool,
+  search_knowledge: searchKnowledgeTool,
   mutate_ad_campaign: mutateAdCampaignTool,
   propose_listing_update: proposeListingUpdateTool,
   render_custom_dashboard: renderCustomDashboardTool,

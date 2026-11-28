@@ -1,3 +1,4 @@
+import { runWithRagCredentials } from '@/lib/rag/context';
 import { HarnessGuardrails } from '../guardrails';
 import { HarnessRequestPayload } from '../protocol';
 import { handleApprovalBatchResume } from './approval-handler';
@@ -23,27 +24,35 @@ export async function runAgentHarness(
     tokenBudget: payload.config.tokenBudget || 8000,
   });
 
+  const ragCreds = {
+    chatBaseUrl: payload.config.baseUrl,
+    chatApiKey: mode === 'llm' ? payload.config.apiKey : undefined,
+    chatModel: payload.config.model,
+  };
+
   try {
-    if (payload.sandboxErrorReport) {
-      await handleSandboxSelfHeal(payload, guardrails, emit);
-      return;
-    }
+    await runWithRagCredentials(ragCreds, async () => {
+      if (payload.sandboxErrorReport) {
+        await handleSandboxSelfHeal(payload, guardrails, emit);
+        return;
+      }
 
-    if (payload.approvalBatch) {
-      await handleApprovalBatchResume(payload, guardrails, emit);
-      return;
-    }
+      if (payload.approvalBatch) {
+        await handleApprovalBatchResume(payload, guardrails, emit);
+        return;
+      }
 
-    if (mode === 'llm') {
-      await runRealLlmHarnessLoop(payload, guardrails, emit, undefined, 0, abortSignal);
-    } else {
-      await runDemoHarnessLoop(
-        payload.prompt || '请诊断我亚马逊店铺的广告和库存问题',
-        guardrails,
-        emit,
-        abortSignal
-      );
-    }
+      if (mode === 'llm') {
+        await runRealLlmHarnessLoop(payload, guardrails, emit, undefined, 0, abortSignal);
+      } else {
+        await runDemoHarnessLoop(
+          payload.prompt || '请诊断我亚马逊店铺的广告和库存问题',
+          guardrails,
+          emit,
+          abortSignal
+        );
+      }
+    });
   } catch (err) {
     if (abortSignal?.aborted) return;
     const message = err instanceof Error ? err.message : String(err);
