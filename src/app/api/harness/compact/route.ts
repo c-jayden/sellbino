@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
         baseURL: resolvedModel.baseUrl || undefined,
       });
       const res = await generateText({
-        model: openai(resolvedModel.modelName || 'gpt-4o-mini'),
+        model: openai(resolvedModel.modelName || 'gpt-6.1-terra'),
         system:
           '你是 Agent Harness 上下文压缩器。请将以下历史对话提炼为极度精简的结构化上下文锚点（300字以内），必须保留所有精确 SKU、ASIN、广告活动 ID、关键数据结论、已审批或已执行的动作以及未完成事项；剔除寒暄与冗余过程。',
         prompt: transcript,

@@ -472,12 +472,12 @@ async function tryLlmListwiseRerank(params: {
       baseURL: params.baseUrl || undefined,
     });
     const provider = detectProviderCapabilities(params.baseUrl).provider;
-    // OpenAI 官方或 OpenAI 反代（主模型为 gpt-*/o1/o3/o4）均优先走快且便宜的 gpt-4o-mini 做精排，避免误调慢速推理模型超时
+    // OpenAI 官方或 OpenAI 反代（主模型为 gpt-*/o1/o3/o4）均优先走快且便宜的 gpt-6.1-terra 做精排，避免误调慢速推理模型超时
     const looksLikeOpenAiModel = /^(?:gpt-|o[134]\b)/i.test(params.modelName.trim());
     const rerankModelName =
       provider === 'openai' || (provider === 'generic' && looksLikeOpenAiModel)
-        ? 'gpt-4o-mini'
-        : params.modelName || 'gpt-4o-mini';
+        ? 'gpt-6.1-terra'
+        : params.modelName || 'gpt-6.1-terra';
 
     // 推理系列模型不支持 temperature 参数，避免触发 400
     const isReasoningModel = /^(?:o[134]\b|gpt-5)/i.test(rerankModelName);
@@ -594,7 +594,7 @@ export async function rerankWithFallback(params: {
       candidates: topForRerank,
       baseUrl: creds.chatBaseUrl,
       apiKey: creds.chatApiKey.trim(),
-      modelName: creds.chatModel || 'gpt-4o-mini',
+      modelName: creds.chatModel || 'gpt-6.1-terra',
       topK,
       timeoutMs: 10000,
     });

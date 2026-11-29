@@ -4,7 +4,7 @@
  * 用法：
  * 1. 离线快速自检（零外部 Key，测试真实 SQLite FTS5 + 降级链路 + 模拟向量对比）：
  *      pnpm eval:rag
- * 2. 真实 OpenAI API 端到端评测（使用 OpenAI text-embedding-3-small + gpt-4o-mini LLM Rerank）：
+ * 2. 真实 OpenAI API 端到端评测（使用 OpenAI text-embedding-3-small + gpt-6.1-terra LLM Rerank）：
  *      OPENAI_API_KEY=sk-xxx pnpm eval:rag
  *    可选代理/自定义网关：
  *      OPENAI_BASE_URL=https://api.openai.com/v1 OPENAI_API_KEY=sk-xxx pnpm eval:rag
@@ -468,7 +468,7 @@ async function main() {
     ? {
         chatBaseUrl: baseUrl,
         chatApiKey: apiKey,
-        chatModel: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
+        chatModel: process.env.OPENAI_MODEL?.trim() || 'gpt-6.1-terra',
         rerankBaseUrl: rerankBaseUrl || undefined,
         rerankApiKey: rerankApiKey || undefined,
         rerankModel: rerankModel || undefined,

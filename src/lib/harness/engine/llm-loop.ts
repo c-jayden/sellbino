@@ -131,7 +131,7 @@ export async function runRealLlmHarnessLoop(
     emit({
       type: 'thought',
       stepIndex: step,
-      title: `Step ${step} · 大模型自主规划中 (${payload.config.model || 'gpt-4o-mini'})`,
+      title: `Step ${step} · 大模型自主规划中 (${payload.config.model || 'gpt-6.1-terra'})`,
       content:
         resumedMessages && step === initialStep + 1
           ? '已收到人类批量审批执行结果，正在综合最终运营复盘结论...'

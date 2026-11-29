@@ -37,7 +37,7 @@ export async function handleSandboxSelfHeal(
         baseURL: payload.config.baseUrl || undefined,
       });
       const res = await generateText({
-        model: openai(payload.config.model || 'gpt-4o-mini'),
+        model: openai(payload.config.model || 'gpt-6.1-terra'),
         prompt: `你在浏览器沙盒中运行如下 HTML 代码时抛出了运行时错误：\n错误堆栈：${report.errorMessage}\n\n原始代码：\n${report.code}\n\n请修复该错误并直接返回完整可运行的 HTML 文档（不要用 markdown 代码块包裹）。`,
       });
       if (res.text.includes('<html') || res.text.includes('<script')) {
