@@ -1,12 +1,11 @@
 # 更新日志
 
-本文件记录 **SellBino** 的重要版本变更。发版前在顶部新增 `## <版本号>` 小节，GitHub Release 工作流会自动提取对应版本说明。
+本文件记录 **SellBino** 的重要版本变更。
 
 ## [Unreleased]
 
 ### ⚡ 优化
 - 新增 GitHub Actions CI（TypeScript 类型检查、ESLint、离线 RAG 评测与 Next.js 构建）。
-- 新增自动化 GitHub Release 工作流与统一排版模板。
 
 ## 0.1.0 - 2026-11-28
 
