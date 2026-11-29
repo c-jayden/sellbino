@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### ⚡ 优化
-- 新增 Windows / macOS / Linux 三平台 CI 检查（TypeScript 类型检查、ESLint、离线 RAG 评测与 Next.js 构建）。
+- 新增 GitHub Actions CI（TypeScript 类型检查、ESLint、离线 RAG 评测与 Next.js 构建）。
 - 新增自动化 GitHub Release 工作流与统一排版模板。
 
 ## 0.1.0 - 2026-11-28
