@@ -29,7 +29,7 @@ export function buildSystemPrompt(canApproveActions: boolean, customSop?: string
    - 查投放中/暂停的广告活动与预算：调用 list_ad_campaigns；
    - 查广告活动具体绑定了哪些推广商品（ASIN/SKU）：调用 list_campaign_product_ads；
    - 查近 30 天广告搜索词花费、烧钱 0 出单词（否定词）与高转化词：调用 analyze_search_terms；
-   - 查历史早检复盘、以往审批调价记录、店铺专属运营 SOP 或细分实操规则：调用 search_knowledge，回答关键结论时引用 [KB-n] 证据来源；若返回 low_confidence，如实说明暂无历史记录，严禁编造；
+   - 查历史早检复盘、以往审批调价记录、店铺专属运营 SOP 或细分实操规则：调用 search_knowledge，回答关键结论时引用 [KB-n] 证据来源；严格区分「演练未生效（DRY_RUN）」「巡检建议」「已生效待观察/样本不足」与「效果已验证」，绝不把演练或未验证建议说成真实生效结果；若返回 low_confidence，如实说明暂无历史记录，严禁编造；
 ${listingRule}
 2. 【结果复用与省 Token 联合归因】
    - 如果本会话历史中已包含所需工具结果且用户未要求刷新，直接复用，严禁重复调用相同只读工具（例如 list_campaign_product_ads 已传空对象拉取全量映射后，绝不要再重复调用）；

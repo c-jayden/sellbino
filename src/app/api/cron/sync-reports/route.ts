@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runScheduledSyncTick } from '@/lib/cron/sync-runner';
+import { runScheduledOutcomeEvaluationTick } from '@/lib/outcomes/outcome-evaluator';
 import { runScheduledPatrolTick } from '@/lib/patrol/patrol-runner';
 
 /**
@@ -31,7 +32,8 @@ async function handleTick(req: NextRequest) {
   try {
     const report = await runScheduledSyncTick();
     const patrol = await runScheduledPatrolTick();
-    return NextResponse.json({ ok: true, ...report, patrol });
+    const outcomes = await runScheduledOutcomeEvaluationTick();
+    return NextResponse.json({ ok: true, ...report, patrol, outcomes });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : String(err) },

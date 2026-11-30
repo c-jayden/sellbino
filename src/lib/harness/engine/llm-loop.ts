@@ -2,6 +2,7 @@ import { generateText, ModelMessage, tool as aiTool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import { getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
+import { extractApprovalTargetKey } from '@/lib/db/approval-executions-db';
 import { HarnessGuardrails } from '../guardrails';
 import { HarnessRequestPayload, PendingApproval } from '../protocol';
 import { saveSuspendedRun } from '../suspend-store';
@@ -292,15 +293,22 @@ export async function runRealLlmHarnessLoop(
       toolResultParts.push(...settledResults);
     }
 
-    // 存在高危工具时保存断点快照并挂起等待人工批量审批
+    // 存在高危工具时保存断点快照并挂起等待人工批量审批（含工作区隔离键与服务端权威待审批清单）
     if (pendingApprovals.length > 0) {
       const resumeToken = `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       await saveSuspendedRun({
         resumeToken,
+        workspaceUserId: reqUser?.workspaceUserId ?? reqUser?.id ?? undefined,
         mode: 'llm',
         stepIndex: step,
         messages,
         pendingAssistantParts: assistantParts,
+        pendingApprovals: pendingApprovals.map((ap) => ({
+          callId: ap.callId,
+          toolName: ap.toolName,
+          targetKey: extractApprovalTargetKey(ap.toolName, ap.args),
+          args: ap.args,
+        })),
         completedToolResults: toolResultParts,
         createdAt: Date.now(),
       });

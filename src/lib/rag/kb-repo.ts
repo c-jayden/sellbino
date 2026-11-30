@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import { getD1 } from '@/lib/db/d1';
 import { decryptSecret, encryptSecret } from '@/lib/security/crypto';
-import { GeneratedChunk } from './chunker';
+import type { GeneratedChunk } from './chunker';
 import { cosineSimilarity } from './fusion';
 import { buildFtsMatchQuery } from './tokenizer';
-import {
+import type {
   KbChunkRecord,
   KbDocType,
   KbDocumentRecord,

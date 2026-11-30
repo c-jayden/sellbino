@@ -1,5 +1,5 @@
-import { AdsSearchTermsReport30d } from '../db/reports-cache-db';
-import { AmazonSkuRecord } from '../harness/store';
+import type { AdsSearchTermsReport30d } from '../db/reports-cache-db';
+import type { AmazonSkuRecord } from '../harness/store';
 
 export type AmazonRegion = 'NA' | 'EU' | 'FE';
 
@@ -81,6 +81,12 @@ export interface CampaignMutationResult {
   before: { bid: number; dailyBudget: number; status: string };
   after: { bid: number; dailyBudget: number; status: string };
   dryRun: boolean;
+  /** 底层是否实际向亚马逊发出并成功完成了写请求（空广告组等跳过写入场景必须为 false） */
+  applied?: boolean;
+  status?: 'DRY_RUN_VALIDATED' | 'APPLIED_TO_AMAZON_ADS' | 'NO_ELIGIBLE_AD_GROUPS' | 'NO_CHANGES_APPLIED';
+  updatedAdGroupCount?: number;
+  note?: string;
+  connectorMode?: 'mock' | 'live';
   updatedAt: string;
 }
 
@@ -104,10 +110,12 @@ export interface InboundShipmentRecord {
 
 export interface ListingMutationResult {
   sku: string;
+  asin?: string;
   newTitle: string;
   bulletPointsCount: number;
   dryRun: boolean;
   status: 'DRY_RUN_VALIDATED' | 'PATCHED_TO_SP_API';
+  connectorMode?: 'mock' | 'live';
   submissionId?: string;
   note?: string;
   updatedAt: string;

@@ -113,10 +113,20 @@ export const mutateAdCampaignTool: RegisteredTool = {
       newBid: args.newBid,
       newDailyBudget: args.newDailyBudget,
     });
+    const isDryRun = connector.mode === 'mock' || updated.dryRun === true;
+    const finalStatus = isDryRun
+      ? 'DRY_RUN_VALIDATED'
+      : updated.applied === false
+        ? updated.status || 'NO_CHANGES_APPLIED'
+        : updated.status || 'APPLIED_TO_AMAZON_ADS';
+
     return {
       ...updated,
+      dryRun: isDryRun,
+      applied: isDryRun ? false : updated.applied !== false,
+      connectorMode: connector.mode,
       reason: args.reason,
-      status: updated.dryRun ? 'DRY_RUN_VALIDATED' : 'APPLIED_TO_AMAZON_ADS',
+      status: finalStatus,
     };
   },
 };

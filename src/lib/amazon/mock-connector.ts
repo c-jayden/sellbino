@@ -183,7 +183,10 @@ export class MockAmazonConnector implements AmazonConnector {
         sku: res.sku,
         before: { bid: 0, dailyBudget: 0, status: res.beforeStatus },
         after: { bid: 0, dailyBudget: 0, status: res.afterStatus },
-        dryRun: false,
+        dryRun: true,
+        applied: false,
+        status: 'DRY_RUN_VALIDATED',
+        connectorMode: 'mock',
         updatedAt: res.updatedAt,
       };
     }
@@ -204,7 +207,10 @@ export class MockAmazonConnector implements AmazonConnector {
         ...updated.after,
         status: params.action === 'enable' ? 'enabled' : (target?.campaignStatus ?? 'enabled'),
       },
-      dryRun: false,
+      dryRun: true,
+      applied: false,
+      status: 'DRY_RUN_VALIDATED',
+      connectorMode: 'mock',
       updatedAt: updated.updatedAt,
     };
   }
@@ -214,12 +220,15 @@ export class MockAmazonConnector implements AmazonConnector {
     newTitle: string;
     bulletPoints: string[];
   }): Promise<ListingMutationResult> {
+    const [matched] = queryAllSkuMetrics(params.sku);
     return {
       sku: params.sku,
+      asin: matched?.asin,
       newTitle: params.newTitle,
       bulletPointsCount: params.bulletPoints.length,
       dryRun: true,
       status: 'DRY_RUN_VALIDATED',
+      connectorMode: 'mock',
       note: 'Mock 演练模式：已校验合规，未触碰真实店铺',
       updatedAt: new Date().toISOString(),
     };

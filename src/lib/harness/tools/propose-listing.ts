@@ -65,6 +65,7 @@ export const proposeListingUpdateTool: RegisteredTool = {
   uiComponent: 'listing_updated_receipt',
   parameters: z.object({
     sku: z.string().describe('目标商品 SKU'),
+    asin: z.string().optional().describe('可选：目标商品 ASIN（已知时一并传入，便于后续归因复盘精准关联销量）'),
     currentTitle: z.string().describe('商品当前原标题'),
     newTitle: z.string().describe('优化后的原创英文标题（严格 ≤ 200 字符，不含促销违禁词和竞品品牌词）'),
     bulletPoints: z.array(z.string()).min(3).max(5).describe('优化后的 3~5 条原创英文五点描述'),
@@ -110,6 +111,7 @@ export const proposeListingUpdateTool: RegisteredTool = {
   execute: async (rawArgs) => {
     const args = rawArgs as {
       sku: string;
+      asin?: string;
       currentTitle: string;
       newTitle: string;
       bulletPoints: string[];
@@ -128,9 +130,15 @@ export const proposeListingUpdateTool: RegisteredTool = {
       newTitle: args.newTitle,
       bulletPoints: args.bulletPoints,
     });
+    const isDryRun = connector.mode === 'mock' || updated.dryRun === true;
+    const resolvedAsin = updated.asin || args.asin?.trim() || undefined;
 
     return {
       ...updated,
+      asin: resolvedAsin,
+      dryRun: isDryRun,
+      connectorMode: connector.mode,
+      status: isDryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
       titleLength: check.titleLength,
       compliancePassed: true,
     };

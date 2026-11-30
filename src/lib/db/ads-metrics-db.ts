@@ -25,6 +25,10 @@ export interface AdsReportMetrics30d {
   trend7dWindow?: string;
   byAsin: Record<string, AsinAdMetric>;
   bySku: Record<string, AsinAdMetric>;
+  /** 按 campaignId 聚合的同口径 7d/30d 广告指标（供广告活动级决策效果归因直接匹配） */
+  byCampaign?: Record<string, AsinAdMetric>;
+  /** 从广告商品报表提取的已核实 SKU -> ASIN 映射（供 Listing 变更关联 SP-API 销售报表） */
+  skuToAsin?: Record<string, string>;
   startDate: string;
   endDate: string;
   fetchedAt: number;

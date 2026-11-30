@@ -13,7 +13,8 @@
     "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "db:migrate:local": "wrangler d1 migrations apply sellbino-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply sellbino-db --remote",
-    "eval:rag": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-loader.mjs scripts/eval-rag.ts"
+    "eval:rag": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-loader.mjs scripts/eval-rag.ts",
+    "eval:outcomes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-loader.mjs scripts/eval-approval-outcomes.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.122",

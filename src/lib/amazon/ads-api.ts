@@ -1,5 +1,5 @@
 import { getLwaAccessToken } from './lwa-auth';
-import { AmazonLiveConfig, AmazonRegion } from './types';
+import type { AmazonLiveConfig, AmazonRegion } from './types';
 
 /**
  * Amazon Ads API v3 客户端（Sponsored Products 广告活动读取、调预算与暂停）
@@ -103,7 +103,10 @@ export async function mutateAdsCampaign(
   if (config.dryRun !== false) {
     return {
       dryRun: true,
+      applied: false,
+      status: 'DRY_RUN_VALIDATED' as const,
       campaignId: params.campaignId,
+      updatedAdGroupCount: 0,
       note: 'Dry Run 演练模式已拦截真实 Amazon Ads 写入，仅演练返回成功',
     };
   }
@@ -111,6 +114,9 @@ export async function mutateAdsCampaign(
   const endpoint = ADS_ENDPOINTS[config.region];
   let campaignRaw: unknown = null;
   let adGroupRaw: unknown = null;
+  let campaignUpdated = false;
+  let updatedAdGroupCount = 0;
+  let noAdGroupSkipped = false;
 
   // 1. 广告活动级变更（state / dailyBudget）-> PUT /sp/campaigns
   if (params.state || typeof params.dailyBudget === 'number') {
@@ -134,6 +140,7 @@ export async function mutateAdsCampaign(
       throw new Error(`Amazon Ads API 修改广告活动失败 (${res.status}): ${errText}`);
     }
     campaignRaw = await res.json();
+    campaignUpdated = true;
   }
 
   // 2. 广告组默认 CPC 竞价变更（newBid）-> POST /sp/adGroups/list + PUT /sp/adGroups
@@ -175,12 +182,34 @@ export async function mutateAdsCampaign(
         throw new Error(`Amazon Ads API 修改广告组竞价失败 (${putRes.status}): ${errText}`);
       }
       adGroupRaw = await putRes.json();
+      updatedAdGroupCount = adGroupIds.length;
+    } else {
+      noAdGroupSkipped = true;
     }
   }
 
+  const applied = campaignUpdated || updatedAdGroupCount > 0;
+  const status = applied
+    ? ('APPLIED_TO_AMAZON_ADS' as const)
+    : noAdGroupSkipped
+      ? ('NO_ELIGIBLE_AD_GROUPS' as const)
+      : ('NO_CHANGES_APPLIED' as const);
+
+  const note = !applied
+    ? noAdGroupSkipped
+      ? '目标广告活动下没有可更新的启用广告组（ENABLED adGroups 为空），未向亚马逊发出任何写请求'
+      : '未包含可执行的状态、预算或竞价变更，未向亚马逊发出写请求'
+    : noAdGroupSkipped
+      ? '已更新广告活动级配置，但目标活动下没有可更新的启用广告组，竞价部分未执行'
+      : undefined;
+
   return {
     dryRun: false,
+    applied,
+    status,
     campaignId: params.campaignId,
+    updatedAdGroupCount,
+    note,
     raw: { campaignRaw, adGroupRaw },
   };
 }

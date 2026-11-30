@@ -84,7 +84,7 @@ export const searchKnowledgeTool: RegisteredTool<typeof searchKnowledgeParams> =
         latencyMs: res.latencyMs,
         instruction: res.lowConfidence
           ? '知识库未检索到高置信度依据，请如实告知用户暂无相关历史记录或明确规则，严禁编造。'
-          : '请优先基于以下证据作答，并在关键结论后使用 [KB-1] 等编号标注来源。',
+          : '请优先基于以下证据作答并在关键结论后标注 [KB-n] 来源；务必严格区分记录状态：①「[演练未生效] / [未执行] / [状态待确认]」均未对亚马逊线上产生实际生效变更；②「[巡检建议]」仅是当时诊断，不代表已采纳或有效；③「[已生效·待观察] / [已生效·样本不足待观察] / [已生效·无法比较]」均不能下效果定论；④ 只有「[已生效·效果已验证]」才是同对象归因窗口验证过的真实结果。',
         hits: res.hits,
       };
     } catch (err) {

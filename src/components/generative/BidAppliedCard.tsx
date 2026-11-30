@@ -11,28 +11,59 @@ export interface BidAppliedResult {
   before: { bid: number; dailyBudget: number; status?: string };
   after: { bid: number; dailyBudget: number; status?: string };
   dryRun?: boolean;
+  applied?: boolean;
+  status?: string;
+  note?: string;
   updatedAt: string;
 }
 
 export function BidAppliedCard({ data }: { data: BidAppliedResult }) {
   const isPause = data.action === 'pause';
   const isEnable = data.action === 'enable';
-  const colorVar = isPause ? 'var(--sb-warn)' : 'var(--sb-success)';
+  const isDryRun = Boolean(data.dryRun) || data.status === 'DRY_RUN_VALIDATED';
+  const isNotApplied =
+    !isDryRun &&
+    (data.applied === false ||
+      data.status === 'NO_ELIGIBLE_AD_GROUPS' ||
+      data.status === 'NO_CHANGES_APPLIED');
+  const colorVar = isDryRun
+    ? 'var(--sb-info)'
+    : isNotApplied || isPause
+      ? 'var(--sb-warn)'
+      : 'var(--sb-success)';
+  const softVar = isDryRun
+    ? 'var(--sb-info-soft)'
+    : isNotApplied
+      ? 'var(--sb-warn-soft)'
+      : 'var(--sb-success-soft)';
+  const actionLabel = isPause ? '暂停' : isEnable ? '启用' : '调价/预算调整';
 
   return (
     <div className="rounded-2xl glass-card p-4">
-      <div style={{ color: colorVar }} className="flex items-center gap-2 text-xs font-semibold mb-2.5">
-        {isPause ? (
-          <PauseCircle className="w-4 h-4" />
-        ) : isEnable ? (
-          <PlayCircle className="w-4 h-4" />
-        ) : (
-          <CheckCircle2 className="w-4 h-4" />
-        )}
-        <span>
-          HITL 审批已落地 · 广告活动已
-          {isPause ? '暂停' : isEnable ? '启用' : '调价更新'}
-          {data.dryRun ? ' (DRY_RUN)' : ''} ({data.campaignId})
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div style={{ color: colorVar }} className="flex items-center gap-2 text-xs font-semibold">
+          {isPause ? (
+            <PauseCircle className="w-4 h-4 shrink-0" />
+          ) : isEnable ? (
+            <PlayCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          <span>
+            {isDryRun
+              ? `已批准，仅演练 · 广告${actionLabel}（未写入亚马逊）`
+              : isNotApplied
+                ? data.status === 'NO_ELIGIBLE_AD_GROUPS'
+                  ? '已批准，未执行 · 没有可更新的启用广告组'
+                  : `已批准，未执行 · ${data.note || '未发出写请求'}`
+                : `已实际提交 · 广告活动已${actionLabel}`}
+          </span>
+        </div>
+        <span
+          style={{ background: softVar, color: colorVar }}
+          className="px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-medium shrink-0"
+        >
+          {isDryRun ? 'DRY_RUN' : isNotApplied ? 'NO_OP' : 'APPLIED'} · {data.campaignId}
         </span>
       </div>
 

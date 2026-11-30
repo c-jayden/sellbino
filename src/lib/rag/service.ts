@@ -1,5 +1,11 @@
+import type {
+  DecisionExecutionMode,
+  DecisionMetricSnapshot,
+  DecisionOutcomeEvaluation,
+  DecisionOutcomeStatus,
+} from '@/lib/db/decision-outcomes-db';
 import { AMAZON_OPERATIONS_PLAYBOOK } from '@/lib/harness/engine/amazon-playbook';
-import { PatrolAnomaly } from '@/lib/patrol/types';
+import type { PatrolAnomaly } from '@/lib/patrol/types';
 import { chunkDocument } from './chunker';
 import { computeRecencyMultiplier, reciprocalRankFusion } from './fusion';
 import {
@@ -7,7 +13,7 @@ import {
   findDocumentBySourceRef,
   getEffectiveRagConfig,
   listChunksNeedingEmbedding,
-  RawChunkRow,
+  type RawChunkRow,
   searchFtsCandidates,
   searchVectorCandidates,
   sha256Hex,
@@ -20,7 +26,7 @@ import {
   resolveEmbeddingTarget,
 } from './provider-adapter';
 import { extractSkusAndAsins } from './tokenizer';
-import {
+import type {
   KbDocType,
   RagRetrievalMode,
   RagRuntimeCredentials,
@@ -209,7 +215,7 @@ export async function ensureWorkspaceKnowledgeSeeded(params: {
   });
 }
 
-/** 自动沉淀历史早检复盘报告至知识库 */
+/** 自动沉淀历史早检复盘报告至知识库（显式标注为历史诊断建议，未验证采纳后效果） */
 export async function ingestPatrolReportToKb(params: {
   userId: string;
   runId: string;
@@ -225,55 +231,248 @@ export async function ingestPatrolReportToKb(params: {
           .join('\n')}`
       : '## 扫描状态\n全店未触发异常阈值。';
 
-  const fullMarkdown = `# 巡检早报复盘 · ${params.dateLabel}\n\n${anomalySection}\n\n## AI 运营诊断结论\n${params.reportMarkdown.trim()}`;
+  const fullMarkdown = [
+    `# 巡检早报诊断建议 · ${params.dateLabel}`,
+    '- 记录性质：历史巡检诊断与建议（仅反映巡检当时的数据判断，不代表已执行变更，也不代表后续已验证有效）',
+    '',
+    anomalySection,
+    '',
+    '## AI 运营诊断结论',
+    params.reportMarkdown.trim(),
+  ].join('\n');
   const extraSkus = params.anomalies.map((a) => a.sku).filter((s): s is string => Boolean(s));
 
   await ingestDocumentToKb({
     userId: params.userId,
     docType: 'patrol',
     sourceRef: `patrol:${params.runId}`,
-    title: `早检复盘 ${params.dateLabel}（${params.anomalies.length} 项异常）`,
+    title: `[巡检建议] 早检诊断 ${params.dateLabel}（${params.anomalies.length} 项异常）`,
     content: fullMarkdown,
     extraSkus,
     creds: params.creds,
   });
 }
 
-/** 自动沉淀运营已批准的 HITL 调价 / 改状态 / Listing 修改记录至知识库 */
+function formatMetricSnapshotLines(snap: DecisionMetricSnapshot | null | undefined): string[] {
+  if (!snap || (snap.metricScope !== 'sku' && snap.metricScope !== 'campaign')) {
+    const lines = ['- 对象指标：未匹配到该对象的独立活动级或 SKU/ASIN 级可比报表'];
+    if (snap?.storeContext) {
+      const bg: string[] = [];
+      if (snap.storeContext.spend7d !== undefined) bg.push(`全店7日花费 $${snap.storeContext.spend7d}`);
+      if (snap.storeContext.sales7d !== undefined) bg.push(`全店7日广告销 $${snap.storeContext.sales7d}`);
+      if (snap.storeContext.acos7d !== null && snap.storeContext.acos7d !== undefined) {
+        bg.push(`全店7日 ACOS ${snap.storeContext.acos7d}%`);
+      }
+      if (bg.length > 0) {
+        lines.push(`- 同期全店背景（仅供参考，不作为单对象效果结论）：${bg.join('，')}`);
+      }
+    }
+    return lines;
+  }
+  const scopeLabel = snap.metricScope === 'campaign' ? '同广告活动口径' : '同 SKU/ASIN 口径';
+  const parts: string[] = [];
+  if (snap.spend7d !== undefined) parts.push(`7日花费 $${snap.spend7d}`);
+  if (snap.sales7d !== undefined) parts.push(`7日广告销 $${snap.sales7d}`);
+  if (snap.acos7d !== null && snap.acos7d !== undefined) parts.push(`7日 ACOS ${snap.acos7d}%`);
+  if (snap.spend30d !== undefined) parts.push(`30日花费 $${snap.spend30d}`);
+  if (snap.clicks30d !== undefined) parts.push(`30日点击 ${snap.clicks30d}`);
+  if (snap.acos30d !== null && snap.acos30d !== undefined) parts.push(`30日 ACOS ${snap.acos30d}%`);
+  if (snap.conversionRate !== undefined) parts.push(`30日转化率 ${snap.conversionRate}%`);
+  if (snap.units30d !== undefined) parts.push(`30日销量 ${snap.units30d} 件`);
+  if (snap.beforeBid !== undefined && snap.beforeBid > 0) parts.push(`原竞价 $${snap.beforeBid}`);
+  if (snap.beforeDailyBudget !== undefined && snap.beforeDailyBudget > 0) {
+    parts.push(`原日预算 $${snap.beforeDailyBudget}`);
+  }
+  const lines = [
+    `- 口径与窗口：${scopeLabel}${snap.windowLabel ? `（${snap.windowLabel}）` : ''}`,
+    `- 指标快照：${parts.join('，') || '无'}`,
+  ];
+  if (snap.reportStartDate && snap.reportEndDate) {
+    lines.push(`- 报表覆盖日期：${snap.reportStartDate} ~ ${snap.reportEndDate}`);
+  }
+  return lines;
+}
+
+/**
+ * 自动沉淀运营已批准的 HITL 审批记录至知识库：
+ * - 显式区分 `dry_run`（已批准，仅演练，未写入亚马逊）与 `applied`（已实际提交生效）；
+ * - 真实变更记录附带决策 ID、基线快照与归因复盘状态（待观察 / 样本不足待观察 / 效果已验证），
+ *   后续归因定时任务可通过同一 `sourceRef` 原地更新复盘结论。
+ */
 export async function ingestApprovalDecisionToKb(params: {
   userId: string;
+  decisionId?: string;
   callId: string;
   toolName: string;
   args: Record<string, unknown>;
   result: unknown;
+  executionMode?: DecisionExecutionMode;
+  executionStatus?: string;
+  baseline?: DecisionMetricSnapshot | null;
+  outcomeStatus?: DecisionOutcomeStatus;
+  outcome?: DecisionOutcomeEvaluation | null;
+  outcomeSummary?: string;
+  evalDueAt?: number | null;
+  createdAt?: number;
   creds?: RagRuntimeCredentials;
 }): Promise<void> {
-  const dateStr = new Date().toISOString().slice(0, 10);
-  const skuHint = typeof params.args.sku === 'string' ? params.args.sku : '';
+  const createdTs = params.createdAt ?? Date.now();
+  const dateStr = new Date(createdTs).toISOString().slice(0, 10);
+  const resObj =
+    params.result && typeof params.result === 'object'
+      ? (params.result as Record<string, unknown>)
+      : {};
+  const rawStatus = typeof resObj.status === 'string' ? resObj.status : '';
+  const connectorMode = typeof resObj.connectorMode === 'string' ? resObj.connectorMode : '';
+  const executionMode: DecisionExecutionMode =
+    params.executionMode ??
+    (resObj.dryRun === true || rawStatus === 'DRY_RUN_VALIDATED' || connectorMode === 'mock'
+      ? 'dry_run'
+      : rawStatus === 'NO_ELIGIBLE_AD_GROUPS' ||
+          rawStatus === 'NO_CHANGES_APPLIED' ||
+          resObj.applied === false
+        ? 'not_applied'
+        : resObj.dryRun === false &&
+            resObj.applied !== false &&
+            (rawStatus === 'APPLIED_TO_AMAZON_ADS' || rawStatus === 'PATCHED_TO_SP_API')
+          ? 'applied'
+          : 'unverified');
+  const executionStatus =
+    params.executionStatus ||
+    rawStatus ||
+    (executionMode === 'dry_run'
+      ? 'DRY_RUN_VALIDATED'
+      : executionMode === 'not_applied'
+        ? 'NO_CHANGES_APPLIED'
+        : executionMode === 'applied'
+          ? 'APPLIED'
+          : 'STATUS_UNVERIFIED');
+
+  const skuHint =
+    typeof params.args.sku === 'string'
+      ? params.args.sku
+      : typeof resObj.sku === 'string'
+        ? resObj.sku
+        : '';
+  const asinHint =
+    typeof resObj.asin === 'string'
+      ? resObj.asin
+      : typeof params.args.asin === 'string'
+        ? params.args.asin
+        : '';
   const campaignHint =
     typeof params.args.campaignName === 'string'
       ? params.args.campaignName
       : typeof params.args.campaignId === 'string'
         ? params.args.campaignId
-        : '';
+        : typeof resObj.campaignId === 'string'
+          ? resObj.campaignId
+          : '';
 
-  const label = [skuHint, campaignHint].filter(Boolean).join(' / ') || params.toolName;
+  const label = [skuHint, asinHint, campaignHint].filter(Boolean).join(' / ') || params.toolName;
+  const decisionId = params.decisionId || `dec-${params.callId}`;
+  const extraSkus = [skuHint, asinHint].filter(Boolean);
+
+  if (
+    executionMode === 'dry_run' ||
+    executionMode === 'not_applied' ||
+    executionMode === 'unverified'
+  ) {
+    const isDry = executionMode === 'dry_run';
+    const isNotApplied = executionMode === 'not_applied';
+    const heading = isDry
+      ? `# HITL 审批演练记录（未写入亚马逊） · ${dateStr}`
+      : isNotApplied
+        ? `# HITL 审批未执行记录（无可用目标） · ${dateStr}`
+        : `# HITL 审批记录（状态待确认） · ${dateStr}`;
+    const stateDesc = isDry
+      ? `已批准，仅演练（${executionStatus}，未对亚马逊线上数据生效，不纳入真实效果复盘）`
+      : isNotApplied
+        ? `已批准，未执行（${executionStatus}${
+            params.outcomeSummary ? `：${params.outcomeSummary}` : '，没有可更新的启用广告组，未发出写请求'
+          }，不纳入真实效果复盘）`
+        : `状态待确认（${executionStatus}，缺少明确线上提交凭据，暂不作为已生效变更复盘）`;
+    const titlePrefix = isDry ? '[演练未生效]' : isNotApplied ? '[未执行]' : '[状态待确认]';
+
+    const content = [
+      heading,
+      `- 决策 ID：${decisionId}`,
+      `- 记录日期：${dateStr}`,
+      `- 执行状态：${stateDesc}`,
+      `- 写操作工具：${params.toolName}`,
+      `- 关联对象：${label}`,
+      `- 审批参数：${JSON.stringify(params.args)}`,
+      `- 回执摘要：${JSON.stringify(params.result).slice(0, 500)}`,
+    ].join('\n');
+
+    await ingestDocumentToKb({
+      userId: params.userId,
+      docType: 'approval',
+      sourceRef: `approval:${params.callId}`,
+      title: `${titlePrefix} 审批记录 · ${label} (${dateStr})`,
+      content,
+      extraSkus,
+      createdAt: createdTs,
+      creds: params.creds,
+    });
+    return;
+  }
+
+  const outcomeStatus: DecisionOutcomeStatus = params.outcomeStatus ?? 'pending_observation';
+  const titleTag =
+    outcomeStatus === 'evaluated'
+      ? '[已生效·效果已验证]'
+      : outcomeStatus === 'uncomparable'
+        ? '[已生效·无法比较]'
+        : outcomeStatus === 'insufficient_sample'
+          ? '[已生效·样本不足待观察]'
+          : '[已生效·待观察]';
+  const outcomeStateText =
+    outcomeStatus === 'evaluated'
+      ? '效果已验证（归因窗口已关联同对象同期指标）'
+      : outcomeStatus === 'uncomparable'
+        ? '无法自动比较（缺少同对象前后可比基线或独立报表，请人工核实）'
+        : outcomeStatus === 'insufficient_sample'
+          ? '样本不足，仍待观察（请勿据此断言有效或无效）'
+          : `待观察（预计 ${
+              params.evalDueAt ? new Date(params.evalDueAt).toISOString().slice(0, 10) : '归因窗结束后'
+            } 自动回填同期指标）`;
+
+  const outcomeLines: string[] = [`- 复盘状态：${outcomeStateText}`];
+  if (params.outcomeSummary) {
+    outcomeLines.push(`- 效果结论：${params.outcomeSummary}`);
+  }
+  if (params.outcome?.postSnapshot) {
+    outcomeLines.push('### 归因窗口后可比指标');
+    outcomeLines.push(...formatMetricSnapshotLines(params.outcome.postSnapshot));
+  }
+
   const content = [
-    `# HITL 人工审批执行记录 · ${dateStr}`,
+    `# 真实变更决策与效果复盘 · ${dateStr}`,
+    `- 决策 ID：${decisionId}`,
     `- 执行日期：${dateStr}`,
+    `- 执行状态：已实际提交（${executionStatus}）`,
+    `- 复盘状态：${outcomeStateText}`,
+    ...(params.outcomeSummary ? [`- 效果结论：${params.outcomeSummary}`] : []),
     `- 写操作工具：${params.toolName}`,
     `- 关联对象：${label}`,
     `- 审批确认参数：${JSON.stringify(params.args)}`,
-    `- 执行回执：${JSON.stringify(params.result).slice(0, 600)}`,
+    '',
+    '## 变更前基线快照',
+    ...formatMetricSnapshotLines(params.baseline),
+    '',
+    '## 归因窗口效果复盘',
+    ...outcomeLines,
   ].join('\n');
 
   await ingestDocumentToKb({
     userId: params.userId,
     docType: 'approval',
     sourceRef: `approval:${params.callId}`,
-    title: `审批变更记录 · ${label} (${dateStr})`,
+    title: `${titleTag} 决策变更记录 · ${label} (${dateStr})`,
     content,
-    extraSkus: skuHint ? [skuHint] : [],
+    extraSkus,
+    createdAt: createdTs,
     creds: params.creds,
   });
 }

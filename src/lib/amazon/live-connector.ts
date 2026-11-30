@@ -347,7 +347,7 @@ export class LiveAmazonConnector implements AmazonConnector {
       action: params.action,
       campaignId: params.campaignId,
       campaignName: params.campaignId,
-      sku: params.campaignId,
+      sku: '',
       before: { bid: 0, dailyBudget: 0, status: params.action === 'enable' ? 'paused' : 'enabled' },
       after: {
         bid: params.newBid ?? 0,
@@ -355,6 +355,11 @@ export class LiveAmazonConnector implements AmazonConnector {
         status: nextState ? nextState.toLowerCase() : 'enabled',
       },
       dryRun: res.dryRun,
+      applied: res.applied,
+      status: res.status,
+      updatedAdGroupCount: res.updatedAdGroupCount,
+      note: res.note,
+      connectorMode: 'live',
       updatedAt: new Date().toISOString(),
     };
   }
@@ -365,12 +370,35 @@ export class LiveAmazonConnector implements AmazonConnector {
     bulletPoints: string[];
   }): Promise<ListingMutationResult> {
     const res = await patchSpListingItem(this.config, params);
+
+    // 解析已核实的 SKU -> ASIN 映射，供归因效果复盘按 ASIN 匹配 SP-API 销售流量报表
+    let resolvedAsin: string | undefined;
+    try {
+      const adsEntry = await getAdsMetricsCacheEntry(this.userId);
+      const map = adsEntry?.metrics.skuToAsin;
+      if (map) {
+        resolvedAsin =
+          map[params.sku] ??
+          map[params.sku.toUpperCase()] ??
+          Object.entries(map).find(([k]) => k.toLowerCase() === params.sku.toLowerCase())?.[1];
+      }
+      if (!resolvedAsin) {
+        const skuRecords = await this.fetchSkuRecords(params.sku);
+        const exact = skuRecords.find((r) => r.sku.toLowerCase() === params.sku.toLowerCase());
+        resolvedAsin = exact?.asin;
+      }
+    } catch {
+      // ASIN 解析失败不阻塞 Listing 提交
+    }
+
     return {
       sku: params.sku,
+      asin: resolvedAsin,
       newTitle: params.newTitle,
       bulletPointsCount: params.bulletPoints.length,
       dryRun: res.dryRun,
       status: res.dryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
+      connectorMode: 'live',
       submissionId: res.submissionId,
       note: res.note,
       updatedAt: new Date().toISOString(),

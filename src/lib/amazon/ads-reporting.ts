@@ -30,6 +30,7 @@ function extractDuplicateReportId(rawText: string): string | null {
 
 interface SpAdvertisedProductRow {
   date?: string;
+  campaignId?: string | number;
   advertisedAsin?: string;
   advertisedSku?: string;
   cost?: number | string;
@@ -90,6 +91,7 @@ export async function createAds30dReportJob(
         groupBy: ['advertiser'],
         columns: [
           'date',
+          'campaignId',
           'advertisedAsin',
           'advertisedSku',
           'cost',
@@ -188,6 +190,8 @@ export async function checkAdsReportJobOnce(
 
   const byAsin: Record<string, AsinAdMetric> = {};
   const bySku: Record<string, AsinAdMetric> = {};
+  const byCampaign: Record<string, AsinAdMetric> = {};
+  const skuToAsin: Record<string, string> = {};
   let totalAdSpend30d = 0;
   let totalAdSales30d = 0;
   let totalClicks30d = 0;
@@ -241,6 +245,9 @@ export async function checkAdsReportJobOnce(
 
     const sku = row.advertisedSku?.trim();
     if (sku) {
+      if (asin && !skuToAsin[sku]) {
+        skuToAsin[sku] = asin;
+      }
       const prev = bySku[sku] ?? {
         spend: 0,
         sales: 0,
@@ -250,6 +257,27 @@ export async function checkAdsReportJobOnce(
         sales7d: 0,
       };
       bySku[sku] = {
+        spend: Number((prev.spend + spend).toFixed(2)),
+        sales: Number((prev.sales + sales).toFixed(2)),
+        clicks: prev.clicks + clicks,
+        impressions: prev.impressions + impressions,
+        spend7d: Number(((prev.spend7d ?? 0) + (inStable7d ? spend : 0)).toFixed(2)),
+        sales7d: Number(((prev.sales7d ?? 0) + (inStable7d ? sales : 0)).toFixed(2)),
+      };
+    }
+
+    const campaignId =
+      row.campaignId !== undefined && row.campaignId !== null ? String(row.campaignId).trim() : '';
+    if (campaignId) {
+      const prev = byCampaign[campaignId] ?? {
+        spend: 0,
+        sales: 0,
+        clicks: 0,
+        impressions: 0,
+        spend7d: 0,
+        sales7d: 0,
+      };
+      byCampaign[campaignId] = {
         spend: Number((prev.spend + spend).toFixed(2)),
         sales: Number((prev.sales + sales).toFixed(2)),
         clicks: prev.clicks + clicks,
@@ -276,6 +304,8 @@ export async function checkAdsReportJobOnce(
         : {}),
       byAsin,
       bySku,
+      byCampaign,
+      skuToAsin,
       startDate: job.startDate,
       endDate: job.endDate,
       fetchedAt: Date.now(),

@@ -19,7 +19,15 @@ export async function getCfEnv(): Promise<SellBinoCfEnv> {
   return env as unknown as SellBinoCfEnv;
 }
 
+let testD1Override: D1Database | null = null;
+
+/** 仅限离线自动化测试/评测脚本注入内存 SQLite D1 适配器 */
+export function setTestD1Override(db: D1Database | null): void {
+  testD1Override = db;
+}
+
 export async function getD1(): Promise<D1Database> {
+  if (testD1Override) return testD1Override;
   const env = await getCfEnv();
   if (!env.DB) {
     throw new Error('缺少 Cloudflare D1 绑定 env.DB，请检查 wrangler.jsonc 中的 d1_databases 配置');
