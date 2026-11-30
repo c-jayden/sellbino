@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Calendar, ChevronDown, ChevronUp, MapPin, Truck } from 'lucide-react';
 import type { InboundShipmentRecord } from '@/lib/amazon/types';
 

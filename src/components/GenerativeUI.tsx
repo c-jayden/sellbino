@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { Code2, Loader2 } from 'lucide-react';
 import { ToolCallRecord } from '@/lib/harness/protocol';
 import { BidAppliedCard, BidAppliedResult } from './generative/BidAppliedCard';
@@ -26,13 +25,15 @@ const TOOL_LOADING_LABELS: Record<string, string> = {
   rename_current_session: '正在更新会话标题...',
 };
 
+interface GenerativeUIRendererProps {
+  call: ToolCallRecord;
+  onOpenSandbox?: () => void;
+}
+
 export function GenerativeUIRenderer({
   call,
   onOpenSandbox,
-}: {
-  call: ToolCallRecord;
-  onOpenSandbox?: () => void;
-}) {
+}: GenerativeUIRendererProps) {
   if (call.status === 'pending') {
     const label = TOOL_LOADING_LABELS[call.toolName] ?? `正在查询店铺数据 (${call.toolName})...`;
     return (

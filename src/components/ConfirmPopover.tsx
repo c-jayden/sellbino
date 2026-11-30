@@ -1,7 +1,19 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+
+function subscribeMobileViewport(callback: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const mq = window.matchMedia('(max-width: 767px)');
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getIsMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(max-width: 767px)').matches;
+}
 
 export interface ConfirmPopoverProps {
   open: boolean;
@@ -35,61 +47,63 @@ export function ConfirmPopover({
 }: ConfirmPopoverProps) {
   const popRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
+  // 用 useSyncExternalStore 监听视口宽度断点，确保 SSR 与首屏客户端水合一致
+  const isMobile = useSyncExternalStore(
+    subscribeMobileViewport,
+    getIsMobileViewport,
+    () => false
+  );
 
-  useLayoutEffect(() => {
-    if (!open || typeof window === 'undefined') return;
-    const mobile = window.innerWidth < 768;
-    setIsMobile(mobile);
-    if (mobile || !anchorRect) {
-      setCoords(null);
-      return;
-    }
+  // 延后到下一帧计算气泡坐标：等待 Portal DOM 挂载完成以拿到真实 offsetWidth/Height，并按视口边界自动翻转方向
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || isMobile || !anchorRect) return;
+    const raf = window.requestAnimationFrame(() => {
+      const popEl = popRef.current;
+      const popW = popEl?.offsetWidth ?? 236;
+      const popH = popEl?.offsetHeight ?? 108;
+      const gap = 8;
+      const pad = 10;
 
-    const popEl = popRef.current;
-    const popW = popEl?.offsetWidth ?? 236;
-    const popH = popEl?.offsetHeight ?? 108;
-    const gap = 8;
-    const pad = 10;
+      let side = preferredSide;
+      if (side === 'top' && anchorRect.top < popH + gap + pad) side = 'bottom';
+      if (side === 'bottom' && window.innerHeight - anchorRect.bottom < popH + gap + pad) {
+        side = 'top';
+      }
+      if (side === 'right' && window.innerWidth - anchorRect.right < popW + gap + pad) {
+        side = 'left';
+      }
+      if (side === 'left' && anchorRect.left < popW + gap + pad) {
+        side = 'right';
+      }
 
-    let side = preferredSide;
-    if (side === 'top' && anchorRect.top < popH + gap + pad) side = 'bottom';
-    if (side === 'bottom' && window.innerHeight - anchorRect.bottom < popH + gap + pad) {
-      side = 'top';
-    }
-    if (side === 'right' && window.innerWidth - anchorRect.right < popW + gap + pad) {
-      side = 'left';
-    }
-    if (side === 'left' && anchorRect.left < popW + gap + pad) {
-      side = 'right';
-    }
+      let top = 0;
+      let left = 0;
+      if (side === 'top') {
+        top = anchorRect.top - popH - gap;
+        left =
+          anchorRect.right > window.innerWidth / 2
+            ? anchorRect.right - popW
+            : anchorRect.left + anchorRect.width / 2 - popW / 2;
+      } else if (side === 'bottom') {
+        top = anchorRect.bottom + gap;
+        left =
+          anchorRect.right > window.innerWidth / 2
+            ? anchorRect.right - popW
+            : anchorRect.left + anchorRect.width / 2 - popW / 2;
+      } else if (side === 'right') {
+        top = anchorRect.top + anchorRect.height / 2 - popH / 2;
+        left = anchorRect.right + gap;
+      } else {
+        top = anchorRect.top + anchorRect.height / 2 - popH / 2;
+        left = anchorRect.left - popW - gap;
+      }
 
-    let top = 0;
-    let left = 0;
-    if (side === 'top') {
-      top = anchorRect.top - popH - gap;
-      left =
-        anchorRect.right > window.innerWidth / 2
-          ? anchorRect.right - popW
-          : anchorRect.left + anchorRect.width / 2 - popW / 2;
-    } else if (side === 'bottom') {
-      top = anchorRect.bottom + gap;
-      left =
-        anchorRect.right > window.innerWidth / 2
-          ? anchorRect.right - popW
-          : anchorRect.left + anchorRect.width / 2 - popW / 2;
-    } else if (side === 'right') {
-      top = anchorRect.top + anchorRect.height / 2 - popH / 2;
-      left = anchorRect.right + gap;
-    } else {
-      top = anchorRect.top + anchorRect.height / 2 - popH / 2;
-      left = anchorRect.left - popW - gap;
-    }
-
-    left = Math.max(pad, Math.min(window.innerWidth - popW - pad, left));
-    top = Math.max(pad, Math.min(window.innerHeight - popH - pad, top));
-    setCoords({ top, left });
-  }, [open, anchorRect, preferredSide, title, description]);
+      left = Math.max(pad, Math.min(window.innerWidth - popW - pad, left));
+      top = Math.max(pad, Math.min(window.innerHeight - popH - pad, top));
+      setCoords({ top, left });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, isMobile, anchorRect, preferredSide, title, description]);
 
   useEffect(() => {
     if (!open) return;

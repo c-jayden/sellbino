@@ -1,23 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import {
-  ArrowUpRight,
-  Bell,
-  Check,
-  ChevronDown,
-  Loader2,
-  Play,
-  Radar,
-  Send,
-  SlidersHorizontal,
-} from 'lucide-react';
-import { ModelProfile } from '@/hooks/useHarnessSession';
-import { MaskedPatrolConfig, PatrolRunRecord, WebhookChannelType } from '@/lib/patrol/types';
-import { GlassStepperInput } from './GlassStepperInput';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowUpRight, Bell, Loader2, Play, Radar, Send } from 'lucide-react';
+import type { ModelProfile } from '@/hooks/useHarnessSession';
+import type { MaskedPatrolConfig, PatrolRunRecord, WebhookChannelType } from '@/lib/patrol/types';
 import { PasswordInput } from '../ui/PasswordInput';
 import { StatusNotice } from '../ui/StatusNotice';
+import { PatrolAdvancedRules, PatrolRunsHistory } from './patrol/PatrolAdvancedRules';
 
 const CHANNEL_OPTIONS: Array<{
   id: WebhookChannelType;
@@ -45,154 +34,15 @@ const CHANNEL_OPTIONS: Array<{
   },
 ];
 
-function formatTime(ts: number): string {
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** 自定义毛玻璃浮层模型下拉框（仅展示真实 LLM 模型，排除静态 Demo 引擎） */
-function ModelSelect({
-  value,
-  llmModels,
-  onChange,
-}: {
-  value: string;
-  llmModels: ModelProfile[];
-  onChange: (nextId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({
-    top: 0,
-    left: 0,
-    width: 200,
-  });
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const options = useMemo(
-    () => [
-      { id: '', label: '自动优选（首选可用模型）', sub: '' },
-      ...llmModels.map((m) => ({
-        id: m.id,
-        label: m.label,
-        sub: m.modelName !== m.label ? m.modelName : '',
-      })),
-    ],
-    [llmModels]
-  );
-
-  const selected = options.find((o) => o.id === value) ?? options[0];
-
-  const handleToggle = () => {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    const rect = btnRef.current?.getBoundingClientRect();
-    if (rect) {
-      const estHeight = Math.min(220, options.length * 36 + 12);
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow < estHeight + 12 ? rect.top - estHeight - 4 : rect.bottom + 4;
-      setPos({ top, left: rect.left, width: Math.max(rect.width, 200) });
-    }
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onScrollOrResize = () => setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('scroll', onScrollOrResize, true);
-    window.addEventListener('resize', onScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('scroll', onScrollOrResize, true);
-      window.removeEventListener('resize', onScrollOrResize);
-    };
-  }, [open]);
-
-  return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={handleToggle}
-        className="w-full min-h-[38px] sm:min-h-0 inline-flex items-center justify-between gap-2 rounded-xl hairline-input px-3 py-2 sm:py-1.5 text-[13px] sm:text-xs text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
-      >
-        <span className="truncate">{selected.label}</span>
-        <ChevronDown
-          className={`w-3.5 h-3.5 text-[var(--sb-text-subtle)] shrink-0 transition-transform duration-150 ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={menuRef}
-            style={{
-              position: 'fixed',
-              top: pos.top,
-              left: pos.left,
-              width: pos.width,
-              zIndex: 9999,
-              background: 'var(--sb-bg)',
-              border: '0.5px solid var(--sb-panel-border)',
-              boxShadow: '0 10px 28px -6px rgba(0, 0, 0, 0.45)',
-            }}
-            className="rounded-xl p-1 space-y-0.5 max-h-56 overflow-y-auto animate-sb-enter"
-          >
-            {options.map((opt) => {
-              const active = opt.id === selected.id;
-              return (
-                <button
-                  key={opt.id || '__auto__'}
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.id);
-                    setOpen(false);
-                  }}
-                  style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-                  className={`w-full flex items-center justify-between gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-left text-xs sm:text-[11px] transition cursor-pointer ${
-                    active
-                      ? 'text-[var(--sb-text)] font-medium'
-                      : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate">{opt.label}</div>
-                    {opt.sub && (
-                      <div className="text-[10px] font-mono text-[var(--sb-text-subtle)] truncate">
-                        {opt.sub}
-                      </div>
-                    )}
-                  </div>
-                  {active && <Check className="w-3.5 h-3.5 text-[var(--sb-accent)] shrink-0" />}
-                </button>
-              );
-            })}
-          </div>,
-          document.body
-        )}
-    </>
-  );
+interface PatrolSettingsTabProps {
+  models: ModelProfile[];
+  onOpenPatrolSession?: (sessionId: string) => void;
 }
 
 export function PatrolSettingsTab({
   models,
   onOpenPatrolSession,
-}: {
-  models: ModelProfile[];
-  onOpenPatrolSession?: (sessionId: string) => void;
-}) {
+}: PatrolSettingsTabProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
@@ -211,42 +61,56 @@ export function PatrolSettingsTab({
     sessionId?: string | null;
   } | null>(null);
 
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/patrol/settings');
-      const json = (await res.json()) as {
-        ok?: boolean;
-        config?: MaskedPatrolConfig;
-        runs?: PatrolRunRecord[];
-        error?: string;
-      };
-      if (res.ok && json.ok && json.config) {
-        const nextConfig = {
-          ...json.config,
-          appBaseUrl:
-            json.config.appBaseUrl && json.config.appBaseUrl !== 'http://localhost:3000'
-              ? json.config.appBaseUrl
-              : typeof window !== 'undefined'
-                ? window.location.origin
-                : json.config.appBaseUrl,
-        };
-        setConfig(nextConfig);
-        setRoasDraft(String(nextConfig.rules.minRoas));
-        setRuns(Array.isArray(json.runs) ? json.runs : []);
-      } else {
-        setStatusMsg({ type: 'err', text: json.error || '加载主动巡检配置失败' });
-      }
-    } catch {
-      setStatusMsg({ type: 'err', text: '网络异常，无法加载主动巡检配置' });
-    } finally {
-      setLoading(false);
+  const fetchSettingsPayload = useCallback(async () => {
+    const res = await fetch('/api/patrol/settings');
+    const json = (await res.json()) as {
+      ok?: boolean;
+      config?: MaskedPatrolConfig;
+      runs?: PatrolRunRecord[];
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.config) {
+      throw new Error(json.error || '加载主动巡检配置失败');
     }
+    const nextConfig = {
+      ...json.config,
+      appBaseUrl:
+        json.config.appBaseUrl && json.config.appBaseUrl !== 'http://localhost:3000'
+          ? json.config.appBaseUrl
+          : typeof window !== 'undefined'
+            ? window.location.origin
+            : json.config.appBaseUrl,
+    };
+    return {
+      nextConfig,
+      runs: Array.isArray(json.runs) ? json.runs : [],
+    };
   }, []);
 
   useEffect(() => {
-    void loadSettings();
-  }, [loadSettings]);
+    let cancelled = false;
+    void fetchSettingsPayload()
+      .then(({ nextConfig, runs: nextRuns }) => {
+        if (cancelled) return;
+        setConfig(nextConfig);
+        setRoasDraft(String(nextConfig.rules.minRoas));
+        setRuns(nextRuns);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStatusMsg({
+            type: 'err',
+            text: err instanceof Error ? err.message : '网络异常，无法加载主动巡检配置',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchSettingsPayload]);
 
   const handleSave = async () => {
     if (!config) return;
@@ -531,175 +395,20 @@ export function PatrolSettingsTab({
         </div>
       </div>
 
-      {/* 3. 折叠的规则与高级选项（默认收起，保持主界面清爽） */}
-      <div className="rounded-2xl glass-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((v) => !v)}
-          className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-400/5 transition cursor-pointer"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sb-text-muted)] shrink-0" />
-            <span className="font-medium text-[var(--sb-text)] shrink-0">预警规则与高级选项</span>
-            <span className="text-[11px] text-[var(--sb-text-subtle)] truncate">
-              库存 &lt;{config.rules.minDaysOfSupply}天 · ACOS &gt;{config.rules.maxAcosPercent}% ·
-              样本 ≥${config.rules.minAdSpendForAlert} · 废词 ≥${config.rules.minWastedTermSpend}/{config.rules.minClicksForNegative}点击
-            </span>
-          </div>
-          <ChevronDown
-            className={`w-4 h-4 text-[var(--sb-text-muted)] shrink-0 transition-transform duration-200 ${
-              showAdvanced ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
+      {/* 3. 折叠的规则与高级选项 */}
+      <PatrolAdvancedRules
+        config={config}
+        llmModels={llmModels}
+        roasDraft={roasDraft}
+        forceBriefing={forceBriefing}
+        showAdvanced={showAdvanced}
+        onToggleAdvanced={() => setShowAdvanced((v) => !v)}
+        onConfigChange={setConfig}
+        onRoasDraftChange={setRoasDraft}
+        onForceBriefingChange={setForceBriefing}
+      />
 
-        {showAdvanced && (
-          <div className="px-4 pb-4 pt-3 space-y-3.5 hairline-t">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5">
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  库存预警（剩余天数）
-                </label>
-                <GlassStepperInput
-                  value={config.rules.minDaysOfSupply}
-                  min={1}
-                  max={180}
-                  step={1}
-                  onCommit={(v) =>
-                    setConfig({ ...config, rules: { ...config.rules, minDaysOfSupply: v } })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  ACOS 报警线（%）
-                </label>
-                <GlassStepperInput
-                  value={Math.round(config.rules.maxAcosPercent)}
-                  min={5}
-                  max={200}
-                  step={5}
-                  onCommit={(v) =>
-                    setConfig({ ...config, rules: { ...config.rules, maxAcosPercent: v } })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  ROAS 下限（倍）
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={roasDraft}
-                  onChange={(e) => setRoasDraft(e.target.value.replace(/[^\d.]/g, ''))}
-                  onBlur={() => {
-                    const n = Number(roasDraft);
-                    if (Number.isFinite(n) && n >= 0.2 && n <= 20) {
-                      const fixed = Number(n.toFixed(2));
-                      setRoasDraft(String(fixed));
-                      setConfig({ ...config, rules: { ...config.rules, minRoas: fixed } });
-                    } else {
-                      setRoasDraft(String(config.rules.minRoas));
-                    }
-                  }}
-                  className="w-full rounded-xl hairline-input px-3 py-1.5 text-center font-mono text-xs text-[var(--sb-text)] focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label
-                  title="单品近 30 天广告花费低于此金额时不触发 ACOS 报警，防止小样本误报"
-                  className="block text-[11px] text-[var(--sb-text-muted)]"
-                >
-                  最小样本花费（$）
-                </label>
-                <GlassStepperInput
-                  value={Math.round(config.rules.minAdSpendForAlert)}
-                  min={0}
-                  max={1000}
-                  step={10}
-                  onCommit={(v) =>
-                    setConfig({ ...config, rules: { ...config.rules, minAdSpendForAlert: v } })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label
-                  title="0 出单搜索词需达到此花费且点击达标才列入废词告警"
-                  className="block text-[11px] text-[var(--sb-text-muted)]"
-                >
-                  废词花费门槛（$）
-                </label>
-                <GlassStepperInput
-                  value={Math.round(config.rules.minWastedTermSpend)}
-                  min={1}
-                  max={500}
-                  step={5}
-                  onCommit={(v) =>
-                    setConfig({ ...config, rules: { ...config.rules, minWastedTermSpend: v } })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <label
-                  title="0 出单搜索词需至少达到此点击次数才列入废词告警"
-                  className="block text-[11px] text-[var(--sb-text-muted)]"
-                >
-                  废词点击门槛（次）
-                </label>
-                <GlassStepperInput
-                  value={Math.round(config.rules.minClicksForNegative)}
-                  min={1}
-                  max={100}
-                  step={1}
-                  onCommit={(v) =>
-                    setConfig({ ...config, rules: { ...config.rules, minClicksForNegative: v } })
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 hairline-t">
-              <div className="space-y-1 pt-2">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">早报推理模型</label>
-                <ModelSelect
-                  value={
-                    llmModels.some((m) => m.id === config.modelId) ? config.modelId : ''
-                  }
-                  llmModels={llmModels}
-                  onChange={(nextId) => setConfig({ ...config, modelId: nextId })}
-                />
-              </div>
-
-              <div className="space-y-1 pt-2">
-                <label className="block text-[11px] text-[var(--sb-text-muted)]">
-                  推送回链域名
-                </label>
-                <input
-                  type="text"
-                  spellCheck={false}
-                  value={config.appBaseUrl}
-                  onChange={(e) => setConfig({ ...config, appBaseUrl: e.target.value })}
-                  placeholder="https://your-domain.com"
-                  className="w-full rounded-xl hairline-input px-3 py-1.5 font-mono text-xs text-[var(--sb-text)] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <label className="inline-flex items-center gap-2 text-[11px] text-[var(--sb-text-muted)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={forceBriefing}
-                onChange={(e) => setForceBriefing(e.target.checked)}
-                className="rounded accent-[var(--sb-accent)]"
-              />
-              <span>手动巡检时即使 0 异常也强制生成经营早报</span>
-            </label>
-          </div>
-        )}
-      </div>
-
-      {/* 统一底部保存栏（修改上方开关、时间、推送渠道或预警规则后顺手点击保存） */}
+      {/* 统一底部保存栏 */}
       <div className="flex items-center justify-end">
         <button
           type="button"
@@ -712,51 +421,8 @@ export function PatrolSettingsTab({
         </button>
       </div>
 
-      {/* 4. 最近巡检记录（仅在有记录时展示，最多 4 条） */}
-      {runs.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="px-1 text-[11px] font-medium text-[var(--sb-text-subtle)]">最近记录</div>
-          {runs.slice(0, 4).map((r) => (
-            <div
-              key={r.id}
-              className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 glass-card"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0">
-                  {formatTime(r.createdAt)}
-                </span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0 ${
-                    r.status === 'anomalies_found'
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      : r.status === 'error'
-                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {r.status === 'anomalies_found'
-                    ? `${r.anomalyCount} 项异常`
-                    : r.status === 'error'
-                      ? '失败'
-                      : '健康'}
-                </span>
-                <span className="text-[11px] text-[var(--sb-text-muted)] truncate">{r.summary}</span>
-              </div>
-
-              {r.sessionId && onOpenPatrolSession && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPatrolSession(r.sessionId!)}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--sb-accent)] hover:underline cursor-pointer shrink-0"
-                >
-                  <span>早报</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* 4. 最近巡检记录 */}
+      <PatrolRunsHistory runs={runs} onOpenPatrolSession={onOpenPatrolSession} />
     </div>
   );
 }

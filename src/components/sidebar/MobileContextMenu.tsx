@@ -1,9 +1,18 @@
 'use client';
 
-import React from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, Pencil, Trash2 } from 'lucide-react';
 import { HarnessSessionRecord } from '@/hooks/useHarnessSession';
+
+interface MobileContextMenuProps {
+  session: HarnessSessionRecord;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onRename: (session: HarnessSessionRecord) => void;
+  onDuplicate: (sessionId: string) => void;
+  onRequestDelete: (session: HarnessSessionRecord, rect: DOMRect) => void;
+}
 
 /**
  * 移动端长按会话项呼出的操作菜单（Portal 挂载，按手指按压坐标就近弹出并自动防越界）
@@ -16,15 +25,7 @@ export function MobileContextMenu({
   onRename,
   onDuplicate,
   onRequestDelete,
-}: {
-  session: HarnessSessionRecord;
-  x: number;
-  y: number;
-  onClose: () => void;
-  onRename: (session: HarnessSessionRecord) => void;
-  onDuplicate: (sessionId: string) => void;
-  onRequestDelete: (session: HarnessSessionRecord, rect: DOMRect) => void;
-}) {
+}: MobileContextMenuProps) {
   if (typeof document === 'undefined') return null;
 
   const menuW = 148;

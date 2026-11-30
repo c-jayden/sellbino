@@ -1,90 +1,23 @@
 import crypto from 'node:crypto';
 import { runWithRequestUser } from '@/lib/auth/session';
-import { AuthUser, getAuthUserById } from '@/lib/db/auth-db';
-import { getMaskedModelRegistry, resolveModelForExecution } from '@/lib/db/models-db';
+import { type AuthUser, getAuthUserById } from '@/lib/db/auth-db';
 import {
   getEffectivePatrolConfig,
   listEnabledPatrolUserIds,
   recordPatrolRun,
   updatePatrolConfig,
 } from '@/lib/db/patrol-db';
-import { PersistedSession, upsertSessionToDb } from '@/lib/db/sessions-db';
-import { runAgentHarness } from '@/lib/harness/engine';
+import { type PersistedSession, upsertSessionToDb } from '@/lib/db/sessions-db';
 import { ingestPatrolReportToKb } from '@/lib/rag/service';
-import {
-  HarnessMessage,
-  HarnessRequestPayload,
-  HarnessStreamEvent,
-  PendingApprovalBatch,
-  SandboxArtifact,
-  ToolCallRecord,
-  TraceStep,
-} from '@/lib/harness/protocol';
+import { executePatrolHarnessBriefing, getShanghaiNow } from './patrol-briefing';
 import { scanStoreAnomalies } from './rule-scanner';
-import { PatrolAnomaly, PatrolRunRecord } from './types';
+import type { PatrolAnomaly, PatrolRunRecord } from './types';
 import { sendPatrolWebhookNotification } from './webhook-notifier';
-
-/** 获取上海时区当前日期与时间（YYYY-MM-DD / HH:mm） */
-function getShanghaiNow(): { dateStr: string; timeStr: string; shortLabel: string } {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(now);
-
-  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
-  const y = get('year');
-  const m = get('month');
-  const d = get('day');
-  const hh = get('hour') === '24' ? '00' : get('hour');
-  const mm = get('minute');
-  return {
-    dateStr: `${y}-${m}-${d}`,
-    timeStr: `${hh}:${mm}`,
-    shortLabel: `${m}/${d} ${hh}:${mm}`,
-  };
-}
-
-function buildPatrolPrompt(anomalies: PatrolAnomaly[], skuCount: number): string {
-  const list = anomalies
-    .map(
-      (a, idx) =>
-        `${idx + 1}. [${a.severity === 'critical' ? '严重' : '警告'}] ${a.title}\n   详情：${a.detail}`
-    )
-    .join('\n');
-
-  return [
-    `【系统主动巡检触发】确定性规则引擎刚完成全店 ${skuCount} 个 SKU 扫描，共发现 ${anomalies.length} 项异常：`,
-    list,
-    '',
-    '请你作为店铺老板身边懂行、说话利索的资深亚马逊运营搭档完成以下动作：',
-    '1. 用大白话 + 精确数据给出「今日异常巡检早报」：先用一句话点透全店整体健康度，再按轻重缓急列出最该盯的库存与广告问题（顺手把 ACOS/TACOS 翻译成老板一眼秒懂的盈亏体感，少说冷冰冰的免责套话）。',
-    '2. 针对最紧急的 1~2 项高耗广告或断货风险，严格遵守温和调价（单次 10%~20%）与防断货梯度控速原则（优先降预算/降竞价而非轻率暂停），调用对应工具发起人工审批请求（由护栏挂起等待人工确认，严禁越权）。',
-    '3. 在结尾给出 2~3 条今天立刻能动手的排查建议。',
-  ].join('\n');
-}
-
-async function pickPatrolModel(user: AuthUser, preferredModelId?: string) {
-  if (preferredModelId) {
-    return resolveModelForExecution(user.workspaceUserId, user.role, preferredModelId);
-  }
-  const masked = await getMaskedModelRegistry(user.workspaceUserId, user.role);
-  const firstReadyLlm = masked.models.find((m) => m.mode === 'llm' && m.hasApiKey);
-  if (firstReadyLlm) {
-    return resolveModelForExecution(user.workspaceUserId, user.role, firstReadyLlm.id);
-  }
-  return resolveModelForExecution(user.workspaceUserId, user.role);
-}
 
 /**
  * 主动巡检混合执行引擎（Hybrid Proactive Agent）
  * 阶段 1：确定性规则扫描（0 Token）
- * 阶段 2：命中异常（或手动强制早报）时，唤醒 Harness 引擎生成早报会话与 HITL 审批卡片
+ * 阶段 2：命中异常（或手动强制早报）时，调用 ./patrol-briefing 生成早报会话与 HITL 审批卡片
  * 阶段 3：若配置了企微/飞书/钉钉 Webhook，自动推送告警与会话直达链接
  */
 export async function runProactivePatrolForUser(params: {
@@ -103,7 +36,6 @@ export async function runProactivePatrolForUser(params: {
 
   try {
     return await runWithRequestUser(user, async () => {
-      // 阶段 1：零 Token 确定性规则扫描（遇到瞬时网络抖动 fetch failed 自动重试 1 次）
       let scan;
       try {
         scan = await scanStoreAnomalies({
@@ -149,159 +81,12 @@ export async function runProactivePatrolForUser(params: {
         return { run, anomalies: [], sessionId: null };
       }
 
-      // 阶段 2：唤醒 Harness 引擎生成早报会话与审批建议
-      const model = await pickPatrolModel(user, config.modelId);
-      const prompt =
-        anomalies.length > 0
-          ? buildPatrolPrompt(anomalies, scan.skuCount)
-          : `【系统主动巡检触发】已扫描全店 ${scan.skuCount} 个 SKU，当前未触发任何异常阈值。请简明生成一份今日健康经营早报，总结核心表现并给出 2 条增长建议。`;
-
-      const now = Date.now();
-      const userMsg: HarnessMessage = {
-        id: `msg-patrol-user-${now}`,
-        role: 'user',
-        content: prompt,
-        createdAt: now,
-      };
-
-      let assistantText = '';
-      const toolCalls: ToolCallRecord[] = [];
-      const traces: TraceStep[] = [];
-      let artifact: SandboxArtifact | null = null;
-      let pendingApprovalBatch: PendingApprovalBatch | null = null;
-      let totalTokens = 0;
-      let followups: string[] | undefined;
-
-      const emit = (event: HarnessStreamEvent) => {
-        switch (event.type) {
-          case 'thought':
-            traces.push({
-              id: `tr-thought-${event.stepIndex}-${traces.length}`,
-              stepIndex: event.stepIndex,
-              type: 'thought',
-              title: event.title,
-              detail: event.content,
-              timestamp: Date.now(),
-              status: 'success',
-            });
-            break;
-          case 'tool_start':
-            toolCalls.push(event.call);
-            traces.push({
-              id: `tr-tool-${event.call.callId}`,
-              stepIndex: event.stepIndex,
-              type: 'tool_call',
-              title: `调用工具 ${event.call.toolName}`,
-              detail: JSON.stringify(event.call.args),
-              timestamp: Date.now(),
-              status: 'running',
-            });
-            break;
-          case 'tool_result': {
-            const idx = toolCalls.findIndex((c) => c.callId === event.callId);
-            if (idx >= 0) {
-              toolCalls[idx] = {
-                ...toolCalls[idx],
-                status: 'completed',
-                result: event.result,
-                durationMs: event.durationMs,
-                uiComponent: event.uiComponent,
-              };
-            }
-            const tIdx = traces.findIndex((t) => t.id === `tr-tool-${event.callId}`);
-            if (tIdx >= 0) {
-              traces[tIdx] = { ...traces[tIdx], status: 'success' };
-            }
-            break;
-          }
-          case 'approvals_required':
-            pendingApprovalBatch = event.batch;
-            for (const ap of event.batch.approvals) {
-              const idx = toolCalls.findIndex((c) => c.callId === ap.callId);
-              if (idx >= 0) {
-                toolCalls[idx] = { ...toolCalls[idx], status: 'awaiting_approval' };
-              }
-            }
-            traces.push({
-              id: `tr-approval-${event.stepIndex}-${traces.length}`,
-              stepIndex: event.stepIndex,
-              type: 'approval',
-              title: `护栏挂起 ${event.batch.approvals.length} 项高危审批`,
-              detail: event.batch.approvals.map((a) => a.title).join('；'),
-              timestamp: Date.now(),
-              status: 'paused',
-            });
-            break;
-          case 'text_delta':
-            assistantText += event.delta;
-            break;
-          case 'sandbox_artifact':
-            artifact = event.artifact;
-            break;
-          case 'token_usage':
-            totalTokens = event.totalTokens;
-            break;
-          case 'guardrail_triggered':
-            traces.push({
-              id: `tr-guard-${traces.length}`,
-              stepIndex: traces.length + 1,
-              type: 'guardrail',
-              title: `护栏拦截：${event.code}`,
-              detail: event.reason,
-              timestamp: Date.now(),
-              status: 'warning',
-            });
-            break;
-          case 'run_completed':
-            if (event.finalMessage && !assistantText) {
-              assistantText = event.finalMessage;
-            }
-            totalTokens = event.totalTokens || totalTokens;
-            followups = event.followups;
-            traces.push({
-              id: `tr-done-${traces.length}`,
-              stepIndex: traces.length + 1,
-              type: 'final_answer',
-              title: '主动巡检早报生成完成',
-              timestamp: Date.now(),
-              tokensUsed: totalTokens,
-              status: 'success',
-            });
-            break;
-          case 'error':
-            assistantText = assistantText
-              ? `${assistantText}\n\n⚠️ ${event.message}`
-              : `⚠️ ${event.message}`;
-            break;
-        }
-      };
-
-      const harnessPayload: HarnessRequestPayload = {
-        prompt,
-        history: [],
-        config: {
-          modelId: model.id,
-          mode: model.mode,
-          maxSteps: model.maxSteps,
-          tokenBudget: model.tokenBudget,
-          apiKey: model.apiKey,
-          baseUrl: model.baseUrl,
-          model: model.modelName,
-        },
-      };
-
-      await runAgentHarness(harnessPayload, emit);
-
-      const assistantMsg: HarnessMessage = {
-        id: `msg-patrol-ai-${Date.now()}`,
-        role: 'assistant',
-        content:
-          assistantText.trim() ||
-          `已完成全店异常扫描，共发现 ${anomalies.length} 项异常，请查看上方工具卡片与审批建议。`,
-        createdAt: Date.now(),
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        followups,
-      };
+      const briefing = await executePatrolHarnessBriefing({
+        user,
+        preferredModelId: config.modelId,
+        anomalies,
+        skuCount: scan.skuCount,
+      });
 
       const sessionId = `patrol-${Date.now()}`;
       const sessionTitle =
@@ -312,29 +97,28 @@ export async function runProactivePatrolForUser(params: {
       const persisted: PersistedSession = {
         id: sessionId,
         title: sessionTitle,
-        modelId: model.id,
+        modelId: briefing.model.id,
         updatedAt: Date.now(),
-        messages: [userMsg, assistantMsg],
-        traces,
+        messages: [briefing.userMsg, briefing.assistantMsg],
+        traces: briefing.traces,
         checkpoints: [
           {
             id: `cp-patrol-${Date.now()}`,
             label: '巡检早报初始状态',
             createdAt: Date.now(),
-            messages: [userMsg, assistantMsg],
-            traces,
-            artifact,
-            totalTokens,
+            messages: [briefing.userMsg, briefing.assistantMsg],
+            traces: briefing.traces,
+            artifact: briefing.artifact,
+            totalTokens: briefing.totalTokens,
           },
         ],
-        artifact,
-        pendingApprovalBatch,
-        totalTokens,
+        artifact: briefing.artifact,
+        pendingApprovalBatch: briefing.pendingApprovalBatch,
+        totalTokens: briefing.totalTokens,
       };
 
       await upsertSessionToDb(user.id, persisted);
 
-      // 自动将本次早检异常与 AI 诊断复盘沉淀到 RAG 知识库（非阻塞兜底）
       if (user.role !== 'demo') {
         try {
           await ingestPatrolReportToKb({
@@ -342,11 +126,11 @@ export async function runProactivePatrolForUser(params: {
             runId,
             dateLabel: `${dateStr} ${shortLabel.split(' ')[1] || ''}`.trim(),
             anomalies,
-            reportMarkdown: assistantMsg.content,
+            reportMarkdown: briefing.assistantMsg.content,
             creds: {
-              chatBaseUrl: model.baseUrl,
-              chatApiKey: model.mode === 'llm' ? model.apiKey : undefined,
-              chatModel: model.modelName,
+              chatBaseUrl: briefing.model.baseUrl,
+              chatApiKey: briefing.model.mode === 'llm' ? briefing.model.apiKey : undefined,
+              chatModel: briefing.model.modelName,
             },
           });
         } catch {
@@ -354,14 +138,12 @@ export async function runProactivePatrolForUser(params: {
         }
       }
 
-      // 阶段 3：外部 Webhook 推送（仅存在异常且已配置 Webhook 时发送）
       let webhookSent = false;
       let webhookError: string | null = null;
       if (config.webhookUrl && anomalies.length > 0) {
         const baseUrl = config.appBaseUrl.replace(/\/+$/, '');
         const sessionUrl = `${baseUrl}/?session=${encodeURIComponent(sessionId)}`;
-        const approvalCount =
-          (pendingApprovalBatch as PendingApprovalBatch | null)?.approvals?.length ?? 0;
+        const approvalCount = briefing.pendingApprovalBatch?.approvals?.length ?? 0;
 
         try {
           await sendPatrolWebhookNotification({
@@ -445,11 +227,7 @@ export interface PatrolTickReport {
   details: Array<{ userId: string; status: string; note?: string }>;
 }
 
-/**
- * 无状态定时巡检推进器（接入 /api/cron/sync-reports）
- * 每次 Cron Tick 检查所有启用了主动巡检的主账号：
- * - 若上海时间已到达/超过设定 scheduleTime 且今天尚未巡检过（lastRunDate !== today），自动执行一次混合巡检。
- */
+/** 无状态定时巡检推进器（接入 /api/cron/sync-reports） */
 export async function runScheduledPatrolTick(): Promise<PatrolTickReport> {
   const userIds = await listEnabledPatrolUserIds();
   const { dateStr, timeStr } = getShanghaiNow();

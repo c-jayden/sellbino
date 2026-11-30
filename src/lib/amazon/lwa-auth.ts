@@ -13,6 +13,7 @@ interface CachedToken {
 
 const LWA_TOKEN_URL = 'https://api.amazon.com/auth/o2/token';
 
+// 挂载到 globalThis 避免 Next.js 开发态热更新或同 Isolate 多模块重复实例化导致缓存失效
 const globalForLwa = globalThis as unknown as {
   sellbinoLwaCache?: Map<string, CachedToken>;
 };
@@ -24,6 +25,7 @@ function getCache() {
   return globalForLwa.sellbinoLwaCache;
 }
 
+/** 获取或自动续期 Amazon LWA AccessToken（提前 60 秒刷新，网络瞬断自动重试 1 次） */
 export async function getLwaAccessToken(params: {
   cacheKey: string;
   clientId: string;

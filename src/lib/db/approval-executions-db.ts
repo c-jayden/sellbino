@@ -114,6 +114,7 @@ export async function claimApprovalCallExecution(params: {
 }): Promise<{ claimed: true } | { claimed: false; existing: ApprovalExecutionRecord | null }> {
   const db = await getD1();
   const now = Date.now();
+  // 借助 call_id 主键 + INSERT OR IGNORE 实现跨并发请求的原子抢锁：仅 changes === 1 的请求获得执行权
   const res = await db
     .prepare(
       `INSERT OR IGNORE INTO approval_call_executions (
@@ -146,6 +147,7 @@ export async function claimApprovalCallExecution(params: {
   return { claimed: false, existing };
 }
 
+/** 将已领取执行权的审批调用更新为最终状态（applied / dry_run / not_applied / unverified / FAILED）与回执 */
 export async function finalizeApprovalCallExecution(params: {
   callId: string;
   workspaceUserId: string;
@@ -177,6 +179,7 @@ export async function finalizeApprovalCallExecution(params: {
     .run();
 }
 
+/** 按 callId 与工作区查询已有审批执行记录（用于并发重复提交时回显既有结论） */
 export async function getApprovalCallExecution(
   callId: string,
   workspaceUserId: string
@@ -196,6 +199,7 @@ export async function getApprovalCallExecution(
   }
 }
 
+/** 查询同一次挂起审批令牌（resumeToken）下的全部已执行/已拒绝调用记录 */
 export async function listApprovalExecutionsByToken(
   workspaceUserId: string,
   resumeToken: string

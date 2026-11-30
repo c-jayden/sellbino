@@ -16,6 +16,15 @@ import { StrategySettingsTab } from './settings/StrategySettingsTab';
 import { UsageOverviewTab } from './settings/UsageOverviewTab';
 import { Tooltip } from './Tooltip';
 
+interface SettingsModalProps {
+  open: boolean;
+  isOwner?: boolean;
+  registry: ModelRegistryState;
+  onSaveRegistry: (payload: ModelRegistrySavePayload) => Promise<ModelRegistryState>;
+  onOpenPatrolSession?: (sessionId: string) => void;
+  onClose: () => void;
+}
+
 /**
  * 统一系统设置弹窗（Master-Detail 组合模式：左侧导航 + 右侧子视图）
  */
@@ -26,14 +35,7 @@ export function SettingsModal({
   onSaveRegistry,
   onOpenPatrolSession,
   onClose,
-}: {
-  open: boolean;
-  isOwner?: boolean;
-  registry: ModelRegistryState;
-  onSaveRegistry: (payload: ModelRegistrySavePayload) => Promise<ModelRegistryState>;
-  onOpenPatrolSession?: (sessionId: string) => void;
-  onClose: () => void;
-}) {
+}: SettingsModalProps) {
   const [navSection, setNavSection] = useState<'model' | 'amazon' | 'patrol' | 'usage'>('model');
   const [modelsState, setModelsState] = useState<ModelRegistryState>(registry);
   const [editor, setEditor] = useState<ModelEditorState | null>(null);
@@ -41,14 +43,21 @@ export function SettingsModal({
   const [busyModelId, setBusyModelId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [syncedState, setSyncedState] = useState<{ open: boolean; registry: ModelRegistryState }>({
+    open: false,
+    registry,
+  });
 
-  useEffect(() => {
-    if (!open) return;
+  // 渲染期在弹窗重新打开或外部模型注册表更新时重置草稿态，替代 useEffect 同步 setState
+  if (open && (!syncedState.open || syncedState.registry !== registry)) {
+    setSyncedState({ open: true, registry });
     setModelsState(registry);
     setEditor(null);
     setConfirmDeleteId(null);
     setStatusMsg(null);
-  }, [open, registry]);
+  } else if (!open && syncedState.open) {
+    setSyncedState({ open: false, registry });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -123,7 +132,7 @@ export function SettingsModal({
     });
   };
 
-  const handleSaveEditor = async (e: React.FormEvent) => {
+  const handleSaveEditor = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editor) return;
 

@@ -1,16 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowUp,
-  ChevronDown,
-  CornerDownRight,
-  SlidersHorizontal,
-  Square,
-  X,
-} from 'lucide-react';
+import { ArrowUp, Square } from 'lucide-react';
 import { ModelProfile } from '@/hooks/useHarnessSession';
 import { Tooltip } from '../Tooltip';
+import { ModelPickerPopover, QueuedPromptsBar, SlashCommandMenu } from './ComposerPopovers';
 import {
   filterSlashCommands,
   findExactSlashCommand,
@@ -18,6 +12,33 @@ import {
 } from './slash-commands';
 import { TokenRingIndicator } from './TokenRingIndicator';
 import { clearSessionDraft, loadSessionDraft, saveSessionDraft } from './message-utils';
+
+interface ChatComposerProps {
+  userId?: string;
+  sessionId?: string | null;
+  draftReady?: boolean;
+  busy: boolean;
+  hasPendingApproval: boolean;
+  isCompacting: boolean;
+  canCompact: boolean;
+  totalTokens: number;
+  tokenBudget: number;
+  tokenPct: number;
+  models: ModelProfile[];
+  activeModel: ModelProfile;
+  queuedPrompts: string[];
+  promptHistoryList: string[];
+  historyResetKey: string;
+  canOpenSettings: boolean;
+  onSelectModel: (modelId: string) => void;
+  onSubmitPrompt: (text: string, steerNow?: boolean) => void;
+  onStop?: () => void;
+  onExecuteCompact: (steerNow?: boolean) => void;
+  onCreateSession?: () => void;
+  onRemoveQueued: (index: number) => void;
+  onSteerQueued: (index: number) => void;
+  onOpenSettings: () => void;
+}
 
 /** 底部复合输入区（待发队列 + `/` 快捷指令浮层 + 方向键历史提示词 + Token 圆环 + 模型切换） */
 export function ChatComposer({
@@ -45,54 +66,38 @@ export function ChatComposer({
   onRemoveQueued,
   onSteerQueued,
   onOpenSettings,
-}: {
-  userId?: string;
-  sessionId?: string | null;
-  draftReady?: boolean;
-  busy: boolean;
-  hasPendingApproval: boolean;
-  isCompacting: boolean;
-  canCompact: boolean;
-  totalTokens: number;
-  tokenBudget: number;
-  tokenPct: number;
-  models: ModelProfile[];
-  activeModel: ModelProfile;
-  queuedPrompts: string[];
-  promptHistoryList: string[];
-  historyResetKey: string;
-  canOpenSettings: boolean;
-  onSelectModel: (modelId: string) => void;
-  onSubmitPrompt: (text: string, steerNow?: boolean) => void;
-  onStop?: () => void;
-  onExecuteCompact: (steerNow?: boolean) => void;
-  onCreateSession?: () => void;
-  onRemoveQueued: (index: number) => void;
-  onSteerQueued: (index: number) => void;
-  onOpenSettings: () => void;
-}) {
+}: ChatComposerProps) {
   const [input, setInput] = useState('');
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
   const [historyIndex, setHistoryIndex] = useState(-1);
+  const [prevHistoryResetKey, setPrevHistoryResetKey] = useState(historyResetKey);
+  const [loadedDraftKey, setLoadedDraftKey] = useState<string | null>(null);
+  const [prevSlashQuery, setPrevSlashQuery] = useState<string | null>(null);
   const draftBeforeHistoryRef = useRef('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  useEffect(() => {
+  // 渲染期在切换历史作用域时重置方向键游标，避免 useEffect 级联更新
+  if (prevHistoryResetKey !== historyResetKey) {
+    setPrevHistoryResetKey(historyResetKey);
     setHistoryIndex(-1);
-  }, [historyResetKey]);
+  }
 
-  // 切换会话 / 刷新恢复后，按用户与会话（含新会话）回显未发送的本地草稿
-  useEffect(() => {
-    if (!draftReady) return;
+  // 切换会话 / 刷新恢复后，按用户与会话（含新会话）在渲染期同步回显未发送的本地草稿
+  const nextDraftKey = draftReady ? `${userId ?? ''}::${sessionId ?? 'new'}` : null;
+  if (nextDraftKey !== null && loadedDraftKey !== nextDraftKey) {
+    setLoadedDraftKey(nextDraftKey);
     const saved = loadSessionDraft(userId, sessionId);
     setInput(saved);
     setHistoryIndex(-1);
-    draftBeforeHistoryRef.current = '';
     setSlashDismissed(saved.startsWith('/'));
+  }
+
+  useEffect(() => {
+    draftBeforeHistoryRef.current = '';
   }, [userId, sessionId, draftReady]);
 
   const updateInput = (nextVal: string) => {
@@ -133,9 +138,10 @@ export function ChatComposer({
 
   const slashMenuOpen = slashQuery !== null && filteredSlashCommands.length > 0;
 
-  useEffect(() => {
+  if (prevSlashQuery !== slashQuery) {
+    setPrevSlashQuery(slashQuery);
     setSlashSelectedIdx(0);
-  }, [slashQuery]);
+  }
 
   // 上下方向键切换快捷指令时，自动滚动定位到当前高亮项
   useEffect(() => {
@@ -272,108 +278,21 @@ export function ChatComposer({
   return (
     <div className="shrink-0 px-3 sm:px-5 pb-3 sm:pb-4 pt-2">
       <div className="max-w-3xl mx-auto">
-        {queuedPrompts.length > 0 && (
-          <div className="mb-2 space-y-1 animate-sb-enter">
-            {queuedPrompts.map((q, idx) => (
-              <div
-                key={`${q}-${idx}`}
-                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl glass-card text-xs"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <CornerDownRight className="w-3.5 h-3.5 text-[var(--sb-accent)] shrink-0" />
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-400/15 text-[var(--sb-text-muted)] shrink-0">
-                    队列 #{idx + 1}
-                  </span>
-                  <span className="truncate text-[var(--sb-text)]">{q}</span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <Tooltip content="中止当前等待，将本条与未完成请求合并后立即处理">
-                    <button
-                      type="button"
-                      onClick={() => onSteerQueued(idx)}
-                      style={{ color: 'var(--sb-accent)' }}
-                      className="px-2 py-0.5 rounded-md hover:bg-[var(--sb-pill-bg)] text-[11px] font-medium transition-colors cursor-pointer"
-                    >
-                      合并引导
-                    </button>
-                  </Tooltip>
-                  <Tooltip content="移出队列">
-                    <button
-                      type="button"
-                      aria-label="移出队列"
-                      onClick={() => onRemoveQueued(idx)}
-                      className="p-0.5 rounded text-[var(--sb-text-subtle)] hover:text-[var(--sb-danger)] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <QueuedPromptsBar
+          queuedPrompts={queuedPrompts}
+          onSteerQueued={onSteerQueued}
+          onRemoveQueued={onRemoveQueued}
+        />
 
         <div className="relative">
           {slashMenuOpen && (
-            <div
-              onMouseDown={(e) => e.preventDefault()}
-              className="sb-float-surface absolute left-0 right-0 bottom-full mb-2 rounded-xl p-1.5 z-40 max-h-72 overflow-y-auto animate-sb-enter"
-            >
-              <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
-                <span>快捷指令</span>
-                <span className="hidden sm:inline-flex items-center gap-1.5">
-                  <kbd className="sb-kbd">↑↓</kbd>
-                  <span>选择</span>
-                  <kbd className="sb-kbd">Enter</kbd>
-                  <span>执行</span>
-                  <kbd className="sb-kbd">Esc</kbd>
-                  <span>关闭</span>
-                </span>
-              </div>
-              <div className="space-y-0.5 mt-0.5">
-                {filteredSlashCommands.map((item, idx) => {
-                  const active = idx === slashSelectedIdx;
-                  return (
-                    <button
-                      key={item.command}
-                      ref={(el) => {
-                        slashItemRefs.current[idx] = el;
-                      }}
-                      type="button"
-                      onMouseEnter={() => setSlashSelectedIdx(idx)}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        executeSlashCommand(item);
-                      }}
-                      style={active ? { background: 'var(--sb-pill-bg)' } : undefined}
-                      className="w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          style={{ background: 'var(--sb-pill-bg)' }}
-                          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-                        >
-                          {item.icon}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-medium text-[var(--sb-text)] truncate">
-                              {item.label}
-                            </span>
-                            <span className="text-[11px] font-mono text-[var(--sb-accent)] shrink-0">
-                              {item.command}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[var(--sb-text-subtle)] truncate">
-                            {item.desc}
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <SlashCommandMenu
+              commands={filteredSlashCommands}
+              selectedIdx={slashSelectedIdx}
+              itemRefs={slashItemRefs}
+              onHoverIdx={setSlashSelectedIdx}
+              onSelectCommand={(item) => executeSlashCommand(item)}
+            />
           )}
 
           <div className="rounded-xl hairline-input px-3.5 pt-2.5 pb-2">
@@ -469,63 +388,22 @@ export function ChatComposer({
                 onCompact={() => onExecuteCompact(false)}
               />
 
-              <div ref={modelMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setModelMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[var(--sb-pill-bg)] text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
-                >
-                  <span className="font-medium">{activeModel.label || activeModel.modelName}</span>
-                  <ChevronDown className="w-3 h-3 opacity-70" />
-                </button>
-
-                {modelMenuOpen && (
-                  <div className="sb-float-surface absolute right-0 bottom-8 z-30 w-52 rounded-xl p-1 animate-sb-enter">
-                    {models.map((m) => {
-                      const selected = m.id === activeModel.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectModel(m.id);
-                            setModelMenuOpen(false);
-                          }}
-                          style={
-                            selected
-                              ? { background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }
-                              : undefined
-                          }
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between cursor-pointer ${
-                            selected ? 'font-medium' : 'text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
-                          }`}
-                        >
-                          <span className="truncate">{m.label || m.modelName}</span>
-                          <span className="text-[11px] opacity-65 font-mono tabular-nums ml-2">
-                            {Math.round(m.tokenBudget / 1000)}k
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {canOpenSettings && (
-                      <>
-                        <div className="my-1 hairline-b" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModelMenuOpen(false);
-                            onOpenSettings();
-                          }}
-                          className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                          管理模型列表
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+              <ModelPickerPopover
+                open={modelMenuOpen}
+                models={models}
+                activeModel={activeModel}
+                canOpenSettings={canOpenSettings}
+                menuRef={modelMenuRef}
+                onToggle={() => setModelMenuOpen((v) => !v)}
+                onSelectModel={(id) => {
+                  onSelectModel(id);
+                  setModelMenuOpen(false);
+                }}
+                onOpenSettings={() => {
+                  setModelMenuOpen(false);
+                  onOpenSettings();
+                }}
+              />
             </div>
           </div>
         </div>

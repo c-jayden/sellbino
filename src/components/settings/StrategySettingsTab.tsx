@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { SkuStrategyProfile } from '@/lib/harness/store';
 import { StatusNotice } from '../ui/StatusNotice';

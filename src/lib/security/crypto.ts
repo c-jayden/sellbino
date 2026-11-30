@@ -19,12 +19,14 @@ function getMasterKey(): Buffer {
   return crypto.createHash('sha256').update('sellbino-local-dev-fallback-key-change-me').digest();
 }
 
+/** 使用 AES-256-GCM 加密敏感凭证；已是密文前缀时幂等原样返回，避免二次加密 */
 export function encryptSecret(plain: string | null | undefined): string {
   const val = (plain ?? '').trim();
   if (!val) return '';
   if (val.startsWith(ENC_PREFIX)) return val;
 
   const key = getMasterKey();
+  // AES-GCM 规范推荐 96-bit（12 字节）随机 IV，确保同明文每次落盘密文不同
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(val, 'utf8'), cipher.final()]);
@@ -32,6 +34,7 @@ export function encryptSecret(plain: string | null | undefined): string {
   return `${ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
 }
 
+/** 解密 AES-256-GCM 密文；兼容历史未加密明文，AuthTag 校验失败或密文损坏时返回空串 */
 export function decryptSecret(stored: string | null | undefined): string {
   const val = (stored ?? '').trim();
   if (!val) return '';

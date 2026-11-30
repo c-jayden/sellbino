@@ -1,9 +1,18 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Minimize2 } from 'lucide-react';
 import { Tooltip } from '../Tooltip';
+
+interface TokenRingIndicatorProps {
+  used: number;
+  budget: number;
+  pct: number;
+  canCompact: boolean;
+  isCompacting: boolean;
+  onCompact: () => void;
+}
 
 /**
  * 极简 16px SVG 圆环 Token 水位计：
@@ -17,14 +26,7 @@ export function TokenRingIndicator({
   canCompact,
   isCompacting,
   onCompact,
-}: {
-  used: number;
-  budget: number;
-  pct: number;
-  canCompact: boolean;
-  isCompacting: boolean;
-  onCompact: () => void;
-}) {
+}: TokenRingIndicatorProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);

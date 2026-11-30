@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertOctagon, CheckCircle2, Code, Eye, RefreshCw } from 'lucide-react';
 import { SandboxArtifact } from '@/lib/harness/protocol';
 import { ThemeMode } from '@/hooks/useTheme';
@@ -43,21 +43,36 @@ const SANDBOX_DESIGN_TOKENS_CSS = `<style id="sellbino-host-tokens">
   }
 </style>`;
 
+interface SandboxPreviewProps {
+  artifact: SandboxArtifact | null;
+  theme: ThemeMode;
+  isHealing: boolean;
+  onRuntimeError: (artifact: SandboxArtifact, errorMessage: string) => void;
+}
+
+/**
+ * 隔离沙盒预览面板：通过 iframe srcDoc 渲染模型生成的交互式大盘/图表，
+ * 并向沙盒注入主题同步与运行时错误探针脚本，捕获异常后自动回传触发 Self-Healing。
+ */
 export function SandboxPreview({
   artifact,
   theme,
   isHealing,
   onRuntimeError,
-}: {
-  artifact: SandboxArtifact | null;
-  theme: ThemeMode;
-  isHealing: boolean;
-  onRuntimeError: (artifact: SandboxArtifact, errorMessage: string) => void;
-}) {
+}: SandboxPreviewProps) {
   const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview');
-  const [capturedError, setCapturedError] = useState<string | null>(null);
+  const [capturedErrorState, setCapturedErrorState] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const reportedKeyRef = useRef<string>('');
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // 将捕获到的错误与当前 artifact 版本绑定：升级版本后旧错误自动失效，无需在 effect 中手动清空
+  const currentArtifactKey = artifact ? `${artifact.id}:v${artifact.version}` : '';
+  const capturedError =
+    capturedErrorState && capturedErrorState.key === currentArtifactKey
+      ? capturedErrorState.message
+      : null;
 
   // 主站切换浅/深主题时，通过 postMessage 实时同步给隔离沙盒（无需重建 iframe）
   useEffect(() => {
@@ -102,10 +117,6 @@ export function SandboxPreview({
   }, [artifact]);
 
   useEffect(() => {
-    setCapturedError(null);
-  }, [artifact?.id, artifact?.version]);
-
-  useEffect(() => {
     const handler = (event: MessageEvent) => {
       if (!artifact) return;
       const data = event.data;
@@ -116,7 +127,7 @@ export function SandboxPreview({
         data.version === artifact.version
       ) {
         const key = `${artifact.id}:v${artifact.version}`;
-        setCapturedError(data.error);
+        setCapturedErrorState({ key, message: data.error });
         if (reportedKeyRef.current !== key && artifact.healAttempts < 2) {
           reportedKeyRef.current = key;
           onRuntimeError(artifact, data.error);

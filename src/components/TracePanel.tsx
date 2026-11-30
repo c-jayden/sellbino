@@ -41,6 +41,7 @@ interface ParsedToolDetail {
   plainText?: string;
 }
 
+/** 解析工具执行轨迹的 detail 文本，提取权限等级、耗时与 JSON 入参供结构化展示 */
 function parseToolDetail(detail?: string): ParsedToolDetail {
   if (!detail) return {};
   const riskMatch = detail.match(/权限等级:\s*([a-z_]+)/i);
@@ -65,6 +66,7 @@ function parseToolDetail(detail?: string): ParsedToolDetail {
   };
 }
 
+/** 将英文工具调用标题映射为可读中文名称，并保留原始 toolName 作为副标题 */
 function formatTraceTitle(step: TraceStep): { title: string; subtitle?: string } {
   if (step.type === 'tool_call') {
     const match = step.title.match(/调用工具[：:\s]+([a-z0-9_]+)/i);
@@ -79,6 +81,7 @@ function formatTraceTitle(step: TraceStep): { title: string; subtitle?: string }
   return { title: step.title };
 }
 
+/** 单条轨迹详情块：工具类轨迹展示权限徽标与可折叠入参，普通长文本自动截断并支持展开 */
 function TraceDetailBlock({ detail, isTool }: { detail: string; isTool: boolean }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -184,17 +187,20 @@ function TraceDetailBlock({ detail, isTool }: { detail: string; isTool: boolean 
 
 type TraceFilterMode = 'all' | 'key' | 'checkpoints';
 
+interface TraceTimelineProps {
+  traces: TraceStep[];
+  checkpoints?: HarnessCheckpoint[];
+  busy?: boolean;
+  onRestoreCheckpoint?: (cp: HarnessCheckpoint) => void;
+}
+
+/** 右侧检查器执行轨迹时间轴（支持全量/关键步骤/快照筛选与内嵌 Checkpoint 回滚） */
 export function TraceTimeline({
   traces,
   checkpoints = [],
   busy = false,
   onRestoreCheckpoint,
-}: {
-  traces: TraceStep[];
-  checkpoints?: HarnessCheckpoint[];
-  busy?: boolean;
-  onRestoreCheckpoint?: (cp: HarnessCheckpoint) => void;
-}) {
+}: TraceTimelineProps) {
   const [filterMode, setFilterMode] = useState<TraceFilterMode>('all');
   const [pendingRestore, setPendingRestore] = useState<{
     cp: HarnessCheckpoint;

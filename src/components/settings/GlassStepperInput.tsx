@@ -1,8 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { Tooltip } from '../Tooltip';
+
+interface GlassStepperInputProps {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (next: number) => void;
+}
 
 /** 极简数字步进器（带最小/最大边界钳制与即时 Tooltip） */
 export function GlassStepperInput({
@@ -11,26 +19,17 @@ export function GlassStepperInput({
   max,
   step,
   onCommit,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onCommit: (next: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => {
-    setDraft(String(value));
-  }, [value]);
+}: GlassStepperInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const displayValue = draft ?? String(value);
 
   const commit = (raw: string) => {
     const parsed = Number(raw);
+    setDraft(null);
     if (!Number.isFinite(parsed)) {
-      setDraft(String(value));
       return;
     }
     const clamped = Math.min(max, Math.max(min, Math.round(parsed)));
-    setDraft(String(clamped));
     if (clamped !== value) onCommit(clamped);
   };
 
@@ -49,9 +48,9 @@ export function GlassStepperInput({
       <input
         type="text"
         inputMode="numeric"
-        value={draft}
+        value={displayValue}
         onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))}
-        onBlur={() => commit(draft)}
+        onBlur={() => commit(displayValue)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur();
         }}

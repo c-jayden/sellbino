@@ -57,6 +57,7 @@ function parsePendingMeta(job: ScheduledSyncJob): {
   };
 }
 
+/** 推进单条 30 日广告报表异步任务：未创建则提交生成，排队中则单次轮询，超 45 分钟自动重置 */
 async function processAdsReportJob(
   job: ScheduledSyncJob,
   liveConfig: AmazonLiveConfig
@@ -98,6 +99,7 @@ async function processAdsReportJob(
   return { status: 'pending', note: `created ads report ${created.reportId}` };
 }
 
+/** 推进单条 SP-API 销量流量报表异步任务（单次非阻塞轮询，适配 Cloudflare Workers 短执行时限） */
 async function processSpSalesTrafficJob(
   job: ScheduledSyncJob,
   liveConfig: AmazonLiveConfig
@@ -137,6 +139,7 @@ async function processSpSalesTrafficJob(
   return { status: 'pending', note: `created sp report ${created.reportId}` };
 }
 
+/** 推进单条广告搜索词 30 日报表异步任务，就绪后写入缓存供废词排查与巡检复用 */
 async function processAdsSearchTermsJob(
   job: ScheduledSyncJob,
   liveConfig: AmazonLiveConfig

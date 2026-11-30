@@ -3,6 +3,10 @@ import { HarnessMessage, HarnessRequestPayload } from '../protocol';
 import { compactToolResultForLlm } from './tool-compactors';
 import { EmitFn } from './types';
 
+/**
+ * 当用户在前一轮尚未结束时触发中途引导（Steering），将未完成原请求与新引导合并为结构化提示，
+ * 显式约束模型区分“并列追加 / 细化纠偏 / 明确取消”，防止静默丢失用户原始诉求。
+ */
 function buildSteerMergedPrompt(
   unfinishedPrompts: string[],
   directive: string,

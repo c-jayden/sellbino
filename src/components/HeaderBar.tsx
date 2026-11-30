@@ -29,6 +29,18 @@ const THEME_OPTIONS: Array<{
   { value: 'system', label: '跟随系统', icon: <Monitor className="w-3 h-3" /> },
 ];
 
+interface HeaderBarProps {
+  user: ClientAuthUser;
+  themePreference: ThemePreference;
+  onChangeThemePreference: (pref: ThemePreference) => void;
+  onOpenMobileSidebar?: () => void;
+  onCreateSession?: () => void;
+  onOpenSettings: () => void;
+  onOpenAccount: () => void;
+  onOpenTeam: () => void;
+  onLogout: () => void;
+}
+
 /**
  * 极简全局顶栏：
  * - 左侧：横排黑色几何 Logo + SellBino 标识
@@ -44,17 +56,7 @@ export function HeaderBar({
   onOpenAccount,
   onOpenTeam,
   onLogout,
-}: {
-  user: ClientAuthUser;
-  themePreference: ThemePreference;
-  onChangeThemePreference: (pref: ThemePreference) => void;
-  onOpenMobileSidebar?: () => void;
-  onCreateSession?: () => void;
-  onOpenSettings: () => void;
-  onOpenAccount: () => void;
-  onOpenTeam: () => void;
-  onLogout: () => void;
-}) {
+}: HeaderBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const isDemo = user.role === 'demo';

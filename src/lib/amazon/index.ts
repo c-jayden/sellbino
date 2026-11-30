@@ -15,6 +15,7 @@ import { AmazonConnector } from './types';
 export type { AdsSyncRuntimeState } from './ads-sync';
 export { pollAdsSyncStatusForUser, triggerBackgroundAdsSync } from './ads-sync';
 
+// 使用 AsyncLocalStorage 而非模块全局变量隔离演练上下文，确保同 Isolate 内并发的真实用户请求不受影响
 const forcedMockStorage = new AsyncLocalStorage<boolean>();
 
 /** 在当前异步调用链内强制锁定使用 MockAmazonConnector，杜绝演练分支误触真实店铺 */
@@ -22,6 +23,7 @@ export function runWithForcedMockConnector<T>(fn: () => Promise<T>): Promise<T> 
   return forcedMockStorage.run(true, fn);
 }
 
+/** 按当前请求上下文与店铺配置解析连接器（演练隔离 > Demo 账号 > 店铺 Live/Mock 模式） */
 export async function getAmazonConnector(
   explicitUserId?: string,
   explicitRole?: UserRole

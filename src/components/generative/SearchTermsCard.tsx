@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
 import type { SearchTermRow } from '@/lib/db/reports-cache-db';
 

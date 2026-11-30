@@ -163,6 +163,7 @@ function mapRow(row: RawDecisionRow): DecisionOutcomeRecord {
   };
 }
 
+/** 幂等写入或更新决策台账；冲突时用 COALESCE 保护初次采集的同对象基线不被后续覆盖 */
 export async function upsertDecisionOutcomeRecord(record: DecisionOutcomeRecord): Promise<void> {
   const db = await getD1();
   await db
@@ -218,6 +219,7 @@ export async function upsertDecisionOutcomeRecord(record: DecisionOutcomeRecord)
     .run();
 }
 
+/** 拉取已到达 T+10 归因窗口且处于待观察/样本不足状态的真实生效决策，供定时复盘任务推进 */
 export async function listDueDecisionOutcomes(
   now = Date.now(),
   limit = 20
@@ -261,6 +263,7 @@ export async function listUnsyncedDecisionOutcomes(limit = 20): Promise<Decision
   }
 }
 
+/** 落盘单条决策的后窗观察结果、结论判定及 RAG 同步状态 */
 export async function updateDecisionOutcomeEvaluation(params: {
   decisionId: string;
   outcomeStatus: DecisionOutcomeStatus;

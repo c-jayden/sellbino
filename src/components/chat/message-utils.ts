@@ -7,6 +7,7 @@ function promptHistoryKey(userId?: string): string {
   return userId ? `${PROMPT_HISTORY_STORAGE_PREFIX}_${userId}` : PROMPT_HISTORY_STORAGE_PREFIX;
 }
 
+/** 读取按用户隔离的全局历史提示词列表（供输入框上下方向键翻阅） */
 export function loadGlobalPromptHistory(userId?: string): string[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -21,6 +22,7 @@ export function loadGlobalPromptHistory(userId?: string): string[] {
   }
 }
 
+/** 持久化用户历史提示词（截断保留最近 MAX_PROMPT_HISTORY 条） */
 export function saveGlobalPromptHistory(list: string[], userId?: string) {
   try {
     window.localStorage.setItem(
@@ -59,6 +61,7 @@ function readDraftMap(userId?: string): Record<string, string> {
   }
 }
 
+/** 写入按最近活跃排序的会话草稿映射，超出 MAX_SAVED_DRAFTS 时淘汰最旧条目 */
 function writeDraftMap(map: Record<string, string>, userId?: string) {
   if (typeof window === 'undefined') return;
   try {

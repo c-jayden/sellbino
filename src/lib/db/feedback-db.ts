@@ -36,6 +36,7 @@ export interface WorkspaceFeedbackSummary {
   }>;
 }
 
+/** 幂等保存运营对单条诊断结论的评价与理由（按工作区+操作人+消息唯一；仅改评分时不覆盖已有备注） */
 export async function upsertDiagnosticFeedback(params: {
   workspaceUserId: string;
   actorUserId: string;
@@ -113,6 +114,7 @@ export async function upsertDiagnosticFeedback(params: {
   };
 }
 
+/** 按会话加载当前操作人已标注的诊断反馈映射，用于刷新/切回会话时回显高亮态 */
 export async function listSessionFeedback(
   workspaceUserId: string,
   actorUserId: string,
@@ -141,6 +143,7 @@ export async function listSessionFeedback(
   return map;
 }
 
+/** 汇总工作区指定时间窗内的试点采纳率、需修正/误报数及最近人工备注（供使用概览面板展示） */
 export async function getWorkspaceFeedbackSummary(
   workspaceUserId: string,
   since: number

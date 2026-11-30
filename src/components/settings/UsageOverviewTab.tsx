@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -46,34 +46,60 @@ export function UsageOverviewTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadUsage = useCallback(async (targetRange: UsageRange) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/usage?range=${targetRange}`, { cache: 'no-store' });
-      if (res.status === 401) {
-        notifyUnauthorized();
-        return;
-      }
-      const json = (await res.json()) as {
-        ok?: boolean;
-        overview?: UsageOverviewData;
-        error?: string;
-      };
-      if (!res.ok || !json.ok || !json.overview) {
-        throw new Error(json.error || `加载失败 (HTTP ${res.status})`);
-      }
-      setData(json.overview);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载使用概览失败');
-    } finally {
-      setLoading(false);
+  const fetchUsageOverview = useCallback(async (targetRange: UsageRange) => {
+    const res = await fetch(`/api/usage?range=${targetRange}`, { cache: 'no-store' });
+    if (res.status === 401) {
+      notifyUnauthorized();
+      return null;
     }
+    const json = (await res.json()) as {
+      ok?: boolean;
+      overview?: UsageOverviewData;
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.overview) {
+      throw new Error(json.error || `加载失败 (HTTP ${res.status})`);
+    }
+    return json.overview;
   }, []);
 
+  const loadUsage = useCallback(
+    async (targetRange: UsageRange) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const overview = await fetchUsageOverview(targetRange);
+        if (overview) setData(overview);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '加载使用概览失败');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fetchUsageOverview]
+  );
+
   useEffect(() => {
-    void loadUsage(range);
-  }, [range, loadUsage]);
+    let cancelled = false;
+    void fetchUsageOverview(range)
+      .then((overview) => {
+        if (!cancelled && overview) {
+          setData(overview);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : '加载使用概览失败');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range, fetchUsageOverview]);
 
   const maxFeatureCount = Math.max(1, ...(data?.topFeatures.map((f) => f.count) ?? [1]));
 
@@ -102,7 +128,13 @@ export function UsageOverviewTab() {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setRange(opt.value)}
+                  onClick={() => {
+                    if (opt.value !== range) {
+                      setLoading(true);
+                      setError(null);
+                      setRange(opt.value);
+                    }
+                  }}
                   style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                     active

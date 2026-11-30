@@ -45,6 +45,7 @@ export async function canRegisterMoreUsers(): Promise<boolean> {
   return (await countRegisteredUsers()) < getMaxRegisteredUsers();
 }
 
+/** 注册自主主账号：校验配额、用户名格式/保留字与密码强度后以加盐哈希入库 */
 export async function registerUser(params: {
   username: string;
   password: string;
@@ -94,6 +95,7 @@ export async function registerUser(params: {
   });
 }
 
+/** 校验用户名与密码并刷新最近登录时间，失败统一返回 null 避免暴露账号是否存在 */
 export async function authenticateUser(params: {
   username: string;
   password: string;

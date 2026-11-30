@@ -3,6 +3,16 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
+interface StatusNoticeProps {
+  type?: 'ok' | 'err' | 'info';
+  text: string;
+  onClose: () => void;
+  /** 显式传入 0 表示不自动关闭；不传时 ok/info 默认 4000ms，err 默认 0 */
+  autoDismissMs?: number;
+  action?: React.ReactNode;
+  className?: string;
+}
+
 /**
  * 统一可关闭状态提示条：
  * - ok / info 类默认 4 秒后自动关闭（若传 autoDismissMs=0 或带 action 按钮则常驻），且始终支持点击 X 手动关闭；
@@ -15,15 +25,7 @@ export function StatusNotice({
   autoDismissMs,
   action,
   className = '',
-}: {
-  type?: 'ok' | 'err' | 'info';
-  text: string;
-  onClose: () => void;
-  /** 显式传入 0 表示不自动关闭；不传时 ok/info 默认 4000ms，err 默认 0 */
-  autoDismissMs?: number;
-  action?: React.ReactNode;
-  className?: string;
-}) {
+}: StatusNoticeProps) {
   const effectiveMs =
     autoDismissMs !== undefined ? autoDismissMs : type === 'err' || action ? 0 : 4000;
 

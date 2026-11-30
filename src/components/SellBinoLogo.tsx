@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 
 /**
  * SellBino 品牌 Logo（双倾斜圆角胶囊极简几何图形）

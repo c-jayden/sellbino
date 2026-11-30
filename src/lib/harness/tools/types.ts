@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ToolCallRecord, ToolRiskLevel } from '../protocol';
 
-export interface RegisteredTool<TArgs extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface RegisteredTool<TArgs extends z.ZodType = z.ZodType> {
   name: string;
   description: string;
   riskLevel: ToolRiskLevel;

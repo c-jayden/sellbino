@@ -25,6 +25,19 @@ const MOBILE_THEME_OPTIONS: Array<{
   { value: 'system', label: '跟随系统', icon: <Monitor className="w-3 h-3" /> },
 ];
 
+interface MobileUserMenuProps {
+  user: ClientAuthUser;
+  open: boolean;
+  themePreference: ThemePreference;
+  onToggleOpen: () => void;
+  onCloseAll: () => void;
+  onChangeThemePreference?: (pref: ThemePreference) => void;
+  onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
+  onOpenTeam?: () => void;
+  onLogout?: () => void;
+}
+
 /** 移动端会话抽屉底部：用户信息与系统设置 / 个人账户 / 团队管理 / 主题切换 / 退出登录 */
 export function MobileUserMenu({
   user,
@@ -37,18 +50,7 @@ export function MobileUserMenu({
   onOpenAccount,
   onOpenTeam,
   onLogout,
-}: {
-  user: ClientAuthUser;
-  open: boolean;
-  themePreference: ThemePreference;
-  onToggleOpen: () => void;
-  onCloseAll: () => void;
-  onChangeThemePreference?: (pref: ThemePreference) => void;
-  onOpenSettings?: () => void;
-  onOpenAccount?: () => void;
-  onOpenTeam?: () => void;
-  onLogout?: () => void;
-}) {
+}: MobileUserMenuProps) {
   const isDemo = user.role === 'demo';
   const isOwner = !isDemo && user.isOwner !== false;
   const canOpenSettings = isOwner || (!isDemo && Boolean(user.canApproveActions));

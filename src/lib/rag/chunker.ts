@@ -26,6 +26,7 @@ interface SectionBlock {
   body: string;
 }
 
+/** 按 Markdown H1~H4 标题栈切分文档，保留完整层级路径（如「新品期 / 预算策略」）作为语义上下文 */
 function splitMarkdownSections(markdown: string, fallbackTitle: string): SectionBlock[] {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const sections: SectionBlock[] = [];
@@ -65,6 +66,7 @@ function splitMarkdownSections(markdown: string, fallbackTitle: string): Section
   return sections;
 }
 
+/** 按段落/列表项贪心装箱，超长段落在句末标点处断开并携带 overlapChars 尾段重叠防语境断裂 */
 function splitParagraphWithOverlap(text: string, maxChars: number, overlapChars: number): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
@@ -134,6 +136,7 @@ function splitParagraphWithOverlap(text: string, maxChars: number, overlapChars:
   return chunks;
 }
 
+/** 将文档切分为可入库的知识切片，并为每片附加标题前缀、双语 FTS5 词元及关联 SKU/ASIN 索引 */
 export function chunkDocument(
   title: string,
   content: string,

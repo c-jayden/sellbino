@@ -7,6 +7,7 @@ import { PatrolAnomaly, WebhookChannelType } from './types';
  * - 内置 SSRF 基础校验，拒绝非 https 及内网回环地址。
  */
 
+/** 校验 Webhook 地址必须为公网 https://，阻断 localhost / 私有网段 SSRF 风险 */
 function assertSafeWebhookUrl(rawUrl: string): URL {
   let parsed: URL;
   try {
@@ -32,11 +33,13 @@ function assertSafeWebhookUrl(rawUrl: string): URL {
   return parsed;
 }
 
+/** 飞书自定义机器人签名：规范要求以 `timestamp + "\n" + secret` 作为 HMAC-SHA256 密钥、对空串签名 */
 function buildFeishuSignature(secret: string, timestampSec: string): string {
   const stringToSign = `${timestampSec}\n${secret}`;
   return crypto.createHmac('sha256', stringToSign).update('').digest('base64');
 }
 
+/** 钉钉自定义机器人签名：规范要求以 `secret` 作为 HMAC-SHA256 密钥、对 `timestampMs + "\n" + secret` 签名 */
 function buildDingTalkSignature(secret: string, timestampMs: number): string {
   const stringToSign = `${timestampMs}\n${secret}`;
   return crypto.createHmac('sha256', secret).update(stringToSign).digest('base64');
@@ -53,6 +56,7 @@ export interface PatrolNotificationPayload {
   pendingApprovalCount?: number;
 }
 
+/** 将巡检异常与摘要按渠道（企微 / 飞书 / 钉钉）格式化并推送到外部群机器人 */
 export async function sendPatrolWebhookNotification(
   payload: PatrolNotificationPayload
 ): Promise<void> {

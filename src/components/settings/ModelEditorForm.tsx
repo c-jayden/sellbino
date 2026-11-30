@@ -12,6 +12,15 @@ export interface ModelEditorState {
   apiKeyInput: string;
 }
 
+interface ModelEditorFormProps {
+  editor: ModelEditorState;
+  saving: boolean;
+  statusMsg: { type: 'ok' | 'err'; text: string } | null;
+  onChangeEditor: React.Dispatch<React.SetStateAction<ModelEditorState | null>>;
+  onBack: () => void;
+  onSubmit: (e: React.SyntheticEvent<HTMLFormElement>) => void;
+}
+
 /** 设置弹窗右侧：新增 / 编辑模型表单子视图 */
 export function ModelEditorForm({
   editor,
@@ -20,14 +29,7 @@ export function ModelEditorForm({
   onChangeEditor,
   onBack,
   onSubmit,
-}: {
-  editor: ModelEditorState;
-  saving: boolean;
-  statusMsg: { type: 'ok' | 'err'; text: string } | null;
-  onChangeEditor: React.Dispatch<React.SetStateAction<ModelEditorState | null>>;
-  onBack: () => void;
-  onSubmit: (e: React.FormEvent) => void;
-}) {
+}: ModelEditorFormProps) {
   return (
     <form noValidate onSubmit={onSubmit} className="flex-1 min-w-0 flex flex-col">
       <div className="px-4 sm:px-6 py-3.5 hairline-b flex items-center justify-between gap-3 shrink-0">

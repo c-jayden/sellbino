@@ -17,6 +17,7 @@ const PROHIBITED_TERMS = [
   'fda approved',
 ];
 
+/** Listing 上架前硬护栏校验：拦截超长标题/五点、亚马逊违禁促销词与竞品商标侵权词 */
 function runListingComplianceCheck(params: {
   newTitle: string;
   bulletPoints: string[];

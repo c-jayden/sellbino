@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -28,21 +28,7 @@ import {
   stripMarkdownToPlainText,
 } from './message-utils';
 
-/** 单条对话消息渲染组件（含大盘卡片去重、时间戳、纯文字/Markdown 复制与智能追问） */
-export function MessageItem({
-  msg,
-  isLatest,
-  busy,
-  status,
-  hasPendingApproval,
-  copiedActionKey,
-  onCopy,
-  onOpenSandbox,
-  onSelectFollowup,
-  onRetry,
-  feedback,
-  onSubmitFeedback,
-}: {
+interface MessageItemProps {
   msg: HarnessMessage;
   isLatest: boolean;
   busy: boolean;
@@ -60,7 +46,23 @@ export function MessageItem({
     note?: string,
     messageExcerpt?: string
   ) => Promise<void> | void;
-}) {
+}
+
+/** 单条对话消息渲染组件（含大盘卡片去重、时间戳、纯文字/Markdown 复制与智能追问） */
+export function MessageItem({
+  msg,
+  isLatest,
+  busy,
+  status,
+  hasPendingApproval,
+  copiedActionKey,
+  onCopy,
+  onOpenSandbox,
+  onSelectFollowup,
+  onRetry,
+  feedback,
+  onSubmitFeedback,
+}: MessageItemProps) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);

@@ -1,8 +1,19 @@
 'use client';
 
-import React from 'react';
-import { Check, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ModelProfile, ModelRegistryState } from '@/hooks/useHarnessSession';
+
+interface ModelListViewProps {
+  modelsState: ModelRegistryState;
+  busyModelId: string | null;
+  confirmDeleteId: string | null;
+  statusMsg: { type: 'ok' | 'err'; text: string } | null;
+  onCreateModel: () => void;
+  onEditModel: (model: ModelProfile) => void;
+  onRequestDelete: (modelId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (model: ModelProfile) => void;
+}
 
 /** 设置弹窗右侧：模型配置列表子视图 */
 export function ModelListView({
@@ -15,17 +26,7 @@ export function ModelListView({
   onRequestDelete,
   onCancelDelete,
   onConfirmDelete,
-}: {
-  modelsState: ModelRegistryState;
-  busyModelId: string | null;
-  confirmDeleteId: string | null;
-  statusMsg: { type: 'ok' | 'err'; text: string } | null;
-  onCreateModel: () => void;
-  onEditModel: (model: ModelProfile) => void;
-  onRequestDelete: (modelId: string) => void;
-  onCancelDelete: () => void;
-  onConfirmDelete: (model: ModelProfile) => void;
-}) {
+}: ModelListViewProps) {
   return (
     <div className="flex-1 min-w-0 flex flex-col">
       <div className="px-4 sm:px-8 py-4 sm:py-5 hairline-b flex items-center justify-between gap-3 shrink-0">

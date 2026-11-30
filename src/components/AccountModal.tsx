@@ -15,6 +15,18 @@ import {
 import { ClientAuthUser } from '@/hooks/useAuth';
 import { Tooltip } from './Tooltip';
 
+interface AccountModalProps {
+  open: boolean;
+  user: ClientAuthUser;
+  onUpdateAccount: (payload: {
+    username?: string;
+    displayName?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) => Promise<unknown>;
+  onClose: () => void;
+}
+
 /**
  * 个人账户弹窗（主/子账号均可见，演示账号屏蔽）：
  * - 主账号：可修改登录用户名、显示名称与登录密码
@@ -25,17 +37,7 @@ export function AccountModal({
   user,
   onUpdateAccount,
   onClose,
-}: {
-  open: boolean;
-  user: ClientAuthUser;
-  onUpdateAccount: (payload: {
-    username?: string;
-    displayName?: string;
-    currentPassword?: string;
-    newPassword?: string;
-  }) => Promise<unknown>;
-  onClose: () => void;
-}) {
+}: AccountModalProps) {
   const isOwner = user.role !== 'demo' && user.isOwner !== false;
 
   const [username, setUsername] = useState(user.username);
@@ -48,9 +50,12 @@ export function AccountModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [syncKey, setSyncKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
+  // 渲染期按弹窗打开与用户变更 key 同步表单初始值，避免 useEffect 内同步 setState 导致二次渲染
+  const nextSyncKey = open ? `${user.username}::${user.displayName}` : null;
+  if (nextSyncKey !== null && syncKey !== nextSyncKey) {
+    setSyncKey(nextSyncKey);
     setUsername(user.username);
     setDisplayName(user.displayName);
     setCurrentPassword('');
@@ -59,12 +64,15 @@ export function AccountModal({
     setShowPwd(false);
     setError(null);
     setSavedNotice(null);
-  }, [open, user.username, user.displayName]);
+  } else if (nextSyncKey === null && syncKey !== null) {
+    setSyncKey(null);
+  }
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // 忽略中文输入法（IME）选词阶段的按键（keyCode 229 为 Safari/旧内核兼容兜底）
       if (e.isComposing || e.keyCode === 229) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -82,7 +90,7 @@ export function AccountModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setSavedNotice(null);

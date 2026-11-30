@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Check, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
 import { ApprovalDecisionItem, PendingApprovalBatch } from '@/lib/harness/protocol';
 
@@ -9,6 +9,13 @@ interface ItemDraft {
   newBid?: string;
   newDailyBudget?: string;
   newTitle?: string;
+}
+
+interface ApprovalCardProps {
+  batch: PendingApprovalBatch;
+  disabled?: boolean;
+  canApprove?: boolean;
+  onSubmitBatch: (decisions: ApprovalDecisionItem[]) => void;
 }
 
 /**
@@ -20,12 +27,7 @@ export function ApprovalCard({
   disabled,
   canApprove = true,
   onSubmitBatch,
-}: {
-  batch: PendingApprovalBatch;
-  disabled?: boolean;
-  canApprove?: boolean;
-  onSubmitBatch: (decisions: ApprovalDecisionItem[]) => void;
-}) {
+}: ApprovalCardProps) {
   const [drafts, setDrafts] = useState<Record<string, ItemDraft>>(() => {
     const init: Record<string, ItemDraft> = {};
     for (const item of batch.approvals) {

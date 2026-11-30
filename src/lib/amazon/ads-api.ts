@@ -22,6 +22,7 @@ export interface AdsCampaignSummary {
   dailyBudget: number;
 }
 
+/** 组装 Amazon Ads API v3 必需鉴权头（LWA Bearer + ClientId + Profile Scope + 版本化 MediaType） */
 async function getAdsHeaders(config: AmazonLiveConfig, contentType: string) {
   if (!config.adsClientId || !config.adsClientSecret || !config.adsRefreshToken || !config.adsProfileId) {
     throw new Error(
@@ -89,6 +90,7 @@ export async function fetchAdsCampaigns(
     .sort((a, b) => (a.state === 'ENABLED' ? -1 : 1) - (b.state === 'ENABLED' ? -1 : 1));
 }
 
+/** 兼容 Ads API v3 多种嵌套报错结构（errors[].errorValue / message / details），归一化为目标级失败条目 */
 function extractAdsErrorItem(
   item: unknown,
   fallbackId: string,

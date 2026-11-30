@@ -5,6 +5,15 @@ import { createPortal } from 'react-dom';
 import { Check, Copy, HelpCircle, X } from 'lucide-react';
 import { Tooltip } from '../Tooltip';
 
+interface AmazonHelpModalProps {
+  type: 'sp' | 'ads';
+  callbackUrl: string;
+  adsAuthUrl: string;
+  copiedKey: string | null;
+  onCopy: (key: string, text: string) => Promise<void>;
+  onClose: () => void;
+}
+
 /** SP-API 与 Ads API v3 独立配置帮助弹窗（Portal 挂载至 body，全屏遮罩） */
 export function AmazonHelpModal({
   type,
@@ -13,14 +22,7 @@ export function AmazonHelpModal({
   copiedKey,
   onCopy,
   onClose,
-}: {
-  type: 'sp' | 'ads';
-  callbackUrl: string;
-  adsAuthUrl: string;
-  copiedKey: string | null;
-  onCopy: (key: string, text: string) => Promise<void>;
-  onClose: () => void;
-}) {
+}: AmazonHelpModalProps) {
   const modalContent = (
     <div
       onClick={onClose}

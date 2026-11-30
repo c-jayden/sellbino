@@ -10,6 +10,16 @@ import {
 } from './storage';
 import { HarnessSessionRecord } from './types';
 
+interface UseAdsSyncWatcherOptions {
+  userId: string | null;
+  updateSessionById: (
+    sessionId: string,
+    updater: (prev: HarnessSessionRecord) => HarnessSessionRecord,
+    opts?: { immediatePersist?: boolean; skipPersist?: boolean; bumpToTop?: boolean }
+  ) => void;
+  markUnreadIfBackground: (sessionId: string) => void;
+}
+
 /**
  * 独立后台监听 Hook：追踪由特定对话显式触发的 Amazon Ads 30 天归因报表异步任务。
  * 同步完成后仅向原触发会话推送主动通知（不会误打扰其他会话或后台 Cron 静默同步）。
@@ -18,15 +28,7 @@ export function useAdsSyncWatcher({
   userId,
   updateSessionById,
   markUnreadIfBackground,
-}: {
-  userId: string | null;
-  updateSessionById: (
-    sessionId: string,
-    updater: (prev: HarnessSessionRecord) => HarnessSessionRecord,
-    opts?: { immediatePersist?: boolean; skipPersist?: boolean; bumpToTop?: boolean }
-  ) => void;
-  markUnreadIfBackground: (sessionId: string) => void;
-}) {
+}: UseAdsSyncWatcherOptions) {
   const [watching, setWatching] = useState(false);
   const targetSessionIdRef = useRef<string | null>(null);
 

@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { PauseCircle } from 'lucide-react';
 
 export interface CampaignPausedResult {

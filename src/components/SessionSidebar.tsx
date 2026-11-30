@@ -1,25 +1,40 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  Copy,
-  Loader2,
-  MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pencil,
-  Plus,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
 import { ClientAuthUser } from '@/hooks/useAuth';
 import { HarnessSessionRecord } from '@/hooks/useHarnessSession';
 import { ThemePreference } from '@/hooks/useTheme';
 import { ConfirmPopover } from './ConfirmPopover';
 import { MobileContextMenu } from './sidebar/MobileContextMenu';
 import { MobileUserMenu } from './sidebar/MobileUserMenu';
+import { SessionListItem } from './sidebar/SessionListItem';
 import { Tooltip } from './Tooltip';
+
+interface SessionSidebarProps {
+  user?: ClientAuthUser;
+  themePreference?: ThemePreference;
+  sessions: HarnessSessionRecord[];
+  activeSessionId: string | null;
+  runningSessionId?: string | null;
+  runningSessionIds?: string[];
+  unreadSessionIds?: string[];
+  collapsed: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  onToggleCollapse: () => void;
+  onCreate: () => void;
+  onSelect: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onRename: (id: string, nextTitle: string) => void;
+  onDelete: (id: string) => void;
+  onChangeThemePreference?: (pref: ThemePreference) => void;
+  onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
+  onOpenTeam?: () => void;
+  onLogout?: () => void;
+}
 
 /**
  * 极简可折叠毛玻璃多会话侧边栏（桌面常驻 + 移动端滑出抽屉）
@@ -48,29 +63,7 @@ export function SessionSidebar({
   onOpenAccount,
   onOpenTeam,
   onLogout,
-}: {
-  user?: ClientAuthUser;
-  themePreference?: ThemePreference;
-  sessions: HarnessSessionRecord[];
-  activeSessionId: string | null;
-  runningSessionId?: string | null;
-  runningSessionIds?: string[];
-  unreadSessionIds?: string[];
-  collapsed: boolean;
-  mobileOpen?: boolean;
-  onCloseMobile?: () => void;
-  onToggleCollapse: () => void;
-  onCreate: () => void;
-  onSelect: (id: string) => void;
-  onDuplicate: (id: string) => void;
-  onRename: (id: string, nextTitle: string) => void;
-  onDelete: (id: string) => void;
-  onChangeThemePreference?: (pref: ThemePreference) => void;
-  onOpenSettings?: () => void;
-  onOpenAccount?: () => void;
-  onOpenTeam?: () => void;
-  onLogout?: () => void;
-}) {
+}: SessionSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [mobileContextMenu, setMobileContextMenu] = useState<{
     session: HarnessSessionRecord;
@@ -86,28 +79,15 @@ export function SessionSidebar({
     rect: DOMRect;
   } | null>(null);
 
-  const longPressTimerRef = useRef<number | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const suppressNextClickRef = useRef(false);
-
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    touchStartRef.current = null;
-  };
-
-  useEffect(() => () => cancelLongPress(), []);
-
-  useEffect(() => {
+  const [prevMobileOpen, setPrevMobileOpen] = useState(mobileOpen);
+  if (prevMobileOpen !== mobileOpen) {
+    setPrevMobileOpen(mobileOpen);
     if (!mobileOpen) {
       setOpenMenuId(null);
       setMobileContextMenu(null);
       setMobileUserMenuOpen(false);
-      cancelLongPress();
     }
-  }, [mobileOpen]);
+  }
 
   useEffect(() => {
     const onDocPointerDown = (e: MouseEvent) => {
@@ -181,217 +161,44 @@ export function SessionSidebar({
         )}
         {sessions.map((s) => {
           const active = s.id === activeSessionId;
-          const isEditing = editingId === s.id;
-          const menuOpen = openMenuId === s.id;
           const isRunning = runningSessionIds.includes(s.id) || runningSessionId === s.id;
           const isUnread = !active && !isRunning && unreadSessionIds.includes(s.id);
 
           return (
-            <div
+            <SessionListItem
               key={s.id}
-              onClick={() => {
-                if (suppressNextClickRef.current) {
-                  suppressNextClickRef.current = false;
-                  return;
-                }
-                if (!isEditing) {
-                  onSelect(s.id);
-                  if (isMobileDrawer) onCloseMobile?.();
-                }
+              session={s}
+              active={active}
+              isEditing={editingId === s.id}
+              editingDraft={editingDraft}
+              menuOpen={openMenuId === s.id}
+              isRunning={isRunning}
+              isUnread={isUnread}
+              isMobileDrawer={isMobileDrawer}
+              isPendingDelete={pendingDelete?.id === s.id}
+              onSelect={() => {
+                onSelect(s.id);
+                if (isMobileDrawer) onCloseMobile?.();
               }}
-              onContextMenu={(e) => {
-                if (isMobileDrawer && !isEditing) e.preventDefault();
+              onChangeEditingDraft={setEditingDraft}
+              onCommitRename={() => {
+                onRename(s.id, editingDraft);
+                setEditingId(null);
               }}
-              onTouchStart={(e) => {
-                if (!isMobileDrawer || isEditing) return;
-                const touch = e.touches[0];
-                if (!touch) return;
-                cancelLongPress();
-                const startX = touch.clientX;
-                const startY = touch.clientY;
-                touchStartRef.current = { x: startX, y: startY };
-                longPressTimerRef.current = window.setTimeout(() => {
-                  longPressTimerRef.current = null;
-                  suppressNextClickRef.current = true;
-                  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                    try {
-                      navigator.vibrate(12);
-                    } catch {
-                      // ignore
-                    }
-                  }
-                  setMobileContextMenu({ session: s, x: startX, y: startY });
-                }, 420);
+              onCancelRename={() => setEditingId(null)}
+              onToggleMenu={() => setOpenMenuId((prev) => (prev === s.id ? null : s.id))}
+              onStartRename={() => {
+                setOpenMenuId(null);
+                setEditingId(s.id);
+                setEditingDraft(s.title);
               }}
-              onTouchMove={(e) => {
-                if (!isMobileDrawer || !touchStartRef.current) return;
-                const touch = e.touches[0];
-                if (!touch) return;
-                if (
-                  Math.hypot(
-                    touch.clientX - touchStartRef.current.x,
-                    touch.clientY - touchStartRef.current.y
-                  ) > 10
-                ) {
-                  cancelLongPress();
-                }
+              onDuplicate={() => {
+                setOpenMenuId(null);
+                onDuplicate(s.id);
               }}
-              onTouchEnd={() => {
-                if (isMobileDrawer) cancelLongPress();
-              }}
-              onTouchCancel={() => {
-                if (isMobileDrawer) cancelLongPress();
-              }}
-              style={
-                active
-                  ? {
-                      background: 'var(--sb-card-bg)',
-                      border: '1px solid var(--sb-card-border)',
-                    }
-                  : { border: '1px solid transparent' }
-              }
-              className={`group relative rounded-lg px-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                isMobileDrawer ? 'py-2.5 select-none active:scale-[0.985]' : 'py-2'
-              } ${active ? '' : 'hover:bg-[var(--sb-pill-bg)]'}`}
-            >
-              <div className="min-w-0 flex-1">
-                {isEditing ? (
-                  <input
-                    autoFocus
-                    value={editingDraft}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setEditingDraft(e.target.value)}
-                    onBlur={() => {
-                      onRename(s.id, editingDraft);
-                      setEditingId(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                      if (e.key === 'Enter') {
-                        onRename(s.id, editingDraft);
-                        setEditingId(null);
-                      } else if (e.key === 'Escape') {
-                        setEditingId(null);
-                      }
-                    }}
-                    className="w-full rounded-md hairline-input px-1.5 py-0.5 text-xs text-[var(--sb-text)] focus:outline-none"
-                  />
-                ) : (
-                  <div
-                    className={`text-xs truncate ${
-                      active
-                        ? 'font-medium text-[var(--sb-text)]'
-                        : 'text-[var(--sb-text-muted)] group-hover:text-[var(--sb-text)]'
-                    }`}
-                  >
-                    {s.title}
-                  </div>
-                )}
-              </div>
-
-              {!isEditing &&
-                (isMobileDrawer ? (
-                  (isRunning || isUnread) && (
-                    <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                      {isRunning ? (
-                        <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
-                      ) : (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0" />
-                      )}
-                    </div>
-                  )
-                ) : (
-                  <div className="relative w-6 h-6 shrink-0 flex items-center justify-center">
-                    {(isRunning || isUnread) && (
-                      <div
-                        className={`pointer-events-none flex items-center justify-center transition-opacity duration-150 ${
-                          menuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
-                        }`}
-                      >
-                        {isRunning ? (
-                          <div title="后台生成中" className="inline-flex shrink-0">
-                            <Loader2 className="w-3 h-3 animate-spin text-[var(--sb-accent)]" />
-                          </div>
-                        ) : (
-                          <span
-                            title="有新回复"
-                            className="w-1.5 h-1.5 rounded-full bg-[var(--sb-text)] shrink-0"
-                          />
-                        )}
-                      </div>
-                    )}
-                    <div
-                      className={`absolute inset-0 flex items-center justify-center transition-opacity duration-150 ${
-                        menuOpen
-                          ? 'opacity-100 pointer-events-auto'
-                          : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
-                      }`}
-                    >
-                      <Tooltip content="更多操作" side="right">
-                        <button
-                          type="button"
-                          data-session-menu="true"
-                          aria-label="更多操作"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenMenuId((prev) => (prev === s.id ? null : s.id));
-                          }}
-                          className="p-1 rounded-lg text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/15 transition cursor-pointer"
-                        >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </div>
-                ))}
-
-              {!isMobileDrawer && menuOpen && (
-                <div
-                  data-session-menu="true"
-                  onClick={(e) => e.stopPropagation()}
-                  className="sb-float-surface absolute right-2 top-8 z-30 w-32 rounded-xl p-1 animate-sb-enter"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenuId(null);
-                      setEditingId(s.id);
-                      setEditingDraft(s.title);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
-                    重命名
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenuId(null);
-                      onDuplicate(s.id);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
-                    复制副本
-                  </button>
-                  <div className="my-1 hairline-b" />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setPendingDelete({ id: s.id, title: s.title, rect });
-                    }}
-                    style={{ color: 'var(--sb-danger)' }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--sb-danger-soft)] transition-colors cursor-pointer ${
-                      pendingDelete?.id === s.id ? 'bg-[var(--sb-danger-soft)]' : ''
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    删除会话
-                  </button>
-                </div>
-              )}
-            </div>
+              onRequestDelete={(rect) => setPendingDelete({ id: s.id, title: s.title, rect })}
+              onOpenMobileContextMenu={(x, y) => setMobileContextMenu({ session: s, x, y })}
+            />
           );
         })}
       </div>
@@ -446,9 +253,7 @@ export function SessionSidebar({
       anchorRect={pendingDelete?.rect ?? null}
       preferredSide="right"
       title="删除此会话？"
-      description={
-        pendingDelete ? `删除后将无法恢复「${pendingDelete.title}」。` : undefined
-      }
+      description={pendingDelete ? `删除后将无法恢复「${pendingDelete.title}」。` : undefined}
       confirmLabel="删除"
       tone="danger"
       onCancel={() => setPendingDelete(null)}

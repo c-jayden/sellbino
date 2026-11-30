@@ -24,6 +24,10 @@ export function notifyUnauthorized() {
   }
 }
 
+/**
+ * 鉴权与会话生命周期 Hook：负责首屏拉取当前登录态、登录/注册/演示登录/改密/登出，
+ * 并在页面聚焦或收到任意 API 401 事件时自动将已失效账号安全退回登录页。
+ */
 export function useAuth() {
   const [user, setUser] = useState<ClientAuthUser | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
@@ -59,9 +63,13 @@ export function useAuth() {
     };
   }, []);
 
+  // 仅提取原始值作为 effect 依赖，避免 user 对象引用更新时重复重建定时器与事件监听
+  const activeUserId = user?.id ?? null;
+  const activeUserRole = user?.role ?? null;
+
   // 已登录非演示账号：监听全局 401 事件 + 窗口聚焦/每 15 秒静默校验登录态（被移除或改密时及时下线）
   useEffect(() => {
-    if (!user || user.role === 'demo') return;
+    if (!activeUserId || activeUserRole === 'demo') return;
 
     let cancelled = false;
     const checkSession = async () => {
@@ -102,7 +110,7 @@ export function useAuth() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
-  }, [user?.id, user?.role, evictToLogin]);
+  }, [activeUserId, activeUserRole, evictToLogin]);
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await fetch('/api/auth/login', {

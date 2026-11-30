@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Moon,
   Play,
@@ -15,13 +13,41 @@ import {
 } from 'lucide-react';
 import { ClientAuthUser } from '@/hooks/useAuth';
 import { ThemeMode } from '@/hooks/useTheme';
+import { ForceChangePasswordStep } from './auth/ForceChangePasswordStep';
 import { SellBinoLogo } from './SellBinoLogo';
 import { Tooltip } from './Tooltip';
 
 const LAST_USERNAME_KEY = 'sellbino_last_username_v1';
 
+function subscribeNoop() {
+  return () => {};
+}
+
+/** 读取本地缓存的上次登录用户名（供 useSyncExternalStore 客户端快照使用，SSR 恒返回空串） */
+function readSavedUsername(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(LAST_USERNAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function isStrongPassword(pwd: string): boolean {
   return pwd.length >= 8 && /[A-Z]/.test(pwd) && /[a-z]/.test(pwd) && /[0-9]/.test(pwd);
+}
+
+interface AuthScreenProps {
+  theme: ThemeMode;
+  registrationOpen?: boolean;
+  sessionNotice?: string | null;
+  pendingPasswordUser?: ClientAuthUser | null;
+  onToggleTheme: () => void;
+  onLogin: (username: string, password: string) => Promise<unknown>;
+  onRegister: (username: string, password: string, displayName?: string) => Promise<unknown>;
+  onLoginDemo: () => Promise<unknown>;
+  onChangePassword?: (newPassword: string) => Promise<unknown>;
+  onCancelPendingPassword?: () => void;
 }
 
 /**
@@ -38,20 +64,14 @@ export function AuthScreen({
   onLoginDemo,
   onChangePassword,
   onCancelPendingPassword,
-}: {
-  theme: ThemeMode;
-  registrationOpen?: boolean;
-  sessionNotice?: string | null;
-  pendingPasswordUser?: ClientAuthUser | null;
-  onToggleTheme: () => void;
-  onLogin: (username: string, password: string) => Promise<unknown>;
-  onRegister: (username: string, password: string, displayName?: string) => Promise<unknown>;
-  onLoginDemo: () => Promise<unknown>;
-  onChangePassword?: (newPassword: string) => Promise<unknown>;
-  onCancelPendingPassword?: () => void;
-}) {
+}: AuthScreenProps) {
+  // 用 useSyncExternalStore 读取上次登录名，避免在 useEffect 里 setState 导致首屏闪烁与水合不一致
+  const savedUsername = useSyncExternalStore(subscribeNoop, readSavedUsername, () => '');
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [username, setUsername] = useState('');
+  // 仅在用户手动编辑过输入框后覆写默认值，保持“未编辑即跟随本地缓存”的受控派生语义
+  const [usernameDraft, setUsernameDraft] = useState<string | null>(null);
+  const username = usernameDraft ?? savedUsername;
+  const setUsername = (next: string) => setUsernameDraft(next);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -70,28 +90,24 @@ export function AuthScreen({
     newPassword?: string;
     confirmPassword?: string;
   }>({});
+  const [lastPendingUserId, setLastPendingUserId] = useState<string | null>(
+    pendingPasswordUser?.id ?? null
+  );
 
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(LAST_USERNAME_KEY);
-      if (saved) setUsername(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  // 切换到改密步骤时重置错误与新密码输入
-  useEffect(() => {
-    if (pendingPasswordUser) {
+  // React 19 推荐的渲染期状态同步：切换到改密步骤时同步重置表单，避免额外 effect 引起二次渲染
+  const currentPendingUserId = pendingPasswordUser?.id ?? null;
+  if (currentPendingUserId !== lastPendingUserId) {
+    setLastPendingUserId(currentPendingUserId);
+    if (currentPendingUserId) {
       setError('');
       setFieldErrors({});
       setNewPassword('');
       setConfirmPassword('');
       setShowNewPassword(false);
     }
-  }, [pendingPasswordUser?.id]);
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
 
@@ -135,7 +151,7 @@ export function AuthScreen({
     }
   };
 
-  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+  const handleChangePasswordSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!onChangePassword) return;
     setError('');
@@ -210,143 +226,30 @@ export function AuthScreen({
 
         {/* Step 2：子账号首次登录 / 被重置密码后的内嵌改密步骤 */}
         {pendingPasswordUser ? (
-          <div className="animate-sb-enter">
-            <div className="mb-5 text-center">
-              <div
-                style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>第 2 步 · 请设置你的专属密码</span>
-              </div>
-              <p className="text-xs text-[var(--sb-text-muted)] mt-2.5 truncate">
-                <span className="text-[var(--sb-text)] font-medium">
-                  {pendingPasswordUser.displayName}
-                </span>
-                <span className="mx-1.5 opacity-50">·</span>
-                <span>首次登录请先修改初始密码</span>
-              </p>
-            </div>
-
-            <form noValidate onSubmit={handleChangePasswordSubmit} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-[var(--sb-text-muted)] block mb-1.5">
-                  新密码
-                </label>
-                <div className="relative">
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    autoFocus
-                    value={newPassword}
-                    onChange={(e) => {
-                      setNewPassword(e.target.value);
-                      if (fieldErrors.newPassword) {
-                        setFieldErrors((p) => ({ ...p, newPassword: undefined }));
-                      }
-                    }}
-                    style={
-                      fieldErrors.newPassword ? { borderColor: 'var(--sb-danger)' } : undefined
-                    }
-                    placeholder="至少 8 位，含大小写字母与数字"
-                    className="w-full h-10 pl-3.5 pr-10 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
-                  />
-                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                    <Tooltip content={showNewPassword ? '隐藏密码' : '显示密码'}>
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setShowNewPassword((v) => !v)}
-                        aria-label={showNewPassword ? '隐藏密码' : '显示密码'}
-                        className="p-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer"
-                      >
-                        {showNewPassword ? (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        ) : (
-                          <Eye className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </Tooltip>
-                  </div>
-                </div>
-                {fieldErrors.newPassword && (
-                  <p style={{ color: 'var(--sb-danger)' }} className="text-[11px] mt-1.5 pl-0.5">
-                    {fieldErrors.newPassword}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-[var(--sb-text-muted)] block mb-1.5">
-                  确认新密码
-                </label>
-                <input
-                  type={showNewPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    if (fieldErrors.confirmPassword) {
-                      setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
-                    }
-                  }}
-                  style={
-                    fieldErrors.confirmPassword ? { borderColor: 'var(--sb-danger)' } : undefined
-                  }
-                  placeholder="再次输入新密码"
-                  className="w-full h-10 px-3.5 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
-                />
-                {fieldErrors.confirmPassword && (
-                  <p style={{ color: 'var(--sb-danger)' }} className="text-[11px] mt-1.5 pl-0.5">
-                    {fieldErrors.confirmPassword}
-                  </p>
-                )}
-              </div>
-
-              {error && (
-                <div
-                  style={{
-                    background: 'var(--sb-danger-soft)',
-                    border: '1px solid var(--sb-danger-border)',
-                    color: 'var(--sb-danger)',
-                  }}
-                  className="px-3.5 py-2.5 rounded-xl text-xs leading-relaxed"
-                >
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                style={{ background: 'var(--sb-accent)' }}
-                className="w-full h-10 rounded-xl text-white text-[13px] font-medium hover:opacity-90 disabled:opacity-50 transition flex items-center justify-center gap-1.5 cursor-pointer mt-2"
-              >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>保存新密码并进入工作台</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {onCancelPendingPassword && (
-              <div className="mt-5 pt-4 hairline-t flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={onCancelPendingPassword}
-                  className="inline-flex items-center gap-1 text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>返回登录其他账号</span>
-                </button>
-                <span className="text-[11px] text-[var(--sb-text-subtle)]">修改后即时生效</span>
-              </div>
-            )}
-          </div>
+          <ForceChangePasswordStep
+            pendingPasswordUser={pendingPasswordUser}
+            newPassword={newPassword}
+            confirmPassword={confirmPassword}
+            showNewPassword={showNewPassword}
+            submitting={submitting}
+            error={error}
+            fieldErrors={fieldErrors}
+            onNewPasswordChange={(val) => {
+              setNewPassword(val);
+              if (fieldErrors.newPassword) {
+                setFieldErrors((p) => ({ ...p, newPassword: undefined }));
+              }
+            }}
+            onConfirmPasswordChange={(val) => {
+              setConfirmPassword(val);
+              if (fieldErrors.confirmPassword) {
+                setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
+              }
+            }}
+            onToggleShowPassword={() => setShowNewPassword((v) => !v)}
+            onSubmit={handleChangePasswordSubmit}
+            onCancel={onCancelPendingPassword}
+          />
         ) : (
           <>
             {/* 登录 / 注册 分段切换（达到注册上限后自动隐藏注册入口） */}
