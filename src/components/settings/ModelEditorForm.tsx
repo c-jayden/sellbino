@@ -52,11 +52,20 @@ export function ModelEditorForm({
       <div className="flex-1 p-4 sm:p-6 space-y-4 overflow-y-auto text-xs">
         {statusMsg && (
           <div
-            className={`rounded-xl px-3.5 py-2.5 text-xs ${
+            style={
               statusMsg.type === 'ok'
-                ? 'text-emerald-500 bg-emerald-500/10 border border-emerald-500/20'
-                : 'text-rose-500 bg-rose-500/10 border border-rose-500/20'
-            }`}
+                ? {
+                    background: 'var(--sb-success-soft)',
+                    border: '1px solid var(--sb-success-border)',
+                    color: 'var(--sb-success)',
+                  }
+                : {
+                    background: 'var(--sb-danger-soft)',
+                    border: '1px solid var(--sb-danger-border)',
+                    color: 'var(--sb-danger)',
+                  }
+            }
+            className="rounded-xl px-3.5 py-2.5 text-xs"
           >
             {statusMsg.text}
           </div>
@@ -95,7 +104,7 @@ export function ModelEditorForm({
               </div>
               <div>
                 <label className="block text-[11px] text-[var(--sb-text-muted)] mb-1.5">
-                  Model ID <span className="text-rose-500">*</span>
+                  Model ID <span style={{ color: 'var(--sb-danger)' }}>*</span>
                 </label>
                 <input
                   type="text"
@@ -132,7 +141,7 @@ export function ModelEditorForm({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-[11px] text-[var(--sb-text-muted)]">
-                  Base URL <span className="text-rose-500">*</span>
+                  Base URL <span style={{ color: 'var(--sb-danger)' }}>*</span>
                 </label>
                 <div className="flex gap-2 text-[11px]">
                   <button
@@ -203,8 +212,14 @@ export function ModelEditorForm({
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-[11px] text-[var(--sb-text-muted)]">API Key</label>
                 {editor.profile.hasApiKey && (
-                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-500 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span
+                    style={{ color: 'var(--sb-success)' }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium"
+                  >
+                    <span
+                      style={{ background: 'var(--sb-success)' }}
+                      className="w-1.5 h-1.5 rounded-full"
+                    />
                     已安全保存
                   </span>
                 )}

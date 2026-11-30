@@ -202,16 +202,11 @@ export function SettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{
-          background: 'var(--sb-bg)',
-          border: '0.5px solid var(--sb-panel-border)',
-          boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
-        }}
-        className="w-full sm:w-[92vw] max-w-[1160px] h-[94dvh] sm:h-[84vh] md:min-h-[600px] sm:max-h-[860px] rounded-2xl overflow-hidden flex flex-col animate-sb-enter"
+        className="sb-modal-surface w-full sm:w-[92vw] max-w-[1160px] h-[94dvh] sm:h-[84vh] md:min-h-[600px] sm:max-h-[860px] rounded-2xl overflow-hidden flex flex-col animate-sb-enter"
       >
         <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--sb-accent)]" />
+            <SlidersHorizontal className="w-4 h-4 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
             <h3 className="text-[15px] font-semibold text-[var(--sb-text)]">
               {isOwner ? '系统设置' : '运营策略设置'}
             </h3>
@@ -221,7 +216,7 @@ export function SettingsModal({
               type="button"
               onClick={onClose}
               aria-label="关闭"
-              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -243,26 +238,28 @@ export function SettingsModal({
                 setNavSection('model');
                 setStatusMsg(null);
               }}
-              style={navSection === 'model' ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-between gap-1 md:gap-2 cursor-pointer ${
+              style={navSection === 'model' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }}
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-between gap-1 md:gap-2 cursor-pointer ${
                 navSection === 'model'
                   ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
               }`}
             >
               <div className="flex flex-col md:flex-row items-center md:items-start gap-1 md:gap-2.5 min-w-0">
-                <Cpu className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
+                <Cpu
+                  className={`w-4 h-4 shrink-0 md:mt-0.5 ${
+                    navSection === 'model' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
+                  }`}
+                  strokeWidth={1.75}
+                />
                 <div className="min-w-0">
-                  <div className="text-[11px] md:text-[13px] font-semibold truncate">模型配置</div>
+                  <div className="text-[11px] md:text-[13px] font-medium truncate">模型配置</div>
                   <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                     AI 模型与安全护栏
                   </div>
                 </div>
               </div>
-              <span
-                style={{ background: 'var(--sb-pill-bg)' }}
-                className="hidden md:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0 md:mt-0.5"
-              >
+              <span className="hidden md:inline-block text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0 md:mt-0.5">
                 {modelsState.models.length}
               </span>
             </button>
@@ -275,17 +272,22 @@ export function SettingsModal({
                 setStatusMsg(null);
               }}
               style={
-                navSection === 'amazon' ? { background: 'var(--sb-pill-active-bg)' } : undefined
+                navSection === 'amazon' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
               }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'amazon'
                   ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
               }`}
             >
-              <KeyRound className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
+              <KeyRound
+                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
+                  navSection === 'amazon' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
+                }`}
+                strokeWidth={1.75}
+              />
               <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-semibold truncate">亚马逊</div>
+                <div className="text-[11px] md:text-[13px] font-medium truncate">亚马逊</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   SP-API 与广告授权
                 </div>
@@ -300,17 +302,22 @@ export function SettingsModal({
                 setStatusMsg(null);
               }}
               style={
-                navSection === 'patrol' ? { background: 'var(--sb-pill-active-bg)' } : undefined
+                navSection === 'patrol' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
               }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'patrol'
                   ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
               }`}
             >
-              <Radar className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
+              <Radar
+                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
+                  navSection === 'patrol' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
+                }`}
+                strokeWidth={1.75}
+              />
               <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-semibold truncate">主动巡检</div>
+                <div className="text-[11px] md:text-[13px] font-medium truncate">主动巡检</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   异常规则与群推送
                 </div>
@@ -325,17 +332,22 @@ export function SettingsModal({
                 setStatusMsg(null);
               }}
               style={
-                navSection === 'usage' ? { background: 'var(--sb-pill-active-bg)' } : undefined
+                navSection === 'usage' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
               }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-3 rounded-xl transition flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
+              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
                 navSection === 'usage'
                   ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10'
+                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
               }`}
             >
-              <BarChart3 className="w-4 h-4 text-[var(--sb-accent)] shrink-0 md:mt-0.5" />
+              <BarChart3
+                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
+                  navSection === 'usage' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
+                }`}
+                strokeWidth={1.75}
+              />
               <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-semibold truncate">使用概览</div>
+                <div className="text-[11px] md:text-[13px] font-medium truncate">使用概览</div>
                 <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
                   本地活跃与能力统计
                 </div>

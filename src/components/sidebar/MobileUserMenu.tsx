@@ -70,9 +70,9 @@ export function MobileUserMenu({
                 onCloseAll();
                 onOpenSettings();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
               <span>{isOwner ? '系统设置' : '运营策略'}</span>
             </button>
           )}
@@ -84,9 +84,9 @@ export function MobileUserMenu({
                 onCloseAll();
                 onOpenAccount();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
             >
-              <UserCog className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+              <UserCog className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
               <span>个人账户</span>
             </button>
           )}
@@ -98,9 +98,9 @@ export function MobileUserMenu({
                 onCloseAll();
                 onOpenTeam();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+              <Users className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
               <span>团队管理</span>
             </button>
           )}
@@ -147,7 +147,7 @@ export function MobileUserMenu({
                   onLogout();
                 }}
                 style={{ color: 'var(--sb-danger)' }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium hover:bg-rose-500/10 transition cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-[var(--sb-danger-soft)] transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>退出登录</span>
@@ -177,14 +177,12 @@ export function MobileUserMenu({
               <span
                 style={
                   isDemo
-                    ? undefined
+                    ? { background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }
                     : isOwner
                     ? { background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }
                     : { background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }
                 }
-                className={`px-1.5 py-0.2 rounded text-[10px] font-medium shrink-0 ${
-                  isDemo ? 'bg-amber-500/15 text-amber-500' : ''
-                }`}
+                className="px-1.5 py-0.5 rounded text-[10px] leading-none font-medium shrink-0"
               >
                 {isDemo ? '演示' : isOwner ? '主账号' : '子账号'}
               </span>

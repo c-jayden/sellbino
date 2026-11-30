@@ -264,14 +264,21 @@ export function ApprovalCard({
       </div>
 
       {!canApprove && (
-        <div className="rounded-xl px-3 py-2 text-[11px] text-amber-500 bg-amber-500/10 border border-amber-500/20 leading-relaxed">
+        <div
+          style={{
+            background: 'var(--sb-warn-soft)',
+            border: '1px solid var(--sb-warn-border)',
+            color: 'var(--sb-warn)',
+          }}
+          className="rounded-xl px-3 py-2 text-[11px] leading-relaxed"
+        >
           当前子账号为「仅查看」权限，无法批准执行店铺写操作；你可以拒绝本次提案，或联系主账号在「团队管理」中开启审批权限。
         </div>
       )}
 
       {/* 底部统一提交 */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <span className="text-[11px] text-[var(--sb-text-muted)]">
+        <span className="text-[11px] text-[var(--sb-text-muted)] tabular-nums">
           已选：批准 <strong style={{ color: 'var(--sb-success)' }}>{approvedCount}</strong> 项，拒绝{' '}
           <strong style={{ color: 'var(--sb-danger)' }}>{batch.approvals.length - approvedCount}</strong> 项
         </span>

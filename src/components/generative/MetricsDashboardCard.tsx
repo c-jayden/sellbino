@@ -79,17 +79,16 @@ export function MetricsDashboardCard({
 
   return (
     <div className="@container glass-card rounded-2xl p-4">
-      {/* 顶栏：标签 + 耗时 + 快捷筛选 */}
+      {/* 顶栏：标题 + 耗时 + 快捷筛选 */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
-          <span
-            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-            className="px-2.5 py-0.5 text-[10px] font-medium rounded-full"
-          >
+          <span className="text-xs font-semibold text-[var(--sb-text)]">
             店铺归因诊断大盘
           </span>
           {durationMs !== undefined && (
-            <span className="text-[11px] font-mono text-[var(--sb-text-subtle)]">{durationMs}ms</span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
+              {durationMs}ms
+            </span>
           )}
         </div>
 
@@ -97,9 +96,9 @@ export function MetricsDashboardCard({
         <div
           style={{
             background: 'var(--sb-pill-bg)',
-            border: '0.5px solid var(--sb-card-border)',
+            border: '1px solid var(--sb-card-border)',
           }}
-          className="inline-flex p-0.5 rounded-lg text-[10.5px]"
+          className="inline-flex p-0.5 rounded-lg text-[11px] tabular-nums"
         >
           {(
             [
@@ -316,7 +315,7 @@ function MetricCell({
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] text-[var(--sb-text-subtle)] truncate">{label}</div>
+      <div className="text-[11px] text-[var(--sb-text-subtle)] truncate">{label}</div>
       <div className="flex items-baseline gap-1.5 mt-0.5">
         <span
           style={{ color: valueColor ?? 'var(--sb-text)' }}
@@ -324,16 +323,16 @@ function MetricCell({
         >
           {value}
         </span>
-        {sub && <span className="text-[10px] text-[var(--sb-text-muted)] truncate">{sub}</span>}
+        {sub && <span className="text-[11px] text-[var(--sb-text-muted)] truncate">{sub}</span>}
       </div>
       {barPct !== undefined && (
-        <div className="h-1 w-full rounded-full bg-slate-400/15 overflow-hidden mt-1">
+        <div className="h-1 w-full rounded-full bg-[var(--sb-pill-bg)] overflow-hidden mt-1.5">
           <div
-            className="h-full rounded-full transition-all duration-500"
+            className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
             style={{
-              width: `${barPct}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, barPct / 100))})`,
               background: barColor ?? 'var(--sb-accent)',
-              opacity: 0.85,
+              opacity: 0.9,
             }}
           />
         </div>
@@ -344,8 +343,11 @@ function MetricCell({
 
 function KpiBox({ label, value, colorVar }: { label: string; value: string; colorVar?: string }) {
   return (
-    <div className="rounded-xl glass-card px-3 py-2.5">
-      <div className="text-[10.5px] text-[var(--sb-text-subtle)]">{label}</div>
+    <div
+      style={{ background: 'var(--sb-panel-bg)', border: '1px solid var(--sb-card-border)' }}
+      className="rounded-xl px-3 py-2.5"
+    >
+      <div className="text-[11px] text-[var(--sb-text-subtle)]">{label}</div>
       <div
         style={{ color: colorVar ?? 'var(--sb-text)' }}
         className="text-base font-semibold font-mono tabular-nums mt-0.5"
@@ -365,7 +367,7 @@ function StatusBadge({ status }: { status: 'healthy' | 'warning' | 'critical' })
   return (
     <span
       style={{ background: map.bg, color: map.color }}
-      className="shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+      className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-medium"
     >
       {map.label}
     </span>

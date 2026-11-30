@@ -318,22 +318,14 @@ export function TeamModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{
-          background: 'var(--sb-bg)',
-          border: '0.5px solid var(--sb-panel-border)',
-          boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
-        }}
-        className="w-full sm:w-[90vw] max-w-[880px] h-[94dvh] sm:h-[72vh] md:min-h-[500px] sm:max-h-[720px] rounded-2xl flex flex-col overflow-hidden"
+        className="sb-modal-surface w-full sm:w-[90vw] max-w-[880px] h-[94dvh] sm:h-[72vh] md:min-h-[500px] sm:max-h-[720px] rounded-2xl flex flex-col overflow-hidden"
       >
         {/* 极简顶栏 */}
         <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Users className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
+            <Users className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
             <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">团队管理</h2>
-            <span
-              style={{ background: 'var(--sb-pill-bg)' }}
-              className="px-2 py-0.5 rounded-full text-[11px] font-mono text-[var(--sb-text-subtle)]"
-            >
+            <span className="text-xs font-mono tabular-nums text-[var(--sb-text-subtle)]">
               {members.length}
             </span>
           </div>
@@ -452,7 +444,14 @@ export function TeamModal({
         )}
 
         {error && (
-          <div className="mx-4 sm:mx-7 mt-4 rounded-xl px-3.5 py-2 text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 shrink-0">
+          <div
+            style={{
+              background: 'var(--sb-danger-soft)',
+              border: '1px solid var(--sb-danger-border)',
+              color: 'var(--sb-danger)',
+            }}
+            className="mx-4 sm:mx-7 mt-4 rounded-xl px-3.5 py-2 text-xs shrink-0"
+          >
             {error}
           </div>
         )}
@@ -634,7 +633,7 @@ export function TeamModal({
                           disabled={deleteBusyId === m.id}
                           onClick={() => void handleDelete(m.id)}
                           style={{ color: 'var(--sb-danger)' }}
-                          className="px-2.5 py-1.5 sm:px-1 sm:py-0 rounded-lg bg-rose-500/10 sm:bg-transparent font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                          className="px-2.5 py-1.5 sm:px-1 sm:py-0 rounded-lg bg-[var(--sb-danger-soft)] sm:bg-transparent font-medium hover:underline disabled:opacity-50 cursor-pointer"
                         >
                           {deleteBusyId === m.id ? '移除中...' : '确认移除'}
                         </button>
@@ -657,7 +656,10 @@ export function TeamModal({
                               className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--sb-accent)] hover:bg-slate-400/10 transition cursor-pointer"
                             >
                               {isCopied ? (
-                                <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-500" />
+                                <Check
+                                  style={{ color: 'var(--sb-success)' }}
+                                  className="w-4 h-4 sm:w-3.5 sm:h-3.5"
+                                />
                               ) : (
                                 <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                               )}
@@ -707,7 +709,7 @@ export function TeamModal({
                             }}
                             aria-label="移除子账号"
                             style={{ color: 'var(--sb-danger)' }}
-                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-rose-500/10 transition cursor-pointer"
+                            className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center opacity-80 hover:opacity-100 hover:bg-[var(--sb-danger-soft)] transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
@@ -740,16 +742,14 @@ export function TeamModal({
                   const statusIndicator = (
                     <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          m.mustChangePassword ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
+                        style={{
+                          background: m.mustChangePassword ? 'var(--sb-warn)' : 'var(--sb-success)',
+                        }}
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
                       />
                       <span
-                        className={
-                          m.mustChangePassword
-                            ? 'text-amber-500'
-                            : 'text-[var(--sb-text-muted)]'
-                        }
+                        style={m.mustChangePassword ? { color: 'var(--sb-warn)' } : undefined}
+                        className={m.mustChangePassword ? undefined : 'text-[var(--sb-text-muted)]'}
                       >
                         {m.mustChangePassword ? '待改密' : '已改密'}
                       </span>

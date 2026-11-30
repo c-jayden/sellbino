@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDown, ArrowUpRight, Loader2, Sparkles } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUpRight, Loader2 } from 'lucide-react';
 import {
   ApprovalDecisionItem,
   HarnessMessage,
@@ -278,13 +278,16 @@ export function ChatPanel({
   return (
     <main className="flex-1 flex flex-col min-w-0 glass-panel rounded-2xl overflow-hidden">
       {/* 极简会话头 */}
-      <div className="h-11 shrink-0 hairline-b px-4 sm:px-5 flex items-center justify-between gap-3">
+      <div className="h-12 shrink-0 hairline-b px-4 sm:px-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           {busy && (
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] animate-pulse shrink-0" />
           )}
           {status === 'waiting_approval' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[#c99b52] animate-pulse shrink-0" />
+            <span
+              style={{ background: 'var(--sb-warn)' }}
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+            />
           )}
           <span className="text-xs font-medium text-[var(--sb-text)] truncate">{sessionTitle}</span>
           {busy && (
@@ -330,38 +333,30 @@ export function ChatPanel({
           {messages.length === 0 && (
             <div className="max-w-2xl w-full mx-auto animate-sb-enter">
               <div>
-                <div
-                  style={{ color: 'var(--sb-accent)' }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full glass-card text-[11px] sm:text-xs font-medium mb-2.5 sm:mb-4"
-                >
-                  <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>SellBino 智能运营助手</span>
-                </div>
-                <h2 className="text-xl sm:text-3xl font-semibold text-[var(--sb-text)] tracking-tight leading-snug">
-                  今天想从哪一项{' '}
-                  <span className="bg-gradient-to-r from-[#5b6f9e] via-[#7a72a1] to-[#568e96] bg-clip-text text-transparent">
-                    经营决策
-                  </span>{' '}
-                  开始？
+                <h2 className="text-xl sm:text-[28px] font-medium text-[var(--sb-text)] tracking-tight leading-snug">
+                  从库存、广告或 Listing 开始排查
                 </h2>
-                <p className="text-xs sm:text-sm text-[var(--sb-text-muted)] mt-1.5 sm:mt-2.5 leading-relaxed">
-                  直连店铺库存、广告与类目数据，所有高风险变更均由你审核确认后执行。
+                <p className="text-xs sm:text-sm text-[var(--sb-text-muted)] mt-2 leading-relaxed">
+                  直连店铺库存、在途货件与广告归因，高危变更均由你确认后执行
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 mt-4 sm:mt-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6">
                   {quickPrompts.map((item) => (
                     <button
                       key={item.label}
                       onClick={() => submitPrompt(item.prompt)}
-                      className="text-left glass-card glass-card-interactive rounded-xl sm:rounded-2xl px-3.5 py-2.5 sm:p-4 group cursor-pointer flex flex-col justify-between gap-1 sm:gap-2"
+                      className="text-left glass-card glass-card-interactive rounded-xl p-3.5 sm:p-4 group cursor-pointer flex flex-col justify-between gap-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] sm:text-sm font-medium text-[var(--sb-text)] group-hover:text-[var(--sb-accent)] transition-colors duration-200 truncate">
+                        <span className="text-[13px] sm:text-sm font-medium text-[var(--sb-text)] group-hover:text-[var(--sb-accent)] transition-colors duration-150 truncate">
                           {item.label}
                         </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-[var(--sb-text-subtle)] group-hover:text-[var(--sb-accent)] transition shrink-0" />
+                        <ArrowUpRight
+                          className="w-3.5 h-3.5 text-[var(--sb-text-subtle)] group-hover:text-[var(--sb-accent)] transition-colors duration-150 shrink-0"
+                          strokeWidth={1.75}
+                        />
                       </div>
-                      <p className="text-[11px] sm:text-xs text-[var(--sb-text-muted)] leading-snug sm:leading-relaxed line-clamp-1 sm:line-clamp-2">
+                      <p className="text-xs text-[var(--sb-text-muted)] leading-relaxed line-clamp-1 sm:line-clamp-2">
                         {item.desc}
                       </p>
                     </button>
@@ -436,10 +431,10 @@ export function ChatPanel({
         {/* 居中悬浮回底按钮 */}
         {messages.length > 0 && (
           <div
-            className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-20 transition-all duration-200 ease-out ${
+            className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-20 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               showScrollBottom
                 ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
-                : 'opacity-0 translate-y-2 scale-90 pointer-events-none'
+                : 'opacity-0 translate-y-2 scale-95 pointer-events-none'
             }`}
           >
             <Tooltip content="回到底部最新消息">
@@ -448,12 +443,7 @@ export function ChatPanel({
                 tabIndex={showScrollBottom ? 0 : -1}
                 aria-label="回到底部最新消息"
                 onClick={() => scrollToBottom(false)}
-                style={{
-                  background: 'var(--sb-bg)',
-                  border: '0.5px solid var(--sb-panel-border)',
-                  boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.32)',
-                }}
-                className="w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                className="sb-float-surface w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
               >
                 <ArrowDown className="w-4 h-4" />
               </button>
@@ -461,13 +451,13 @@ export function ChatPanel({
           </div>
         )}
 
-        {/* 移动 / 平板端右下角悬浮检查器按钮：未开聊前隐藏，首轮有输出/结束后由小到大渐显 */}
+        {/* 移动 / 平板端右下角悬浮检查器按钮：未开聊前隐藏，首轮有输出/结束后渐显 */}
         {onOpenMobileInspector && (
           <div
-            className={`lg:hidden absolute bottom-3 right-3 z-20 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+            className={`lg:hidden absolute bottom-3 right-3 z-20 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               showMobileInspectorFab
                 ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 scale-50 translate-y-2 pointer-events-none'
+                : 'opacity-0 scale-90 translate-y-2 pointer-events-none'
             }`}
           >
             <Tooltip content="执行轨迹 / 隔离沙盒 / 快照" side="left">
@@ -476,12 +466,7 @@ export function ChatPanel({
                 tabIndex={showMobileInspectorFab ? 0 : -1}
                 aria-label="打开执行轨迹与沙盒"
                 onClick={onOpenMobileInspector}
-                style={{
-                  background: 'var(--sb-bg)',
-                  border: '0.5px solid var(--sb-panel-border)',
-                  boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.36)',
-                }}
-                className="relative w-10 h-10 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                className="sb-float-surface relative w-10 h-10 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
               >
                 <Activity className="w-4 h-4" />
                 {hasInspectorActivity && (

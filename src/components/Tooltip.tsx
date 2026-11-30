@@ -124,13 +124,10 @@ export function Tooltip({
               top: coords?.top ?? -9999,
               left: coords?.left ?? -9999,
               visibility: coords ? 'visible' : 'hidden',
-              background: 'var(--sb-bg)',
               color: 'var(--sb-text)',
-              border: '0.5px solid var(--sb-panel-border)',
-              boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.35)',
               zIndex: 9999,
             }}
-            className="pointer-events-none px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap"
+            className="sb-float-surface pointer-events-none px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap"
           >
             {content}
           </div>,

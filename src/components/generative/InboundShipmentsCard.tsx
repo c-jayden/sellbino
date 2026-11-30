@@ -51,18 +51,17 @@ export function InboundShipmentsCard({
     <div className="rounded-2xl glass-card p-4">
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
-          <Truck style={{ color: 'var(--sb-accent)' }} className="w-4 h-4 shrink-0" />
-          <span
-            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-            className="px-2.5 py-0.5 text-[10px] font-medium rounded-full"
-          >
+          <Truck className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
+          <span className="text-xs font-semibold text-[var(--sb-text)]">
             FBA 在途货件入仓进度
           </span>
           {durationMs !== undefined && (
-            <span className="text-[11px] font-mono text-[var(--sb-text-subtle)]">{durationMs}ms</span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
+              {durationMs}ms
+            </span>
           )}
         </div>
-        <span className="text-[11px] text-[var(--sb-text-muted)] shrink-0">
+        <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-muted)] shrink-0">
           共 {data.shipmentCount} 票活跃货件
         </span>
       </div>
@@ -152,20 +151,20 @@ export function InboundShipmentsCard({
                     return (
                       <div key={st.key} className="space-y-1">
                         <div
-                          className="h-1 rounded-full transition-all"
+                          className="h-1 rounded-full transition-colors duration-200"
                           style={{
                             background: reached
                               ? stageIdx >= 4
                                 ? 'var(--sb-success)'
                                 : 'var(--sb-accent)'
-                              : 'rgba(148, 163, 184, 0.18)',
+                              : 'var(--sb-pill-bg)',
                             opacity: reached ? (current ? 1 : 0.72) : 1,
                           }}
                         />
                         <div
-                          className={`text-[9.5px] text-center truncate ${
+                          className={`text-[11px] text-center truncate ${
                             current
-                              ? 'text-[var(--sb-text)] font-semibold'
+                              ? 'text-[var(--sb-text)] font-medium'
                               : reached
                                 ? 'text-[var(--sb-text-muted)]'
                                 : 'text-[var(--sb-text-subtle)]'

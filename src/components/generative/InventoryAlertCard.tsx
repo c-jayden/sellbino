@@ -28,16 +28,19 @@ export function InventoryAlertCard({ data }: { data: InventoryResult }) {
   return (
     <div className="rounded-2xl glass-card p-4">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Package style={{ color: 'var(--sb-warn)' }} className="w-4 h-4 shrink-0" />
-          <span
-            style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
-            className="px-2.5 py-0.5 text-[10px] font-medium rounded-full"
-          >
-            FBA 断货风险雷达（预警线 {data.thresholdDays} 天）
+        <div className="flex items-center gap-2 min-w-0">
+          <Package className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
+          <span className="text-xs font-semibold text-[var(--sb-text)] truncate">
+            FBA 断货风险雷达
+          </span>
+          <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0">
+            预警线 {data.thresholdDays} 天
           </span>
         </div>
-        <span style={{ color: 'var(--sb-danger)' }} className="text-[11px] font-medium shrink-0">
+        <span
+          style={{ color: 'var(--sb-danger)' }}
+          className="text-[11px] font-mono tabular-nums font-medium shrink-0"
+        >
           {data.atRiskCount} 个 SKU 预警
         </span>
       </div>
@@ -82,9 +85,9 @@ export function InventoryAlertCard({ data }: { data: InventoryResult }) {
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div className="grid grid-cols-3 gap-2 text-xs">
                 <div className="min-w-0">
-                  <span className="text-[10px] text-[var(--sb-text-subtle)] block">FBA 可售</span>
+                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">FBA 可售</span>
                   <strong
                     style={{ color: isCritical ? 'var(--sb-danger)' : 'var(--sb-text)' }}
                     className="font-mono tabular-nums whitespace-nowrap"
@@ -93,13 +96,13 @@ export function InventoryAlertCard({ data }: { data: InventoryResult }) {
                   </strong>
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] text-[var(--sb-text-subtle)] block">在途 / 日均</span>
-                  <span className="font-mono tabular-nums text-[var(--sb-text)] whitespace-nowrap text-[10.5px] sm:text-[11px]">
+                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">在途 / 日均</span>
+                  <span className="font-mono tabular-nums text-[var(--sb-text)] whitespace-nowrap text-[11px]">
                     {item.inboundStock}件 · {item.dailyUnits}/天
                   </span>
                 </div>
                 <div className="text-right min-w-0">
-                  <span className="text-[10px] text-[var(--sb-text-subtle)] block">建议补货</span>
+                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">建议补货</span>
                   <strong style={{ color: 'var(--sb-success)' }} className="font-mono tabular-nums whitespace-nowrap">
                     +{item.recommendedRestock} 件
                   </strong>

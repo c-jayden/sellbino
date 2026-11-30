@@ -49,11 +49,20 @@ export function ModelListView({
       <div className="flex-1 px-4 sm:px-8 py-4 sm:py-6 overflow-y-auto space-y-3">
         {statusMsg && (
           <div
-            className={`rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2 ${
+            style={
               statusMsg.type === 'ok'
-                ? 'text-emerald-500 bg-emerald-500/10 border border-emerald-500/20'
-                : 'text-rose-500 bg-rose-500/10 border border-rose-500/20'
-            }`}
+                ? {
+                    background: 'var(--sb-success-soft)',
+                    border: '1px solid var(--sb-success-border)',
+                    color: 'var(--sb-success)',
+                  }
+                : {
+                    background: 'var(--sb-danger-soft)',
+                    border: '1px solid var(--sb-danger-border)',
+                    color: 'var(--sb-danger)',
+                  }
+            }
+            className="rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
           >
             {statusMsg.type === 'ok' && <Check className="w-3.5 h-3.5 shrink-0" />}
             <span>{statusMsg.text}</span>
@@ -91,12 +100,21 @@ export function ModelListView({
                       内置演示
                     </span>
                   ) : m.hasApiKey ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-500 text-[10px] font-medium shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span
+                      style={{ background: 'var(--sb-success-soft)', color: 'var(--sb-success)' }}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium shrink-0"
+                    >
+                      <span
+                        style={{ background: 'var(--sb-success)' }}
+                        className="w-1.5 h-1.5 rounded-full"
+                      />
                       Key 已保存
                     </span>
                   ) : (
-                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-500 text-[10px] font-medium shrink-0">
+                    <span
+                      style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
+                      className="px-1.5 py-0.5 rounded-md text-[11px] font-medium shrink-0"
+                    >
                       未填 Key
                     </span>
                   )}
@@ -137,7 +155,8 @@ export function ModelListView({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onConfirmDelete(m)}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-500 text-white text-[11px] font-medium hover:bg-rose-600 disabled:opacity-50 transition cursor-pointer"
+                        style={{ background: 'var(--sb-danger)' }}
+                        className="px-2.5 py-1.5 rounded-lg text-white text-[11px] font-medium hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
                       >
                         {isBusy ? '删除中...' : '确认删除'}
                       </button>
@@ -155,7 +174,7 @@ export function ModelListView({
                       disabled={isBusy}
                       onClick={() => onRequestDelete(m.id)}
                       style={{ color: 'var(--sb-danger)' }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-rose-500/10 disabled:opacity-50 transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-[var(--sb-danger-soft)] disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>删除</span>

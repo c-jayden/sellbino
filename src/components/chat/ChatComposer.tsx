@@ -315,16 +315,18 @@ export function ChatComposer({
           {slashMenuOpen && (
             <div
               onMouseDown={(e) => e.preventDefault()}
-              style={{
-                background: 'var(--sb-bg)',
-                border: '0.5px solid var(--sb-panel-border)',
-                boxShadow: '0 16px 40px -12px rgba(0, 0, 0, 0.28)',
-              }}
-              className="absolute left-0 right-0 bottom-full mb-2 rounded-2xl p-1.5 z-40 max-h-72 overflow-y-auto animate-sb-enter"
+              className="sb-float-surface absolute left-0 right-0 bottom-full mb-2 rounded-xl p-1.5 z-40 max-h-72 overflow-y-auto animate-sb-enter"
             >
-              <div className="px-2.5 py-1 flex items-center justify-between text-[10px] text-[var(--sb-text-subtle)]">
+              <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
                 <span>快捷指令</span>
-                <span className="hidden sm:inline">↑↓ 选择 · Enter 执行 · Esc 关闭</span>
+                <span className="hidden sm:inline-flex items-center gap-1.5">
+                  <kbd className="sb-kbd">↑↓</kbd>
+                  <span>选择</span>
+                  <kbd className="sb-kbd">Enter</kbd>
+                  <span>执行</span>
+                  <kbd className="sb-kbd">Esc</kbd>
+                  <span>关闭</span>
+                </span>
               </div>
               <div className="space-y-0.5 mt-0.5">
                 {filteredSlashCommands.map((item, idx) => {
@@ -341,13 +343,13 @@ export function ChatComposer({
                         e.preventDefault();
                         executeSlashCommand(item);
                       }}
-                      style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-                      className="w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 cursor-pointer"
+                      style={active ? { background: 'var(--sb-pill-bg)' } : undefined}
+                      className="w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
-                          style={{ background: 'var(--sb-accent-soft)' }}
-                          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                          style={{ background: 'var(--sb-pill-bg)' }}
+                          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
                         >
                           {item.icon}
                         </div>
@@ -372,7 +374,7 @@ export function ChatComposer({
             </div>
           )}
 
-          <div className="rounded-2xl hairline-input px-3.5 pt-2.5 pb-2 transition-all duration-200">
+          <div className="rounded-xl hairline-input px-3.5 pt-2.5 pb-2">
             <div className="flex items-end gap-2 pb-2">
               <textarea
                 ref={textareaRef}
@@ -394,10 +396,10 @@ export function ChatComposer({
                 onKeyDown={handleComposerKeyDown}
                 placeholder={
                   busy
-                    ? 'AI 处理中，Enter 排队，⌘+Enter 引导，输入 / 可使用指令'
+                    ? '处理中，Enter 排队 · ⌘+Enter 引导 · / 调出指令'
                     : hasPendingApproval
                     ? '高危操作待审批，请先在上方确认'
-                    : '随便问点什么，输入 / 可使用指令'
+                    : '输入 SKU、ASIN 或运营问题，输入 / 调出指令'
                 }
                 className="flex-1 bg-transparent text-sm leading-6 text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none resize-none max-h-32 overflow-y-auto py-0.5"
               />
@@ -409,10 +411,10 @@ export function ChatComposer({
                     aria-label="停止生成"
                     style={{
                       background: 'var(--sb-pill-bg)',
-                      border: '0.5px solid var(--sb-card-border)',
+                      border: '1px solid var(--sb-card-border)',
                       color: 'var(--sb-text)',
                     }}
-                    className="w-7 h-7 rounded-xl hover:opacity-85 flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0"
+                    className="w-7 h-7 rounded-lg hover:opacity-85 flex items-center justify-center transition-[opacity,background-color] duration-150 cursor-pointer shrink-0"
                   >
                     <Square className="w-3 h-3 fill-current" />
                   </button>
@@ -427,10 +429,10 @@ export function ChatComposer({
                         aria-label="停止当前生成"
                         style={{
                           background: 'var(--sb-pill-bg)',
-                          border: '0.5px solid var(--sb-card-border)',
+                          border: '1px solid var(--sb-card-border)',
                           color: 'var(--sb-text-muted)',
                         }}
-                        className="w-7 h-7 rounded-xl hover:text-[var(--sb-text)] flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0"
+                        className="w-7 h-7 rounded-lg hover:text-[var(--sb-text)] flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0"
                       >
                         <Square className="w-2.5 h-2.5 fill-current" />
                       </button>
@@ -443,7 +445,7 @@ export function ChatComposer({
                       onClick={() => handleSubmit(false)}
                       aria-label={busy ? '加入待发队列' : '发送'}
                       style={{ background: 'var(--sb-accent)' }}
-                      className="w-7 h-7 rounded-xl hover:opacity-90 text-white flex items-center justify-center transition-all duration-200 disabled:opacity-30 cursor-pointer shrink-0"
+                      className="w-7 h-7 rounded-lg hover:opacity-90 text-white flex items-center justify-center transition-opacity duration-150 disabled:opacity-30 cursor-pointer shrink-0"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
@@ -453,7 +455,7 @@ export function ChatComposer({
             </div>
 
             <div
-              style={{ borderTop: '0.5px solid var(--sb-divider)' }}
+              style={{ borderTop: '1px solid var(--sb-divider)' }}
               className="flex items-center justify-end pt-1.5 gap-2"
             >
               <TokenRingIndicator
@@ -469,21 +471,14 @@ export function ChatComposer({
                 <button
                   type="button"
                   onClick={() => setModelMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-400/10 text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[var(--sb-pill-bg)] text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
                 >
                   <span className="font-medium">{activeModel.label || activeModel.modelName}</span>
                   <ChevronDown className="w-3 h-3 opacity-70" />
                 </button>
 
                 {modelMenuOpen && (
-                  <div
-                    style={{
-                      background: 'var(--sb-bg)',
-                      border: '0.5px solid var(--sb-panel-border)',
-                      boxShadow: '0 10px 30px -8px rgba(15, 23, 42, 0.18)',
-                    }}
-                    className="absolute right-0 bottom-8 z-30 w-48 rounded-xl p-1"
-                  >
+                  <div className="sb-float-surface absolute right-0 bottom-8 z-30 w-52 rounded-xl p-1 animate-sb-enter">
                     {models.map((m) => {
                       const selected = m.id === activeModel.id;
                       return (
@@ -499,12 +494,12 @@ export function ChatComposer({
                               ? { background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }
                               : undefined
                           }
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] transition flex items-center justify-between cursor-pointer ${
-                            selected ? 'font-medium' : 'text-[var(--sb-text)] hover:bg-slate-400/10'
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between cursor-pointer ${
+                            selected ? 'font-medium' : 'text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
                           }`}
                         >
                           <span className="truncate">{m.label || m.modelName}</span>
-                          <span className="text-[10px] opacity-60 font-mono ml-2">
+                          <span className="text-[11px] opacity-65 font-mono tabular-nums ml-2">
                             {Math.round(m.tokenBudget / 1000)}k
                           </span>
                         </button>
@@ -519,10 +514,10 @@ export function ChatComposer({
                             setModelMenuOpen(false);
                             onOpenSettings();
                           }}
-                          className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                          className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
                         >
-                          <SlidersHorizontal className="w-3 h-3" />
-                          管理模型列表...
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          管理模型列表
                         </button>
                       </>
                     )}

@@ -4,12 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
-  Calendar,
   Loader2,
-  Radar,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { notifyUnauthorized } from '@/hooks/useAuth';
@@ -136,7 +132,14 @@ export function UsageOverviewTab() {
       {/* 主体统计区 */}
       <div className="flex-1 px-4 sm:px-8 py-4 sm:py-6 overflow-y-auto space-y-5">
         {error && (
-          <div className="rounded-xl px-3.5 py-2.5 text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20">
+          <div
+            style={{
+              background: 'var(--sb-danger-soft)',
+              border: '1px solid var(--sb-danger-border)',
+              color: 'var(--sb-danger)',
+            }}
+            className="rounded-xl px-3.5 py-2.5 text-xs"
+          >
             {error}
           </div>
         )}
@@ -149,68 +152,56 @@ export function UsageOverviewTab() {
         ) : (
           data && (
             <>
-              {/* 4 张核心 KPI 卡片 */}
+              {/* 4 张核心 KPI 卡片（纯数字与事实，不堆叠装饰图标） */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="glass-card rounded-2xl p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
-                    <span>活跃天数</span>
-                    <Calendar className="w-3.5 h-3.5 opacity-70" />
-                  </div>
+                <div className="glass-card rounded-xl p-4">
+                  <div className="text-xs text-[var(--sb-text-muted)]">活跃天数</div>
                   <div className="mt-2 flex items-baseline gap-1">
-                    <span className="text-xl sm:text-2xl font-semibold text-[var(--sb-text)] tabular-nums">
+                    <span className="text-2xl font-medium text-[var(--sb-text)] font-mono tabular-nums">
                       {data.activeDays}
                     </span>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)]">天</span>
+                    <span className="text-xs text-[var(--sb-text-subtle)]">天</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-[var(--sb-text-subtle)]">
-                    统计周期内有诊断或巡检记录
+                  <div className="mt-1.5 text-[11px] text-[var(--sb-text-subtle)]">
+                    周期内有诊断或巡检记录
                   </div>
                 </div>
 
-                <div className="glass-card rounded-2xl p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
-                    <span>AI 对话轮次</span>
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--sb-accent)] opacity-80" />
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-1.5">
-                    <span className="text-xl sm:text-2xl font-semibold text-[var(--sb-text)] tabular-nums">
+                <div className="glass-card rounded-xl p-4">
+                  <div className="text-xs text-[var(--sb-text-muted)]">AI 对话轮次</div>
+                  <div className="mt-2 flex items-baseline gap-1">
+                    <span className="text-2xl font-medium text-[var(--sb-text)] font-mono tabular-nums">
                       {data.chatTurns}
                     </span>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)]">次</span>
+                    <span className="text-xs text-[var(--sb-text-subtle)]">次</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-[var(--sb-text-subtle)] font-mono">
-                    调用工具 {data.toolCallsCount} 次 · {formatTokensShort(data.totalTokens)} Tokens
+                  <div className="mt-1.5 text-[11px] text-[var(--sb-text-subtle)] font-mono tabular-nums">
+                    工具 {data.toolCallsCount} 次 · {formatTokensShort(data.totalTokens)} Tokens
                   </div>
                 </div>
 
-                <div className="glass-card rounded-2xl p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
-                    <span>巡检发现异常</span>
-                    <Radar className="w-3.5 h-3.5 text-[var(--sb-warn)] opacity-85" />
-                  </div>
+                <div className="glass-card rounded-xl p-4">
+                  <div className="text-xs text-[var(--sb-text-muted)]">巡检发现异常</div>
                   <div className="mt-2 flex items-baseline gap-1">
-                    <span className="text-xl sm:text-2xl font-semibold text-[var(--sb-text)] tabular-nums">
+                    <span className="text-2xl font-medium text-[var(--sb-text)] font-mono tabular-nums">
                       {data.patrolAnomalies}
                     </span>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)]">项</span>
+                    <span className="text-xs text-[var(--sb-text-subtle)]">项</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-[var(--sb-text-subtle)]">
+                  <div className="mt-1.5 text-[11px] text-[var(--sb-text-subtle)] tabular-nums">
                     累计执行巡检 {data.patrolRunsCount} 次
                   </div>
                 </div>
 
-                <div className="glass-card rounded-2xl p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between text-[11px] text-[var(--sb-text-subtle)]">
-                    <span>高危操作审批</span>
-                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--sb-success)] opacity-85" />
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-1.5">
-                    <span className="text-xl sm:text-2xl font-semibold text-[var(--sb-text)] tabular-nums">
+                <div className="glass-card rounded-xl p-4">
+                  <div className="text-xs text-[var(--sb-text-muted)]">高危操作审批</div>
+                  <div className="mt-2 flex items-baseline gap-1">
+                    <span className="text-2xl font-medium text-[var(--sb-text)] font-mono tabular-nums">
                       {data.approvalsApproved + data.approvalsRejected}
                     </span>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)]">项</span>
+                    <span className="text-xs text-[var(--sb-text-subtle)]">项</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-[var(--sb-text-subtle)]">
+                  <div className="mt-1.5 text-[11px] text-[var(--sb-text-subtle)] tabular-nums">
                     批准 {data.approvalsApproved} · 拒绝 {data.approvalsRejected}
                   </div>
                 </div>
@@ -219,13 +210,13 @@ export function UsageOverviewTab() {
               {/* 下半区：高频能力排行 + 团队成员活跃度 */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* 高频能力排行 */}
-                <div className="glass-card rounded-2xl p-4 space-y-3">
+                <div className="glass-card rounded-xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[var(--sb-text)]">
-                      <BarChart3 className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+                    <div className="flex items-center gap-2 text-xs font-medium text-[var(--sb-text)]">
+                      <BarChart3 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
                       <span>高频诊断与执行能力</span>
                     </div>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)] font-mono">
+                    <span className="text-[11px] text-[var(--sb-text-subtle)] font-mono tabular-nums">
                       共 {data.toolCallsCount} 次
                     </span>
                   </div>
@@ -242,7 +233,7 @@ export function UsageOverviewTab() {
                           <div key={item.key} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
                               <span className="text-[var(--sb-text)] truncate">{item.label}</span>
-                              <span className="text-[11px] font-mono text-[var(--sb-text-muted)] shrink-0 ml-2">
+                              <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-muted)] shrink-0 ml-2">
                                 {item.count} 次
                               </span>
                             </div>
@@ -252,10 +243,10 @@ export function UsageOverviewTab() {
                             >
                               <div
                                 style={{
-                                  width: `${pct}%`,
+                                  transform: `scaleX(${pct / 100})`,
                                   background: 'var(--sb-accent)',
                                 }}
-                                className="h-full rounded-full transition-all duration-300"
+                                className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                               />
                             </div>
                           </div>
@@ -266,13 +257,13 @@ export function UsageOverviewTab() {
                 </div>
 
                 {/* 团队成员活跃分布 */}
-                <div className="glass-card rounded-2xl p-4 space-y-3">
+                <div className="glass-card rounded-xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[var(--sb-text)]">
-                      <Users className="w-3.5 h-3.5 text-[var(--sb-accent)]" />
+                    <div className="flex items-center gap-2 text-xs font-medium text-[var(--sb-text)]">
+                      <Users className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
                       <span>团队成员活跃度</span>
                     </div>
-                    <span className="text-[11px] text-[var(--sb-text-subtle)]">
+                    <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
                       {data.members.length} 位成员
                     </span>
                   </div>

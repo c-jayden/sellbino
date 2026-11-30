@@ -116,7 +116,10 @@ export function MessageItem({
         }
       >
         {msg.isSelfHeal && (
-          <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#c47a7a]/12 text-[#c47a7a] text-[10px] font-medium mb-2">
+          <div
+            style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium mb-2"
+          >
             <Zap className="w-3 h-3" />
             Sandbox Self-Healing 自动修复轮次
           </div>
@@ -272,8 +275,13 @@ export function MessageItem({
                 >
                   {copiedActionKey === plainCopyKey ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      <span className="sm:hidden text-[10px] text-emerald-500 font-medium">已复制</span>
+                      <Check style={{ color: 'var(--sb-success)' }} className="w-3.5 h-3.5" />
+                      <span
+                        style={{ color: 'var(--sb-success)' }}
+                        className="sm:hidden text-[11px] font-medium"
+                      >
+                        已复制
+                      </span>
                     </>
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
@@ -287,12 +295,17 @@ export function MessageItem({
                     type="button"
                     aria-label="复制 Markdown"
                     onClick={() => onCopy(mdCopyKey, msg.content)}
-                    className="h-6 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                    className="h-6 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
                   >
                     {copiedActionKey === mdCopyKey ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
-                        <span className="sm:hidden text-[10px] text-emerald-500 font-medium">已复制 MD</span>
+                        <Check style={{ color: 'var(--sb-success)' }} className="w-3.5 h-3.5" />
+                        <span
+                          style={{ color: 'var(--sb-success)' }}
+                          className="sm:hidden text-[11px] font-medium"
+                        >
+                          已复制 MD
+                        </span>
                       </>
                     ) : (
                       <FileCode2 className="w-3.5 h-3.5" />
@@ -315,7 +328,7 @@ export function MessageItem({
           )}
 
           {timeText && (
-            <span className="font-mono px-0.5 opacity-75 md:opacity-0 md:group-hover:opacity-80 [@media(hover:none)]:opacity-75 transition-opacity duration-150 select-none">
+            <span className="font-mono tabular-nums px-0.5 opacity-75 md:opacity-0 md:group-hover:opacity-80 [@media(hover:none)]:opacity-75 transition-opacity duration-150 select-none">
               {timeText}
             </span>
           )}

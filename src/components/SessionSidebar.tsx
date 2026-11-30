@@ -128,11 +128,11 @@ export function SessionSidebar({
 
   const renderSessionList = (isMobileDrawer: boolean) => (
     <>
-      <div className="h-11 shrink-0 hairline-b px-3 flex items-center justify-between gap-2">
+      <div className="h-12 shrink-0 hairline-b px-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-xs font-medium text-[var(--sb-text-muted)]">会话历史</span>
           {isMobileDrawer && sessions.length > 0 && (
-            <span className="text-[10px] text-[var(--sb-text-subtle)] truncate">· 长按管理</span>
+            <span className="text-[11px] text-[var(--sb-text-subtle)] truncate">· 长按管理</span>
           )}
         </div>
         <div className="flex items-center gap-1">
@@ -245,14 +245,14 @@ export function SessionSidebar({
               style={
                 active
                   ? {
-                      background: 'var(--sb-pill-active-bg)',
-                      border: '0.5px solid var(--sb-card-border)',
+                      background: 'var(--sb-card-bg)',
+                      border: '1px solid var(--sb-card-border)',
                     }
-                  : undefined
+                  : { border: '1px solid transparent' }
               }
-              className={`group relative rounded-xl px-3 sm:px-2.5 transition cursor-pointer flex items-center justify-between gap-2 ${
-                isMobileDrawer ? 'py-3 select-none active:scale-[0.985]' : 'py-2'
-              } ${active ? '' : 'hover:bg-slate-400/10'}`}
+              className={`group relative rounded-lg px-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                isMobileDrawer ? 'py-2.5 select-none active:scale-[0.985]' : 'py-2'
+              } ${active ? '' : 'hover:bg-[var(--sb-pill-bg)]'}`}
             >
               <div className="min-w-0 flex-1">
                 {isEditing ? (
@@ -349,12 +349,7 @@ export function SessionSidebar({
                 <div
                   data-session-menu="true"
                   onClick={(e) => e.stopPropagation()}
-                  style={{
-                    background: 'var(--sb-bg)',
-                    border: '0.5px solid var(--sb-panel-border)',
-                    boxShadow: '0 10px 28px -8px rgba(15, 23, 42, 0.22)',
-                  }}
-                  className="absolute right-2 top-8 z-30 w-32 rounded-xl p-1 animate-sb-enter"
+                  className="sb-float-surface absolute right-2 top-8 z-30 w-32 rounded-xl p-1 animate-sb-enter"
                 >
                   <button
                     type="button"
@@ -363,9 +358,9 @@ export function SessionSidebar({
                       setEditingId(s.id);
                       setEditingDraft(s.title);
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
                   >
-                    <Pencil className="w-3 h-3 opacity-75" />
+                    <Pencil className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                     重命名
                   </button>
                   <button
@@ -374,9 +369,9 @@ export function SessionSidebar({
                       setOpenMenuId(null);
                       onDuplicate(s.id);
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
                   >
-                    <Copy className="w-3 h-3 opacity-75" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />
                     复制副本
                   </button>
                   <div className="my-1 hairline-b" />
@@ -387,11 +382,11 @@ export function SessionSidebar({
                       setPendingDelete({ id: s.id, title: s.title, rect });
                     }}
                     style={{ color: 'var(--sb-danger)' }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-rose-500/10 transition cursor-pointer ${
-                      pendingDelete?.id === s.id ? 'bg-rose-500/10' : ''
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--sb-danger-soft)] transition-colors cursor-pointer ${
+                      pendingDelete?.id === s.id ? 'bg-[var(--sb-danger-soft)]' : ''
                     }`}
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                     删除会话
                   </button>
                 </div>
@@ -515,7 +510,7 @@ export function SessionSidebar({
 
   return (
     <>
-      <aside className="hidden md:flex w-56 shrink-0 flex-col glass-panel rounded-2xl overflow-hidden transition-all duration-200">
+      <aside className="hidden md:flex w-60 shrink-0 flex-col glass-panel rounded-2xl overflow-hidden">
         {renderSessionList(false)}
       </aside>
       {mobileDrawer}

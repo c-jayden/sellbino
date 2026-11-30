@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Copy, Search, Sparkles } from 'lucide-react';
+import { Check, Copy, Search } from 'lucide-react';
 import type { SearchTermRow } from '@/lib/db/reports-cache-db';
 
 export interface SearchTermsResult {
@@ -54,23 +54,23 @@ export function SearchTermsCard({
       {/* 顶栏 */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
-          <Search style={{ color: 'var(--sb-accent)' }} className="w-4 h-4 shrink-0" />
-          <span
-            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-            className="px-2.5 py-0.5 text-[10px] font-medium rounded-full"
-          >
+          <Search className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
+          <span className="text-xs font-semibold text-[var(--sb-text)]">
             广告搜索词诊断
           </span>
           {data.filteredBy && (
             <span
               title={data.filteredBy}
-              className="px-2 py-0.5 text-[10px] rounded-full bg-slate-400/10 text-[var(--sb-text-muted)] max-w-[180px] truncate"
+              style={{ background: 'var(--sb-pill-bg)' }}
+              className="px-2 py-0.5 text-[11px] rounded-md text-[var(--sb-text-muted)] max-w-[180px] truncate"
             >
               筛选：{data.filteredBy}
             </span>
           )}
           {durationMs !== undefined && (
-            <span className="text-[11px] font-mono text-[var(--sb-text-subtle)]">{durationMs}ms</span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
+              {durationMs}ms
+            </span>
           )}
         </div>
 
@@ -78,9 +78,9 @@ export function SearchTermsCard({
           <div
             style={{
               background: 'var(--sb-pill-bg)',
-              border: '0.5px solid var(--sb-card-border)',
+              border: '1px solid var(--sb-card-border)',
             }}
-            className="inline-flex p-0.5 rounded-lg text-[10.5px]"
+            className="inline-flex p-0.5 rounded-lg text-[11px] tabular-nums"
           >
             <button
               type="button"
@@ -139,36 +139,39 @@ export function SearchTermsCard({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {tab === 'converting' && (
-                    <Sparkles style={{ color: 'var(--sb-success)' }} className="w-3 h-3 shrink-0" />
+                    <span
+                      style={{ background: 'var(--sb-success)' }}
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                    />
                   )}
                   <span title={r.searchTerm} className="font-medium text-[var(--sb-text)] truncate">
                     {r.searchTerm}
                   </span>
                 </div>
-                <div className="text-[10px] text-[var(--sb-text-subtle)] truncate mt-0.5">
+                <div className="text-[11px] text-[var(--sb-text-subtle)] truncate mt-0.5">
                   {r.campaignName || r.campaignId}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 font-mono tabular-nums text-[11px] pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-400/10">
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 font-mono tabular-nums text-[11px] pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--sb-divider)]">
                 <div className="text-right">
-                  <div className="text-[9.5px] text-[var(--sb-text-subtle)] font-sans">花费</div>
+                  <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">花费</div>
                   <span style={{ color: tab === 'wasted' ? 'var(--sb-danger)' : 'var(--sb-text)' }}>
                     ${r.spend.toFixed(2)}
                   </span>
                 </div>
                 <div className="text-right">
-                  <div className="text-[9.5px] text-[var(--sb-text-subtle)] font-sans">点击</div>
+                  <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">点击</div>
                   <span className="text-[var(--sb-text-muted)]">{r.clicks}</span>
                 </div>
                 {tab === 'converting' && (
                   <>
                     <div className="text-right">
-                      <div className="text-[9.5px] text-[var(--sb-text-subtle)] font-sans">归因</div>
+                      <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">归因</div>
                       <span style={{ color: 'var(--sb-success)' }}>${r.sales.toFixed(2)}</span>
                     </div>
                     <div className="text-right w-12">
-                      <div className="text-[9.5px] text-[var(--sb-text-subtle)] font-sans">ACOS</div>
+                      <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">ACOS</div>
                       <span className="text-[var(--sb-text)]">{r.acos ?? 0}%</span>
                     </div>
                   </>

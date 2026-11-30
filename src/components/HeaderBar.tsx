@@ -103,15 +103,9 @@ export function HeaderBar({
         {/* 移动端居中、桌面端居左的品牌 Logo */}
         <div className="flex items-center gap-2 absolute left-1/2 -translate-x-1/2 md:static md:translate-x-0">
           <SellBinoLogo className="w-5 h-5 text-[var(--sb-text)] shrink-0" />
-          <h1 className="text-sm font-bold tracking-tight text-[var(--sb-text)] whitespace-nowrap">
+          <h1 className="text-[15px] font-semibold tracking-tight text-[var(--sb-text)] whitespace-nowrap">
             SellBino
           </h1>
-          <span
-            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-            className="hidden md:inline-flex px-2 py-0.5 text-[10px] font-medium rounded-full shrink-0"
-          >
-            AI 运营
-          </span>
         </div>
       </div>
 
@@ -151,29 +145,25 @@ export function HeaderBar({
             onClick={() => setMenuOpen((v) => !v)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text)] transition cursor-pointer"
           >
-            <UserIcon className="w-3.5 h-3.5 text-[var(--sb-accent)] shrink-0" />
+            <UserIcon className="w-3.5 h-3.5 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
             <span className="max-w-[100px] truncate">{user.displayName}</span>
             {isDemo && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-500 text-[10px] font-medium">
+              <span
+                style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
+                className="px-1.5 py-0.5 rounded text-[11px] leading-none font-medium"
+              >
                 演示
               </span>
             )}
             <ChevronDown
-              className={`w-3 h-3 text-[var(--sb-text-subtle)] transition-transform duration-150 ${
+              className={`w-3.5 h-3.5 text-[var(--sb-text-subtle)] transition-transform duration-150 ${
                 menuOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
 
           {menuOpen && (
-            <div
-              style={{
-                background: 'var(--sb-bg)',
-                border: '0.5px solid var(--sb-panel-border)',
-                boxShadow: '0 16px 40px -12px rgba(0, 0, 0, 0.36)',
-              }}
-              className="absolute right-0 top-10 w-56 rounded-xl p-1.5 z-50 animate-sb-enter"
-            >
+            <div className="sb-float-surface absolute right-0 top-10 w-56 rounded-xl p-1.5 z-50 animate-sb-enter">
               {/* 紧凑身份头：首字母徽章 + 名称/角色 + @username */}
               <div className="flex items-center gap-2.5 px-2 py-2">
                 <div
@@ -302,7 +292,7 @@ export function HeaderBar({
                   onLogout();
                 }}
                 style={{ color: 'var(--sb-danger)' }}
-                className="w-full h-8 flex items-center gap-2.5 px-2 rounded-lg text-xs font-medium hover:bg-rose-500/10 transition-colors cursor-pointer"
+                className="w-full h-8 flex items-center gap-2.5 px-2 rounded-lg text-xs font-medium hover:bg-[var(--sb-danger-soft)] transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span>退出登录</span>

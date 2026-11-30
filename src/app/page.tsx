@@ -201,9 +201,9 @@ export default function SellBinoWorkspace() {
                   setRightCollapsed(false);
                 }}
                 aria-label="查看执行轨迹"
-                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-accent)] cursor-pointer"
+                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer"
               >
-                <Activity className="w-4 h-4" />
+                <Activity className="w-4 h-4" strokeWidth={1.75} />
                 {session.traces.length > 0 && (
                   <span
                     style={{ background: 'var(--sb-accent)' }}
@@ -220,30 +220,33 @@ export default function SellBinoWorkspace() {
                   setRightCollapsed(false);
                 }}
                 aria-label="查看隔离沙盒"
-                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-teal-500 cursor-pointer"
+                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer"
               >
-                <Code2 className="w-4 h-4" />
+                <Code2 className="w-4 h-4" strokeWidth={1.75} />
                 {session.artifact && (
-                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-teal-500" />
+                  <span
+                    style={{ background: 'var(--sb-accent)' }}
+                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
+                  />
                 )}
               </button>
             </Tooltip>
           </div>
         ) : (
           <aside className="w-[36%] max-w-[520px] min-w-[330px] hidden lg:flex flex-col glass-panel rounded-2xl overflow-hidden">
-            <div className="h-11 shrink-0 hairline-b px-2.5 flex items-center justify-between gap-1">
+            <div className="h-12 shrink-0 hairline-b px-3 flex items-center justify-between gap-1">
               <div className="flex items-center gap-1 min-w-0">
                 <TabButton
                   active={rightTab === 'trace'}
                   onClick={() => setRightTab('trace')}
-                  icon={<Activity className="w-3.5 h-3.5 text-[var(--sb-accent)]" />}
+                  icon={<Activity className="w-3.5 h-3.5" strokeWidth={1.75} />}
                   label="执行轨迹"
                   count={session.traces.length}
                 />
                 <TabButton
                   active={rightTab === 'sandbox'}
                   onClick={() => setRightTab('sandbox')}
-                  icon={<Code2 className="w-3.5 h-3.5 text-teal-500" />}
+                  icon={<Code2 className="w-3.5 h-3.5" strokeWidth={1.75} />}
                   label="隔离沙盒"
                   dot={Boolean(session.artifact)}
                 />
@@ -254,9 +257,9 @@ export default function SellBinoWorkspace() {
                   type="button"
                   onClick={() => setRightCollapsed(true)}
                   aria-label="收起右侧面板"
-                  className="p-1.5 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer shrink-0"
                 >
-                  <PanelRightClose className="w-3.5 h-3.5" />
+                  <PanelRightClose className="w-4 h-4" strokeWidth={1.75} />
                 </button>
               </Tooltip>
             </div>
@@ -304,14 +307,14 @@ export default function SellBinoWorkspace() {
                   <TabButton
                     active={rightTab === 'trace'}
                     onClick={() => setRightTab('trace')}
-                    icon={<Activity className="w-3.5 h-3.5 text-[var(--sb-accent)]" />}
+                    icon={<Activity className="w-3.5 h-3.5" strokeWidth={1.75} />}
                     label="执行轨迹"
                     count={session.traces.length}
                   />
                   <TabButton
                     active={rightTab === 'sandbox'}
                     onClick={() => setRightTab('sandbox')}
-                    icon={<Code2 className="w-3.5 h-3.5 text-teal-500" />}
+                    icon={<Code2 className="w-3.5 h-3.5" strokeWidth={1.75} />}
                     label="隔离沙盒"
                     dot={Boolean(session.artifact)}
                   />
@@ -396,19 +399,28 @@ function TabButton({
   return (
     <button
       onClick={onClick}
-      style={{ background: active ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+      style={
+        active
+          ? { background: 'var(--sb-pill-bg)', border: '1px solid var(--sb-card-border)' }
+          : { border: '1px solid transparent' }
+      }
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
         active ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
       }`}
     >
-      {icon}
+      <span className={active ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'}>{icon}</span>
       {label}
       {count !== undefined && count > 0 && (
-        <span className="px-1.5 py-0.2 rounded-full bg-indigo-500/10 text-indigo-500 text-[10px] font-semibold">
+        <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
           {count}
         </span>
       )}
-      {dot && <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />}
+      {dot && (
+        <span
+          style={{ background: 'var(--sb-accent)' }}
+          className="w-1.5 h-1.5 rounded-full"
+        />
+      )}
     </button>
   );
 }

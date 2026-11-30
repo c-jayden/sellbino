@@ -135,24 +135,24 @@ export function TokenRingIndicator({
               left: coords?.left ?? -9999,
               visibility: coords ? 'visible' : 'hidden',
               width: 216,
-              background: 'var(--sb-bg)',
-              border: '0.5px solid var(--sb-panel-border)',
-              boxShadow: '0 14px 36px -8px rgba(15, 23, 42, 0.34)',
               zIndex: 60,
             }}
-            className="rounded-xl p-3 space-y-2 animate-sb-enter"
+            className="sb-float-surface rounded-xl p-3 space-y-2 animate-sb-enter"
           >
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-[var(--sb-text)]">上下文占用</span>
-              <span className="font-mono text-[var(--sb-text-muted)]">{pct}%</span>
+              <span className="font-mono tabular-nums text-[var(--sb-text-muted)]">{pct}%</span>
             </div>
-            <div className="h-1.5 rounded-full overflow-hidden bg-slate-400/15">
+            <div className="h-1.5 rounded-full overflow-hidden bg-[var(--sb-pill-bg)]">
               <div
-                style={{ width: `${pct}%`, background: strokeColor }}
-                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`,
+                  background: strokeColor,
+                }}
+                className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
               />
             </div>
-            <div className="text-[10.5px] font-mono text-[var(--sb-text-subtle)]">
+            <div className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
               {used.toLocaleString()} / {budget.toLocaleString()} Tokens
             </div>
             {canCompact ? (

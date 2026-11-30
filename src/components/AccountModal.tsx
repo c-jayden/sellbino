@@ -161,17 +161,12 @@ export function AccountModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{
-          background: 'var(--sb-bg)',
-          border: '0.5px solid var(--sb-panel-border)',
-          boxShadow: '0 28px 80px -20px rgba(0, 0, 0, 0.48)',
-        }}
-        className="w-full sm:w-[90vw] max-w-[580px] max-h-[94dvh] sm:max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col"
+        className="sb-modal-surface w-full sm:w-[90vw] max-w-[580px] max-h-[94dvh] sm:max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col"
       >
         {/* 顶栏 */}
         <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5">
-            <UserCog className="w-4 h-4 text-[var(--sb-accent)]" />
+            <UserCog className="w-4 h-4 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
             <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">个人账户</h2>
             <span
               style={
@@ -325,13 +320,27 @@ export function AccountModal({
           </div>
 
           {error && (
-            <div className="rounded-xl px-3.5 py-2.5 text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20">
+            <div
+              style={{
+                background: 'var(--sb-danger-soft)',
+                border: '1px solid var(--sb-danger-border)',
+                color: 'var(--sb-danger)',
+              }}
+              className="rounded-xl px-3.5 py-2.5 text-xs"
+            >
               {error}
             </div>
           )}
 
           {savedNotice && (
-            <div className="rounded-xl px-3.5 py-2.5 text-xs text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2">
+            <div
+              style={{
+                background: 'var(--sb-success-soft)',
+                border: '1px solid var(--sb-success-border)',
+                color: 'var(--sb-success)',
+              }}
+              className="rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
+            >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>{savedNotice}</span>
             </div>

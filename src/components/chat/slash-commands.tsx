@@ -113,7 +113,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     kind: 'prompt',
     prompt:
       '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
-    icon: <TrendingUp className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <TrendingUp className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/search-terms',
@@ -122,7 +122,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['search', 'terms', '搜索词', '否定词', '烧钱', '广告词'],
     kind: 'prompt',
     prompt: '帮我分析一下近 30 天哪些广告搜索词在烧钱不出单，哪些词转化最好。',
-    icon: <Search className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Search className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/inbound',
@@ -131,7 +131,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['inbound', '货件', '在途', '入仓', '物流', '补货'],
     kind: 'prompt',
     prompt: '帮我查一下目前全部在途货件的入仓进度。',
-    icon: <Truck className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Truck className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/ads',
@@ -141,7 +141,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     kind: 'prompt',
     prompt:
       '帮我查一下目前正在投放中（ENABLED）的广告活动分别绑了哪些商品（ASIN/SKU），哪些活动值得加预算、哪些需要温和控速或优化。',
-    icon: <Package className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Package className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/listing',
@@ -151,7 +151,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     kind: 'prompt',
     prompt:
       '帮我调研类目竞品高频词根，避开竞品品牌词，给核心 SKU 生成一份 100% 原创的优化 Listing 并提交审批。',
-    icon: <Wand2 className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Wand2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/sim',
@@ -160,7 +160,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['sim', '模拟', '沙盒', '利润', '调价', '推演'],
     kind: 'prompt',
     prompt: '请帮我生成一个交互式的广告调价利润模拟器，在隔离沙盒里实时推演。',
-    icon: <Zap className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Zap className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/compact',
@@ -168,7 +168,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     desc: '提炼历史对话核心锚点，释放 Token 预算',
     keywords: ['compact', '优化', '压缩', '上下文', 'token'],
     kind: 'compact',
-    icon: <Minimize2 className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <Minimize2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/new',
@@ -176,7 +176,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     desc: '开启一段全新的运营对话',
     keywords: ['new', '新建', '新对话', '清空'],
     kind: 'new_session',
-    icon: <FilePlus2 className="w-3.5 h-3.5 text-[var(--sb-accent)]" />,
+    icon: <FilePlus2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
 ];
 

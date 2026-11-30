@@ -9,8 +9,8 @@ import {
   KeyRound,
   Loader2,
   Moon,
+  Play,
   ShieldCheck,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { ClientAuthUser } from '@/hooks/useAuth';
@@ -196,22 +196,15 @@ export function AuthScreen({
         </Tooltip>
       </div>
 
-      <div
-        style={{
-          background: 'var(--sb-panel-bg)',
-          border: '0.5px solid var(--sb-panel-border)',
-          boxShadow: '0 24px 60px -20px rgba(15, 23, 42, 0.24)',
-        }}
-        className="w-full max-w-[400px] rounded-3xl p-6 sm:p-8 backdrop-blur-xl animate-sb-enter"
-      >
+      <div className="sb-modal-surface w-full max-w-[400px] rounded-2xl p-6 sm:p-8 animate-sb-enter">
         {/* 品牌头（Logo 与名称横排） */}
-        <div className="flex flex-col items-center text-center mb-7">
+        <div className="flex flex-col items-center text-center mb-6">
           <div className="inline-flex items-center justify-center gap-2.5">
             <SellBinoLogo className="w-7 h-7 text-[var(--sb-text)] shrink-0" />
-            <h1 className="text-xl font-bold tracking-tight text-[var(--sb-text)]">SellBino</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--sb-text)]">SellBino</h1>
           </div>
           <p className="text-[13px] text-[var(--sb-text-muted)] mt-2">
-            亚马逊智能运营工作台
+            亚马逊店铺运营工作台
           </p>
         </div>
 
@@ -311,7 +304,14 @@ export function AuthScreen({
               </div>
 
               {error && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs leading-relaxed">
+                <div
+                  style={{
+                    background: 'var(--sb-danger-soft)',
+                    border: '1px solid var(--sb-danger-border)',
+                    color: 'var(--sb-danger)',
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl text-xs leading-relaxed"
+                >
                   {error}
                 </div>
               )}
@@ -399,7 +399,14 @@ export function AuthScreen({
 
             {/* 登录态失效提示（账号被移除或重置密码时触发） */}
             {sessionNotice && !error && (
-              <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-500 text-xs leading-relaxed animate-sb-enter">
+              <div
+                style={{
+                  background: 'var(--sb-warn-soft)',
+                  border: '1px solid var(--sb-warn-border)',
+                  color: 'var(--sb-warn)',
+                }}
+                className="mb-4 px-3.5 py-2.5 rounded-xl text-xs leading-relaxed animate-sb-enter"
+              >
                 {sessionNotice}
               </div>
             )}
@@ -506,7 +513,14 @@ export function AuthScreen({
               </div>
 
               {error && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs leading-relaxed">
+                <div
+                  style={{
+                    background: 'var(--sb-danger-soft)',
+                    border: '1px solid var(--sb-danger-border)',
+                    color: 'var(--sb-danger)',
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl text-xs leading-relaxed"
+                >
                   {error}
                 </div>
               )}
@@ -550,7 +564,7 @@ export function AuthScreen({
                   {demoLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Sparkles className="w-4 h-4" />
+                    <Play className="w-3.5 h-3.5" />
                   )}
                 </div>
                 <div className="min-w-0">
@@ -565,7 +579,10 @@ export function AuthScreen({
 
             {/* 安全提示 */}
             <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)]">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <ShieldCheck
+                style={{ color: 'var(--sb-success)' }}
+                className="w-3.5 h-3.5 shrink-0"
+              />
               <span>模型密钥与店铺凭证仅保存于服务端，安全隔离</span>
             </div>
           </>

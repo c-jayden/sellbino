@@ -138,12 +138,7 @@ export function ConfirmPopover({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          style={{
-            background: 'var(--sb-bg)',
-            border: '0.5px solid var(--sb-panel-border)',
-            boxShadow: '0 24px 64px -16px rgba(0, 0, 0, 0.55)',
-          }}
-          className="w-full max-w-[340px] rounded-2xl p-5 animate-sb-enter"
+          className="sb-modal-surface w-full max-w-[340px] rounded-2xl p-5 animate-sb-enter"
         >
           <h4 className="text-[15px] font-semibold text-[var(--sb-text)]">{title}</h4>
           {description && (
@@ -155,17 +150,17 @@ export function ConfirmPopover({
             <button
               type="button"
               onClick={onCancel}
-              className="h-9 px-4 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text)] transition cursor-pointer"
+              className="h-9 px-4 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text)] transition-colors cursor-pointer"
             >
               {cancelLabel}
             </button>
             <button
               type="button"
               onClick={onConfirm}
-              style={tone === 'accent' ? { background: 'var(--sb-accent)' } : undefined}
-              className={`h-9 px-4 rounded-xl text-xs font-medium text-white transition cursor-pointer ${
-                tone === 'danger' ? 'bg-[#d13b47] hover:bg-[#e04652]' : 'hover:opacity-90'
-              }`}
+              style={{
+                background: tone === 'danger' ? 'var(--sb-danger)' : 'var(--sb-accent)',
+              }}
+              className="h-9 px-4 rounded-xl text-xs font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
             >
               {confirmLabel}
             </button>
@@ -189,12 +184,9 @@ export function ConfirmPopover({
         top: coords?.top ?? -9999,
         left: coords?.left ?? -9999,
         visibility: coords ? 'visible' : 'hidden',
-        background: 'var(--sb-bg)',
-        border: '0.5px solid var(--sb-panel-border)',
-        boxShadow: '0 14px 36px -10px rgba(0, 0, 0, 0.45)',
         zIndex: 80,
       }}
-      className="w-[236px] rounded-xl p-3 animate-sb-enter"
+      className="sb-float-surface w-[236px] rounded-xl p-3 animate-sb-enter"
     >
       <div className="text-xs font-semibold text-[var(--sb-text)] leading-snug">{title}</div>
       {description && (
@@ -206,17 +198,17 @@ export function ConfirmPopover({
         <button
           type="button"
           onClick={onCancel}
-          className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer"
+          className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
         >
           {cancelLabel}
         </button>
         <button
           type="button"
           onClick={onConfirm}
-          style={tone === 'accent' ? { background: 'var(--sb-accent)' } : undefined}
-          className={`h-7 px-2.5 rounded-lg text-[11px] font-medium text-white transition cursor-pointer ${
-            tone === 'danger' ? 'bg-[#d13b47] hover:bg-[#e04652]' : 'hover:opacity-90'
-          }`}
+          style={{
+            background: tone === 'danger' ? 'var(--sb-danger)' : 'var(--sb-accent)',
+          }}
+          className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
         >
           {confirmLabel}
         </button>

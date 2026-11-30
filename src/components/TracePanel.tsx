@@ -243,14 +243,14 @@ export function TraceTimeline({
     return (
       <div className="h-full flex flex-col items-center justify-center text-center p-6">
         <div
-          style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+          style={{ background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }}
           className="w-10 h-10 rounded-xl flex items-center justify-center mb-3"
         >
-          <Activity className="w-4.5 h-4.5" />
+          <Activity className="w-4 h-4" strokeWidth={1.75} />
         </div>
-        <p className="text-xs font-semibold text-[var(--sb-text)]">暂无执行轨迹</p>
-        <p className="text-[11px] text-[var(--sb-text-muted)] mt-1 max-w-[230px] leading-relaxed">
-          发送指令后，这里将实时追踪思考步骤、工具调用、上下文压缩与可回滚快照。
+        <p className="text-xs font-medium text-[var(--sb-text)]">暂无执行轨迹</p>
+        <p className="text-xs text-[var(--sb-text-muted)] mt-1 max-w-[236px] leading-relaxed">
+          发送指令后，这里将实时追踪思考步骤、工具调用、上下文压缩与可回滚快照
         </p>
       </div>
     );
@@ -260,7 +260,7 @@ export function TraceTimeline({
     <div className="h-full flex flex-col min-h-0">
       {/* 顶部统计 + 三态过滤（全部 / 关键 / 快照） */}
       <div className="px-3.5 py-2 hairline-b flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] font-mono truncate">
+        <div className="flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] font-mono tabular-nums truncate">
           <span>{stats.total} 步</span>
           <span>·</span>
           <span>{stats.tools} 工具</span>
@@ -337,7 +337,7 @@ export function TraceTimeline({
                         {cp.label}
                       </span>
                     </div>
-                    <div className="text-[10.5px] text-[var(--sb-text-subtle)] mt-1 font-mono">
+                    <div className="text-[11px] text-[var(--sb-text-subtle)] mt-1 font-mono tabular-nums">
                       {cp.messages.length} 条对话 · {cp.traces.length} 步 · {cp.totalTokens.toLocaleString()} Tokens
                     </div>
                   </div>
@@ -419,16 +419,16 @@ export function TraceTimeline({
                   <div className="glass-card rounded-xl px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11.5px] font-medium text-[var(--sb-text)] leading-snug">
+                        <span className="text-xs font-medium text-[var(--sb-text)] leading-snug">
                           {title}
                         </span>
                         {subtitle && (
-                          <span className="text-[10px] font-mono text-[var(--sb-text-subtle)] truncate">
+                          <span className="text-[11px] font-mono text-[var(--sb-text-subtle)] truncate">
                             {subtitle}
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0 mt-0.5">
+                      <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0 mt-0.5">
                         {new Date(step.timestamp).toLocaleTimeString('zh-CN', {
                           hour12: false,
                           hour: '2-digit',
