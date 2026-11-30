@@ -132,13 +132,20 @@ export const proposeListingUpdateTool: RegisteredTool = {
     });
     const isDryRun = connector.mode === 'mock' || updated.dryRun === true;
     const resolvedAsin = updated.asin || args.asin?.trim() || undefined;
+    const applied = isDryRun ? false : updated.applied !== false;
+    const finalStatus = isDryRun
+      ? 'DRY_RUN_VALIDATED'
+      : !applied
+        ? updated.status || 'REJECTED_BY_SP_API'
+        : updated.status || 'PATCHED_TO_SP_API';
 
     return {
       ...updated,
       asin: resolvedAsin,
       dryRun: isDryRun,
+      applied,
       connectorMode: connector.mode,
-      status: isDryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
+      status: finalStatus,
       titleLength: check.titleLength,
       compliancePassed: true,
     };

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { D1Database } from '@cloudflare/workers-types';
 import { mutateAdsCampaign } from '../src/lib/amazon/ads-api';
+import { patchSpListingItem } from '../src/lib/amazon/sp-api';
 import { saveCachedAdsMetrics30d } from '../src/lib/db/ads-metrics-db';
 import {
   claimApprovalCallExecution,
@@ -20,6 +21,11 @@ import {
 } from '../src/lib/db/approval-executions-db';
 import { setTestD1Override } from '../src/lib/db/d1';
 import { listUnsyncedDecisionOutcomes } from '../src/lib/db/decision-outcomes-db';
+import {
+  getWorkspaceFeedbackSummary,
+  listSessionFeedback,
+  upsertDiagnosticFeedback,
+} from '../src/lib/db/feedback-db';
 import { saveSpSalesTrafficCache } from '../src/lib/db/reports-cache-db';
 import { consumeSuspendedRun, saveSuspendedRun } from '../src/lib/harness/suspend-store';
 import {
@@ -302,11 +308,12 @@ async function main() {
   });
   assert.ok(afterSearch.hits.length > 0);
   assert.ok(
-    afterSearch.hits[0].title.includes('[已生效·效果已验证]'),
-    `RAG 文档应原地更新为 [已生效·效果已验证]，实际为：${afterSearch.hits[0].title}`
+    afterSearch.hits[0].title.includes('[已生效·后窗观察]'),
+    `RAG 文档应原地更新为 [已生效·后窗观察]，实际为：${afterSearch.hits[0].title}`
   );
-  assert.ok(afterSearch.hits[0].snippet.includes('正向改善'));
-  console.log('✅ 场景 2 通过：Listing (SKU->ASIN) 审批入待观察 → 缺 endDate 拒判 → 新鲜报表验证正向改善 → RAG 原地更新可检索');
+  assert.ok(afterSearch.hits[0].snippet.includes('指标向好'));
+  assert.ok(afterSearch.hits[0].snippet.includes('30 日滚动窗口'));
+  console.log('✅ 场景 2 通过：Listing (SKU->ASIN) 审批入待观察 → 缺 endDate 拒判 → 新鲜报表写入 [已生效·后窗观察]（含 30 日窗口混杂提示）');
 
   // =========================================================================
   // 3. 广告活动变更按 byCampaign[campaignId] 同口径基线与 T+10 归因验证
@@ -352,9 +359,9 @@ async function main() {
     query: 'CAMP-ADS-99 调价效果',
     docTypes: ['approval'],
   });
-  assert.ok(campSearch.hits[0]?.title.includes('[已生效·效果已验证]'));
+  assert.ok(campSearch.hits[0]?.title.includes('[已生效·后窗观察]'));
   assert.ok(campSearch.hits[0]?.snippet.includes('同广告活动口径'));
-  console.log('✅ 场景 3 通过：广告活动变更按 byCampaign[campaignId] 完成 T+10 同口径验证并写回 RAG');
+  console.log('✅ 场景 3 通过：广告活动变更按 byCampaign[campaignId] 完成 T+10 后窗观察并写回 RAG');
 
   // =========================================================================
   // 4. 工作区快照隔离 + 拒绝旧快照 + callId 原子防重
@@ -430,8 +437,233 @@ async function main() {
   assert.equal(claim2.existing?.executionStatus, 'APPLIED_TO_AMAZON_ADS');
   console.log('✅ 场景 4 通过：旧快照拒绝、跨工作区拦截、断点原子单次消费、callId 原子防重全部通过');
 
+  // =========================================================================
+  // 5. Ads v3 HTTP 207 部分成功 / 全失败 + SP-API Listing INVALID / ACCEPTED 状态保真
+  // =========================================================================
+  const origFetch5 = globalThis.fetch;
+  try {
+    // 5a. Ads v3: 请求 3 个广告组，返回 1 成功 + 2 失败 → PARTIALLY_APPLIED（updatedAdGroupCount = 1，而非 3）
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/o2/token')) {
+        return new Response(JSON.stringify({ access_token: 'tok-partial', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/sp/adGroups/list')) {
+        return new Response(
+          JSON.stringify({ adGroups: [{ adGroupId: 'ag-1' }, { adGroupId: 'ag-2' }, { adGroupId: 'ag-3' }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/sp/adGroups')) {
+        return new Response(
+          JSON.stringify({
+            adGroups: {
+              success: [{ index: 0, adGroupId: 'ag-1' }],
+              error: [
+                { index: 1, adGroupId: 'ag-2', errors: [{ errorType: 'BID_OUT_OF_RANGE', message: 'Bid too low' }] },
+                { index: 2, adGroupId: 'ag-3', errors: [{ errorType: 'ENTITY_STATE_ERROR', message: 'Archived' }] },
+              ],
+            },
+          }),
+          { status: 207 }
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const partialRes = await mutateAdsCampaign(
+      {
+        region: 'NA',
+        marketplaceId: 'ATVPDKIKX0DER',
+        dryRun: false,
+        adsClientId: 'cid-partial',
+        adsClientSecret: 'sec',
+        adsRefreshToken: 'ref',
+        adsProfileId: 'prof-1',
+      },
+      { campaignId: 'CAMP-PARTIAL-1', newBid: 0.45 }
+    );
+    assert.equal(partialRes.applied, true);
+    assert.equal(partialRes.status, 'PARTIALLY_APPLIED');
+    assert.equal(partialRes.requestedTargetCount, 3);
+    assert.equal(partialRes.succeededTargetCount, 1);
+    assert.equal(partialRes.failedTargetCount, 2);
+    assert.equal(partialRes.updatedAdGroupCount, 1);
+    assert.equal(partialRes.failedTargets.length, 2);
+    const partialCls = classifyToolExecutionResult('mutate_ad_campaign', {
+      ...partialRes,
+      connectorMode: 'live',
+    });
+    assert.equal(partialCls.executionMode, 'applied');
+    assert.equal(partialCls.executionStatus, 'PARTIALLY_APPLIED');
+
+    // 5b. Ads v3: 2 个广告组全部失败 → FAILED_UPSTREAM → not_applied（不进入复盘队列）
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/o2/token')) {
+        return new Response(JSON.stringify({ access_token: 'tok-fail', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/sp/adGroups/list')) {
+        return new Response(
+          JSON.stringify({ adGroups: [{ adGroupId: 'ag-x1' }, { adGroupId: 'ag-x2' }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/sp/adGroups')) {
+        return new Response(
+          JSON.stringify({
+            adGroups: {
+              success: [],
+              error: [
+                { index: 0, adGroupId: 'ag-x1', errors: [{ errorType: 'INVALID_BID', message: 'Invalid bid' }] },
+                { index: 1, adGroupId: 'ag-x2', errors: [{ errorType: 'INVALID_BID', message: 'Invalid bid' }] },
+              ],
+            },
+          }),
+          { status: 207 }
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as typeof fetch;
+
+    const failedRes = await mutateAdsCampaign(
+      {
+        region: 'NA',
+        marketplaceId: 'ATVPDKIKX0DER',
+        dryRun: false,
+        adsClientId: 'cid-fail',
+        adsClientSecret: 'sec',
+        adsRefreshToken: 'ref',
+        adsProfileId: 'prof-1',
+      },
+      { campaignId: 'CAMP-FAIL-ALL', newBid: 0.01 }
+    );
+    assert.equal(failedRes.applied, false);
+    assert.equal(failedRes.status, 'FAILED_UPSTREAM');
+    assert.equal(failedRes.updatedAdGroupCount, 0);
+    const failedCls = classifyToolExecutionResult('mutate_ad_campaign', {
+      ...failedRes,
+      connectorMode: 'live',
+    });
+    assert.equal(failedCls.executionMode, 'not_applied');
+
+    // 5c. SP-API Listing PATCH 返回 status: INVALID → applied: false → REJECTED_BY_SP_API → not_applied
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/auth/o2/token')) {
+        return new Response(JSON.stringify({ access_token: 'tok-sp', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/sellers/v1/account')) {
+        return new Response(JSON.stringify({ payload: { sellingPartnerId: 'SELLER123' } }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/listings/2021-08-01/items/') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ summaries: [{ productType: 'HOME' }] }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/listings/2021-08-01/items/') && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify({
+            submissionId: 'sub-invalid-01',
+            status: 'INVALID',
+            issues: [{ code: '90220', severity: 'ERROR', message: 'Title contains restricted attribute' }],
+          }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected SP URL: ${url}`);
+    }) as typeof fetch;
+
+    const rejectedListing = await patchSpListingItem(
+      {
+        region: 'NA',
+        marketplaceId: 'ATVPDKIKX0DER',
+        dryRun: false,
+        spClientId: 'sp-cid-1',
+        spClientSecret: 'sec',
+        spRefreshToken: 'ref',
+      },
+      { sku: 'SKU-REJECT-01', newTitle: 'Test Title', bulletPoints: ['A', 'B', 'C'] }
+    );
+    assert.equal(rejectedListing.applied, false);
+    assert.equal(rejectedListing.upstreamStatus, 'INVALID');
+    assert.equal(rejectedListing.issues?.length, 1);
+
+    const rejectedCls = classifyToolExecutionResult('propose_listing_update', {
+      ...rejectedListing,
+      status: 'REJECTED_BY_SP_API',
+      connectorMode: 'live',
+    });
+    assert.equal(rejectedCls.executionMode, 'not_applied');
+    assert.equal(rejectedCls.executionStatus, 'REJECTED_BY_SP_API');
+
+    const acceptedCls = classifyToolExecutionResult('propose_listing_update', {
+      dryRun: false,
+      applied: true,
+      status: 'ACCEPTED_BY_SP_API',
+      connectorMode: 'live',
+      submissionId: 'sub-acc-01',
+    });
+    assert.equal(acceptedCls.executionMode, 'applied');
+    assert.equal(acceptedCls.executionStatus, 'ACCEPTED_BY_SP_API');
+  } finally {
+    globalThis.fetch = origFetch5;
+  }
+  console.log('✅ 场景 5 通过：Ads v3 HTTP 207 部分成功/全失败 与 SP-API Listing INVALID/ACCEPTED 状态保真全部通过');
+
+  // =========================================================================
+  // 6. 运营试点诊断反馈闭环（幂等更新 + 会话回显 + 工作区聚合）
+  // =========================================================================
+  await upsertDiagnosticFeedback({
+    workspaceUserId,
+    actorUserId,
+    sessionId: 'sess-pilot-1',
+    messageId: 'msg-1',
+    rating: 'helpful',
+    messageExcerpt: '全店 ACOS 异常排查完成，CAMP-ADS-99 烧钱词已定位',
+  });
+  await upsertDiagnosticFeedback({
+    workspaceUserId,
+    actorUserId,
+    sessionId: 'sess-pilot-1',
+    messageId: 'msg-2',
+    rating: 'false_positive',
+    note: '这个 SKU 刚补货入仓，属于新品起量期不算异常',
+    messageExcerpt: '建议降低 SKU-NEW-02 预算',
+  });
+  // 同一条消息更新评级应幂等覆盖而非重复计数
+  await upsertDiagnosticFeedback({
+    workspaceUserId,
+    actorUserId,
+    sessionId: 'sess-pilot-1',
+    messageId: 'msg-2',
+    rating: 'needs_edit',
+    note: '需要补充新品期条件再判断',
+  });
+
+  const sessFeedback = await listSessionFeedback(workspaceUserId, actorUserId, 'sess-pilot-1');
+  assert.equal(sessFeedback['msg-1']?.rating, 'helpful');
+  assert.equal(sessFeedback['msg-2']?.rating, 'needs_edit');
+  assert.equal(sessFeedback['msg-2']?.note, '需要补充新品期条件再判断');
+
+  const summary = await getWorkspaceFeedbackSummary(workspaceUserId, 0);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.helpful, 1);
+  assert.equal(summary.needsEdit, 1);
+  assert.equal(summary.falsePositive, 0);
+  assert.equal(summary.recentNotes.length, 1);
+  console.log('✅ 场景 6 通过：运营试点诊断反馈幂等保存、会话回显与工作区聚合统计全部通过');
+
   setTestD1Override(null);
-  console.log('\n🎉 全部 4 大端到端审批安全与归因飞轮验收场景 100% 通过！');
+  console.log('\n🎉 全部 6 大端到端审批安全、状态保真、归因飞轮与试点反馈验收场景 100% 通过！');
 }
 
 main().catch((err) => {

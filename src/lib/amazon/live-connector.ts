@@ -357,7 +357,11 @@ export class LiveAmazonConnector implements AmazonConnector {
       dryRun: res.dryRun,
       applied: res.applied,
       status: res.status,
+      requestedTargetCount: res.requestedTargetCount,
+      succeededTargetCount: res.succeededTargetCount,
+      failedTargetCount: res.failedTargetCount,
       updatedAdGroupCount: res.updatedAdGroupCount,
+      failedTargets: res.failedTargets.length > 0 ? res.failedTargets : undefined,
       note: res.note,
       connectorMode: 'live',
       updatedAt: new Date().toISOString(),
@@ -391,13 +395,24 @@ export class LiveAmazonConnector implements AmazonConnector {
       // ASIN 解析失败不阻塞 Listing 提交
     }
 
+    const finalStatus = res.dryRun
+      ? ('DRY_RUN_VALIDATED' as const)
+      : !res.applied
+        ? ('REJECTED_BY_SP_API' as const)
+        : res.upstreamStatus === 'ACCEPTED'
+          ? ('ACCEPTED_BY_SP_API' as const)
+          : ('PATCHED_TO_SP_API' as const);
+
     return {
       sku: params.sku,
       asin: resolvedAsin,
       newTitle: params.newTitle,
       bulletPointsCount: params.bulletPoints.length,
       dryRun: res.dryRun,
-      status: res.dryRun ? 'DRY_RUN_VALIDATED' : 'PATCHED_TO_SP_API',
+      applied: res.dryRun ? false : res.applied,
+      status: finalStatus,
+      upstreamStatus: res.upstreamStatus,
+      issues: res.issues,
       connectorMode: 'live',
       submissionId: res.submissionId,
       note: res.note,

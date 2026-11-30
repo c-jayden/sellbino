@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDown, ArrowUpRight, Loader2 } from 'lucide-react';
+import type { DiagnosticFeedbackRating } from '@/lib/db/feedback-db';
 import {
   ApprovalDecisionItem,
   HarnessMessage,
@@ -79,6 +80,9 @@ export function ChatPanel({
   canApproveActions?: boolean;
 }) {
   const [copiedActionKey, setCopiedActionKey] = useState<string | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<
+    Record<string, { rating: DiagnosticFeedbackRating; note: string }>
+  >({});
   const [globalHistory, setGlobalHistory] = useState<string[]>([]);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const isNearBottomRef = useRef(true);
@@ -206,6 +210,55 @@ export function ChatPanel({
   useEffect(() => {
     setGlobalHistory(loadGlobalPromptHistory(userId));
   }, [userId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionId) return;
+    void fetch(`/api/feedback?sessionId=${encodeURIComponent(sessionId)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { ok?: boolean; items?: Record<string, { rating: DiagnosticFeedbackRating; note: string }> } | null) => {
+        if (!cancelled && json?.ok && json.items) {
+          setFeedbackMap(json.items);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  const handleSubmitFeedback = useCallback(
+    async (
+      messageId: string,
+      rating: DiagnosticFeedbackRating,
+      note?: string,
+      messageExcerpt?: string
+    ) => {
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [messageId]: {
+          rating,
+          note: note !== undefined ? note.trim() : (prev[messageId]?.note ?? ''),
+        },
+      }));
+      try {
+        await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: sessionId ?? '',
+            messageId,
+            rating,
+            note,
+            messageExcerpt,
+          }),
+        });
+      } catch {
+        // 反馈提交失败不干扰对话体验
+      }
+    },
+    [sessionId]
+  );
 
   const promptHistoryList = useMemo(() => {
     const sessionUserPrompts = messages
@@ -395,6 +448,8 @@ export function ChatPanel({
                       onOpenSandbox={onOpenSandbox}
                       onSelectFollowup={(p) => submitPrompt(p)}
                       onRetry={onRetryMessage}
+                      feedback={feedbackMap[msg.id]}
+                      onSubmitFeedback={handleSubmitFeedback}
                     />
                   </React.Fragment>
                 );

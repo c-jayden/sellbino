@@ -1,5 +1,5 @@
 import { getLwaAccessToken } from './lwa-auth';
-import { AmazonLiveConfig, AmazonRegion } from './types';
+import type { AmazonLiveConfig, AmazonRegion } from './types';
 
 /**
  * Amazon SP-API 统一客户端（Template Method / Client Helper 模式）
@@ -443,14 +443,24 @@ export async function patchSpListingItem(
   }
 ): Promise<{
   dryRun: boolean;
+  applied: boolean;
   sku: string;
   submissionId?: string;
+  upstreamStatus?: string;
+  issues?: Array<{
+    code?: string;
+    severity?: string;
+    message: string;
+    attributeNames?: string[];
+  }>;
   note?: string;
 }> {
   if (config.dryRun !== false) {
     return {
       dryRun: true,
+      applied: false,
       sku: params.sku,
+      upstreamStatus: 'DRY_RUN',
       note: 'Dry Run 演练模式已拦截真实 SP-API Listing 写入，仅返回演练校验成功',
     };
   }
@@ -523,11 +533,49 @@ export async function patchSpListingItem(
     throw new Error(`SP-API Listing 更新失败 (${patchRes.status}): ${(await patchRes.text()).slice(0, 260)}`);
   }
 
-  const patchJson = (await patchRes.json()) as { submissionId?: string; status?: string };
+  const patchJson = (await patchRes.json()) as {
+    submissionId?: string;
+    status?: string;
+    issues?: Array<{
+      code?: string;
+      severity?: string;
+      message?: string;
+      attributeNames?: string[];
+    }>;
+  };
+  const upstreamStatus = patchJson.status?.trim().toUpperCase();
+  const issues = (patchJson.issues ?? [])
+    .filter((item) => item && (item.message || item.code))
+    .map((item) => ({
+      code: item.code,
+      severity: item.severity?.toUpperCase(),
+      message: item.message || item.code || 'SP-API 返回校验提示',
+      attributeNames: item.attributeNames,
+    }));
+  const hasBlockingError = issues.some((i) => i.severity === 'ERROR');
+  const isRejected =
+    upstreamStatus === 'INVALID' ||
+    (hasBlockingError && upstreamStatus !== 'ACCEPTED' && upstreamStatus !== 'VALID');
+  const issueSummary = issues
+    .slice(0, 3)
+    .map((i) => `${i.code ? `[${i.code}] ` : ''}${i.message}`)
+    .join('；');
+
+  const note = isRejected
+    ? `SP-API 拒绝本次 Listing 修改（${upstreamStatus || 'INVALID'}）${issueSummary ? `：${issueSummary}` : ''}`
+    : upstreamStatus === 'ACCEPTED'
+      ? `SP-API 已异步受理（ACCEPTED${patchJson.submissionId ? ` · ${patchJson.submissionId}` : ''}，通常数分钟至数小时内在前台生效）${issueSummary ? `；提示：${issueSummary}` : ''}`
+      : upstreamStatus
+        ? `SP-API 状态：${upstreamStatus}${issueSummary ? `；提示：${issueSummary}` : ''}`
+        : undefined;
+
   return {
     dryRun: false,
+    applied: !isRejected,
     sku: params.sku,
     submissionId: patchJson.submissionId,
-    note: patchJson.status ? `SP-API 状态：${patchJson.status}` : undefined,
+    upstreamStatus,
+    issues: issues.length > 0 ? issues : undefined,
+    note,
   };
 }

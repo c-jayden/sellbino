@@ -73,6 +73,20 @@ export interface ProductAdMapping {
   state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
 }
 
+export interface MutationTargetFailure {
+  targetType: 'campaign' | 'adGroup' | 'listing';
+  targetId: string;
+  code?: string;
+  message: string;
+}
+
+export interface ListingIssueItem {
+  code?: string;
+  severity?: string;
+  message: string;
+  attributeNames?: string[];
+}
+
 export interface CampaignMutationResult {
   action: 'adjust_budget_bid' | 'pause' | 'enable';
   campaignId: string;
@@ -81,10 +95,20 @@ export interface CampaignMutationResult {
   before: { bid: number; dailyBudget: number; status: string };
   after: { bid: number; dailyBudget: number; status: string };
   dryRun: boolean;
-  /** 底层是否实际向亚马逊发出并成功完成了写请求（空广告组等跳过写入场景必须为 false） */
+  /** 底层是否至少有 1 个目标成功写入亚马逊（空广告组或上游全失败时必须为 false） */
   applied?: boolean;
-  status?: 'DRY_RUN_VALIDATED' | 'APPLIED_TO_AMAZON_ADS' | 'NO_ELIGIBLE_AD_GROUPS' | 'NO_CHANGES_APPLIED';
+  status?:
+    | 'DRY_RUN_VALIDATED'
+    | 'APPLIED_TO_AMAZON_ADS'
+    | 'PARTIALLY_APPLIED'
+    | 'FAILED_UPSTREAM'
+    | 'NO_ELIGIBLE_AD_GROUPS'
+    | 'NO_CHANGES_APPLIED';
+  requestedTargetCount?: number;
+  succeededTargetCount?: number;
+  failedTargetCount?: number;
   updatedAdGroupCount?: number;
+  failedTargets?: MutationTargetFailure[];
   note?: string;
   connectorMode?: 'mock' | 'live';
   updatedAt: string;
@@ -114,7 +138,10 @@ export interface ListingMutationResult {
   newTitle: string;
   bulletPointsCount: number;
   dryRun: boolean;
-  status: 'DRY_RUN_VALIDATED' | 'PATCHED_TO_SP_API';
+  applied?: boolean;
+  status: 'DRY_RUN_VALIDATED' | 'PATCHED_TO_SP_API' | 'ACCEPTED_BY_SP_API' | 'REJECTED_BY_SP_API';
+  upstreamStatus?: string;
+  issues?: ListingIssueItem[];
   connectorMode?: 'mock' | 'live';
   submissionId?: string;
   note?: string;

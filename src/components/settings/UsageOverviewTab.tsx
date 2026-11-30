@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   Loader2,
+  MessageSquareCheck,
   RefreshCw,
   Users,
 } from 'lucide-react';
@@ -309,6 +310,91 @@ export function UsageOverviewTab() {
                   </div>
                 </div>
               </div>
+
+              {/* 试点诊断反馈汇总（供评估早检/诊断准确率、修正与误报原因） */}
+              {data.pilotFeedback && (
+                <div className="glass-card rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-medium text-[var(--sb-text)]">
+                      <MessageSquareCheck
+                        className="w-3.5 h-3.5 text-[var(--sb-text-muted)]"
+                        strokeWidth={1.75}
+                      />
+                      <span>试点诊断反馈</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+                      <span style={{ color: 'var(--sb-success)' }}>
+                        准确 {data.pilotFeedback.helpful}
+                      </span>
+                      <span style={{ color: 'var(--sb-warn)' }}>
+                        需修正 {data.pilotFeedback.needsEdit}
+                      </span>
+                      <span style={{ color: 'var(--sb-danger)' }}>
+                        误报 {data.pilotFeedback.falsePositive}
+                      </span>
+                    </div>
+                  </div>
+
+                  {data.pilotFeedback.total === 0 ? (
+                    <div className="text-xs text-[var(--sb-text-subtle)]">
+                      暂无运营反馈记录。在对话回复下方点击「准确 / 需修正 / 误报」即可沉淀试点质量数据。
+                    </div>
+                  ) : (
+                    data.pilotFeedback.recentNotes.length > 0 && (
+                      <div className="divide-y divide-[var(--sb-divider)]">
+                        {data.pilotFeedback.recentNotes.map((item, idx) => {
+                          const tagLabel =
+                            item.rating === 'helpful'
+                              ? '准确'
+                              : item.rating === 'needs_edit'
+                                ? '需修正'
+                                : '误报';
+                          const tagColor =
+                            item.rating === 'helpful'
+                              ? 'var(--sb-success)'
+                              : item.rating === 'needs_edit'
+                                ? 'var(--sb-warn)'
+                                : 'var(--sb-danger)';
+                          const tagSoft =
+                            item.rating === 'helpful'
+                              ? 'var(--sb-success-soft)'
+                              : item.rating === 'needs_edit'
+                                ? 'var(--sb-warn-soft)'
+                                : 'var(--sb-danger-soft)';
+                          return (
+                            <div
+                              key={`${item.updatedAt}-${idx}`}
+                              className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span
+                                    style={{ background: tagSoft, color: tagColor }}
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0"
+                                  >
+                                    {tagLabel}
+                                  </span>
+                                  <span className="text-[var(--sb-text)]">
+                                    {item.note || item.messageExcerpt || '无备注'}
+                                  </span>
+                                </div>
+                                {item.note && item.messageExcerpt && (
+                                  <div className="text-[11px] text-[var(--sb-text-subtle)] truncate">
+                                    回复摘要：{item.messageExcerpt}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-mono text-[var(--sb-text-subtle)] shrink-0">
+                                {item.actorName} · {formatRelativeTime(item.updatedAt)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
 
               {/* 隐私承诺声明条 */}
               <div

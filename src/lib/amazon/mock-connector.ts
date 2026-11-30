@@ -227,6 +227,7 @@ export class MockAmazonConnector implements AmazonConnector {
       newTitle: params.newTitle,
       bulletPointsCount: params.bulletPoints.length,
       dryRun: true,
+      applied: false,
       status: 'DRY_RUN_VALIDATED',
       connectorMode: 'mock',
       note: 'Mock 演练模式：已校验合规，未触碰真实店铺',

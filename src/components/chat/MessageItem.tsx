@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -10,9 +10,13 @@ import {
   Copy,
   CornerDownRight,
   FileCode2,
+  Flag,
+  PencilLine,
   RotateCcw,
+  ThumbsUp,
   Zap,
 } from 'lucide-react';
+import type { DiagnosticFeedbackRating } from '@/lib/db/feedback-db';
 import { HarnessMessage, HarnessRunStatus } from '@/lib/harness/protocol';
 import { GenerativeUIRenderer } from '../GenerativeUI';
 import { Tooltip } from '../Tooltip';
@@ -36,6 +40,8 @@ export function MessageItem({
   onOpenSandbox,
   onSelectFollowup,
   onRetry,
+  feedback,
+  onSubmitFeedback,
 }: {
   msg: HarnessMessage;
   isLatest: boolean;
@@ -47,7 +53,17 @@ export function MessageItem({
   onOpenSandbox: () => void;
   onSelectFollowup: (prompt: string) => void;
   onRetry?: (messageId: string) => void;
+  feedback?: { rating: DiagnosticFeedbackRating; note: string };
+  onSubmitFeedback?: (
+    messageId: string,
+    rating: DiagnosticFeedbackRating,
+    note?: string,
+    messageExcerpt?: string
+  ) => Promise<void> | void;
 }) {
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   if (msg.isCompactionBoundary) {
     return (
       <div className="max-w-3xl mx-auto flex items-center gap-3 py-1 animate-sb-enter">
@@ -339,6 +355,71 @@ export function MessageItem({
                   <span>重试</span>
                 </button>
               )}
+
+              {msg.role === 'assistant' && !isErrorMsg && !isInterrupted && onSubmitFeedback && (
+                <div className="inline-flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[var(--sb-divider)]">
+                  {(
+                    [
+                      {
+                        rating: 'helpful' as const,
+                        label: '准确',
+                        tip: '标记诊断准确 / 有用',
+                        color: 'var(--sb-success)',
+                        soft: 'var(--sb-success-soft)',
+                        Icon: ThumbsUp,
+                      },
+                      {
+                        rating: 'needs_edit' as const,
+                        label: '需修正',
+                        tip: '结论需补充条件或修正',
+                        color: 'var(--sb-warn)',
+                        soft: 'var(--sb-warn-soft)',
+                        Icon: PencilLine,
+                      },
+                      {
+                        rating: 'false_positive' as const,
+                        label: '误报',
+                        tip: '标记为误报或判断错误',
+                        color: 'var(--sb-danger)',
+                        soft: 'var(--sb-danger-soft)',
+                        Icon: Flag,
+                      },
+                    ] as const
+                  ).map(({ rating, label, tip, color, soft, Icon }) => {
+                    const active = feedback?.rating === rating;
+                    return (
+                      <Tooltip key={rating} content={tip}>
+                        <button
+                          type="button"
+                          aria-label={tip}
+                          onClick={() => {
+                            const excerpt = stripMarkdownToPlainText(msg.content).slice(0, 140);
+                            void onSubmitFeedback(msg.id, rating, undefined, excerpt);
+                            if (rating !== 'helpful') {
+                              setNoteDraft(feedback?.note ?? '');
+                              setNoteOpen(true);
+                            } else if (active) {
+                              setNoteDraft(feedback?.note ?? '');
+                              setNoteOpen((prev) => !prev);
+                            } else {
+                              setNoteOpen(false);
+                            }
+                          }}
+                          style={active ? { background: soft, color } : undefined}
+                          className={`h-6 px-1.5 rounded-lg inline-flex items-center gap-1 transition cursor-pointer ${
+                            active
+                              ? 'font-medium'
+                              : 'text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          <span className={active ? 'inline' : 'hidden sm:inline'}>{label}</span>
+                        </button>
+                      </Tooltip>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
 
@@ -348,6 +429,47 @@ export function MessageItem({
             </span>
           )}
         </div>
+      )}
+
+      {noteOpen && feedback && onSubmitFeedback && msg.role === 'assistant' && !isStreamingThis && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSavingNote(true);
+            try {
+              const excerpt = stripMarkdownToPlainText(msg.content).slice(0, 140);
+              await onSubmitFeedback(msg.id, feedback.rating, noteDraft, excerpt);
+              setNoteOpen(false);
+            } finally {
+              setSavingNote(false);
+            }
+          }}
+          className="mt-1.5 w-full max-w-lg flex items-center gap-1.5 glass-card rounded-xl px-2.5 py-1.5 text-xs animate-sb-enter"
+        >
+          <input
+            type="text"
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder="补一句试点备注（如：漏了在途货件 / 新品期不算异常）..."
+            maxLength={400}
+            className="flex-1 min-w-0 bg-transparent text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={savingNote}
+            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
+            className="px-2 py-0.5 rounded-lg text-[11px] font-medium hover:opacity-85 disabled:opacity-50 transition cursor-pointer shrink-0"
+          >
+            {savingNote ? '保存中' : '保存'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setNoteOpen(false)}
+            className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
+          >
+            取消
+          </button>
+        </form>
       )}
 
       {/* AI 回复完毕后的智能追问建议胶囊 */}

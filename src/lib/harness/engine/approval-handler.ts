@@ -460,9 +460,16 @@ export async function handleApprovalBatchResume(
             _executionNotice: classification.isDryRun
               ? '【仅演练校验 DRY_RUN_VALIDATED】本次未向亚马逊线上写入任何修改，汇报时必须明确说明是演练校验而非真实生效。'
               : classification.isNotApplied
-                ? `【未执行 ${classification.executionStatus}】本次审批未向亚马逊发出任何实际写请求（例如目标活动下没有启用的广告组），汇报时必须明确说明未执行，严禁声称已调价/已生效。`
+                ? classification.executionStatus === 'FAILED_UPSTREAM' ||
+                  classification.executionStatus === 'REJECTED_BY_SP_API'
+                  ? `【上游拒绝/未生效 ${classification.executionStatus}】亚马逊接口返回业务拒绝或全部目标失败，本次未生效，汇报时必须逐条说明失败原因，严禁声称已提交或已生效。`
+                  : `【未执行 ${classification.executionStatus}】本次审批未向亚马逊发出任何实际写请求（例如目标活动下没有启用的广告组），汇报时必须明确说明未执行，严禁声称已调价/已生效。`
                 : classification.isApplied
-                  ? `【已实际提交 ${classification.executionStatus}】本次变更已真实提交至亚马逊，系统已记录同对象基线并在归因窗口结束后自动复盘效果。`
+                  ? classification.executionStatus === 'PARTIALLY_APPLIED'
+                    ? '【部分提交 PARTIALLY_APPLIED】本次仅部分目标成功提交、仍有失败或跳过项，汇报时必须明确区分成功与失败目标，严禁说成全部成功。'
+                    : classification.executionStatus === 'ACCEPTED_BY_SP_API'
+                      ? '【SP-API 已受理 ACCEPTED_BY_SP_API】亚马逊已异步受理该 Listing 变更（尚未保证前台即时生效），系统已登记基线并在后窗自动观察。'
+                      : `【已实际提交 ${classification.executionStatus}】本次变更已真实提交至亚马逊，系统已记录同对象基线并在归因窗口结束后自动记录后窗观察。`
                   : `【状态待确认 ${classification.executionStatus}】本次回执缺少明确的线上提交凭据，汇报时必须标注状态待确认，严禁声称已生效。`,
           }
         : result;

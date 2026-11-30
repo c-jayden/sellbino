@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getD1 } from './d1';
+import { getWorkspaceFeedbackSummary, type WorkspaceFeedbackSummary } from './feedback-db';
 
 /**
  * 本地隐私使用概览仓库（Cloudflare D1）
@@ -39,6 +40,7 @@ export interface UsageOverviewData {
   approvalsRejected: number;
   topFeatures: UsageFeatureRankItem[];
   members: UsageMemberActivity[];
+  pilotFeedback?: WorkspaceFeedbackSummary;
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -266,6 +268,8 @@ export async function getWorkspaceUsageOverview(
     lastActiveAt: m.lastActiveAt,
   }));
 
+  const pilotFeedback = await getWorkspaceFeedbackSummary(workspaceUserId, since);
+
   return {
     range,
     activeDays: workspaceDays.size,
@@ -278,5 +282,6 @@ export async function getWorkspaceUsageOverview(
     approvalsRejected,
     topFeatures,
     members,
+    pilotFeedback,
   };
 }

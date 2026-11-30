@@ -330,11 +330,16 @@ export async function ingestApprovalDecisionToKb(params: {
       ? 'dry_run'
       : rawStatus === 'NO_ELIGIBLE_AD_GROUPS' ||
           rawStatus === 'NO_CHANGES_APPLIED' ||
+          rawStatus === 'FAILED_UPSTREAM' ||
+          rawStatus === 'REJECTED_BY_SP_API' ||
           resObj.applied === false
         ? 'not_applied'
         : resObj.dryRun === false &&
             resObj.applied !== false &&
-            (rawStatus === 'APPLIED_TO_AMAZON_ADS' || rawStatus === 'PATCHED_TO_SP_API')
+            (rawStatus === 'APPLIED_TO_AMAZON_ADS' ||
+              rawStatus === 'PARTIALLY_APPLIED' ||
+              rawStatus === 'PATCHED_TO_SP_API' ||
+              rawStatus === 'ACCEPTED_BY_SP_API')
           ? 'applied'
           : 'unverified');
   const executionStatus =
@@ -380,19 +385,33 @@ export async function ingestApprovalDecisionToKb(params: {
   ) {
     const isDry = executionMode === 'dry_run';
     const isNotApplied = executionMode === 'not_applied';
+    const isUpstreamRejected =
+      executionStatus === 'FAILED_UPSTREAM' || executionStatus === 'REJECTED_BY_SP_API';
     const heading = isDry
       ? `# HITL 审批演练记录（未写入亚马逊） · ${dateStr}`
       : isNotApplied
-        ? `# HITL 审批未执行记录（无可用目标） · ${dateStr}`
+        ? isUpstreamRejected
+          ? `# HITL 审批上游失败/拒绝记录（未生效） · ${dateStr}`
+          : `# HITL 审批未执行记录（无可用目标） · ${dateStr}`
         : `# HITL 审批记录（状态待确认） · ${dateStr}`;
     const stateDesc = isDry
-      ? `已批准，仅演练（${executionStatus}，未对亚马逊线上数据生效，不纳入真实效果复盘）`
+      ? `已批准，仅演练（${executionStatus}，未对亚马逊线上数据生效，不纳入后窗观察）`
       : isNotApplied
-        ? `已批准，未执行（${executionStatus}${
-            params.outcomeSummary ? `：${params.outcomeSummary}` : '，没有可更新的启用广告组，未发出写请求'
-          }，不纳入真实效果复盘）`
-        : `状态待确认（${executionStatus}，缺少明确线上提交凭据，暂不作为已生效变更复盘）`;
-    const titlePrefix = isDry ? '[演练未生效]' : isNotApplied ? '[未执行]' : '[状态待确认]';
+        ? isUpstreamRejected
+          ? `已批准，上游拒绝/失败（${executionStatus}${
+              params.outcomeSummary ? `：${params.outcomeSummary}` : ''
+            }，未生效，不纳入后窗观察）`
+          : `已批准，未执行（${executionStatus}${
+              params.outcomeSummary ? `：${params.outcomeSummary}` : '，没有可更新的启用广告组，未发出写请求'
+            }，不纳入后窗观察）`
+        : `状态待确认（${executionStatus}，缺少明确线上提交凭据，暂不作为已生效变更观察）`;
+    const titlePrefix = isDry
+      ? '[演练未生效]'
+      : isNotApplied
+        ? isUpstreamRejected
+          ? '[上游失败未生效]'
+          : '[未执行]'
+        : '[状态待确认]';
 
     const content = [
       heading,
@@ -421,7 +440,7 @@ export async function ingestApprovalDecisionToKb(params: {
   const outcomeStatus: DecisionOutcomeStatus = params.outcomeStatus ?? 'pending_observation';
   const titleTag =
     outcomeStatus === 'evaluated'
-      ? '[已生效·效果已验证]'
+      ? '[已生效·后窗观察]'
       : outcomeStatus === 'uncomparable'
         ? '[已生效·无法比较]'
         : outcomeStatus === 'insufficient_sample'
@@ -429,7 +448,7 @@ export async function ingestApprovalDecisionToKb(params: {
           : '[已生效·待观察]';
   const outcomeStateText =
     outcomeStatus === 'evaluated'
-      ? '效果已验证（归因窗口已关联同对象同期指标）'
+      ? '后窗自动观察（仅记录归因窗口后同对象指标变化，非严格因果结论，需结合同期操作与运营确认）'
       : outcomeStatus === 'uncomparable'
         ? '无法自动比较（缺少同对象前后可比基线或独立报表，请人工核实）'
         : outcomeStatus === 'insufficient_sample'
@@ -437,10 +456,18 @@ export async function ingestApprovalDecisionToKb(params: {
           : `待观察（预计 ${
               params.evalDueAt ? new Date(params.evalDueAt).toISOString().slice(0, 10) : '归因窗结束后'
             } 自动回填同期指标）`;
+  const execStateLabel =
+    executionStatus === 'PARTIALLY_APPLIED'
+      ? `部分提交（PARTIALLY_APPLIED${
+          typeof resObj.note === 'string' && resObj.note ? `：${resObj.note}` : ''
+        }）`
+      : executionStatus === 'ACCEPTED_BY_SP_API'
+        ? '已提交 SP-API 受理（ACCEPTED_BY_SP_API，异步生效中）'
+        : `已实际提交（${executionStatus}）`;
 
   const outcomeLines: string[] = [`- 复盘状态：${outcomeStateText}`];
   if (params.outcomeSummary) {
-    outcomeLines.push(`- 效果结论：${params.outcomeSummary}`);
+    outcomeLines.push(`- 后窗观察摘要：${params.outcomeSummary}`);
   }
   if (params.outcome?.postSnapshot) {
     outcomeLines.push('### 归因窗口后可比指标');
@@ -448,12 +475,12 @@ export async function ingestApprovalDecisionToKb(params: {
   }
 
   const content = [
-    `# 真实变更决策与效果复盘 · ${dateStr}`,
+    `# 真实变更决策与后窗观察 · ${dateStr}`,
     `- 决策 ID：${decisionId}`,
     `- 执行日期：${dateStr}`,
-    `- 执行状态：已实际提交（${executionStatus}）`,
+    `- 执行事实：${execStateLabel}`,
     `- 复盘状态：${outcomeStateText}`,
-    ...(params.outcomeSummary ? [`- 效果结论：${params.outcomeSummary}`] : []),
+    ...(params.outcomeSummary ? [`- 后窗观察摘要：${params.outcomeSummary}`] : []),
     `- 写操作工具：${params.toolName}`,
     `- 关联对象：${label}`,
     `- 审批确认参数：${JSON.stringify(params.args)}`,
@@ -461,7 +488,7 @@ export async function ingestApprovalDecisionToKb(params: {
     '## 变更前基线快照',
     ...formatMetricSnapshotLines(params.baseline),
     '',
-    '## 归因窗口效果复盘',
+    '## 归因窗口后窗观察',
     ...outcomeLines,
   ].join('\n');
 

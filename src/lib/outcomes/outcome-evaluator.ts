@@ -45,8 +45,18 @@ const MIN_POST_REPORT_LAG_MS = 7 * DAY_MS;
 const RECHECK_INTERVAL_MS = 7 * DAY_MS;
 const MAX_OBSERVATION_AGE_MS = 30 * DAY_MS;
 
-const CONFIRMED_LIVE_STATUSES = new Set(['APPLIED_TO_AMAZON_ADS', 'PATCHED_TO_SP_API']);
-const NOT_APPLIED_STATUSES = new Set(['NO_ELIGIBLE_AD_GROUPS', 'NO_CHANGES_APPLIED']);
+const CONFIRMED_LIVE_STATUSES = new Set([
+  'APPLIED_TO_AMAZON_ADS',
+  'PARTIALLY_APPLIED',
+  'PATCHED_TO_SP_API',
+  'ACCEPTED_BY_SP_API',
+]);
+const NOT_APPLIED_STATUSES = new Set([
+  'NO_ELIGIBLE_AD_GROUPS',
+  'NO_CHANGES_APPLIED',
+  'FAILED_UPSTREAM',
+  'REJECTED_BY_SP_API',
+]);
 
 export interface ExecutionClassification {
   executionMode: DecisionExecutionMode;
@@ -92,13 +102,25 @@ export function classifyToolExecutionResult(
       summaryPrefix:
         rawStatus === 'NO_ELIGIBLE_AD_GROUPS'
           ? '已批准，未执行（没有可更新的启用广告组）'
-          : note
-            ? `已批准，未执行（${note}）`
-            : '已批准，未执行（未发出写请求）',
+          : rawStatus === 'FAILED_UPSTREAM' || rawStatus === 'REJECTED_BY_SP_API'
+            ? note
+              ? `已批准，上游拒绝/未生效（${note}）`
+              : '已批准，上游拒绝/未生效'
+            : note
+              ? `已批准，未执行（${note}）`
+              : '已批准，未执行（未发出写请求）',
     };
   }
 
   if (obj?.dryRun === false && obj?.applied !== false && CONFIRMED_LIVE_STATUSES.has(rawStatus)) {
+    const summaryPrefix =
+      rawStatus === 'PARTIALLY_APPLIED'
+        ? note
+          ? `已部分提交（${note}）`
+          : '已部分提交（存在失败或跳过的目标，请核对回执）'
+        : rawStatus === 'ACCEPTED_BY_SP_API'
+          ? '已提交 SP-API 受理（异步生效中）'
+          : '已实际提交';
     return {
       executionMode: 'applied',
       executionStatus: rawStatus,
@@ -106,7 +128,7 @@ export function classifyToolExecutionResult(
       isNotApplied: false,
       isApplied: true,
       isUnverified: false,
-      summaryPrefix: '已实际提交',
+      summaryPrefix,
     };
   }
 
@@ -610,9 +632,12 @@ function evaluateSingleDecision(
   }
 
   const verdictLabel =
-    verdict === 'improved' ? '正向改善' : verdict === 'regressed' ? '效果承压/回落' : '基本持平';
+    verdict === 'improved' ? '指标向好' : verdict === 'regressed' ? '指标承压/回落' : '指标基本持平';
   const scopeLabel = post.metricScope === 'campaign' ? '同广告活动口径' : '同 SKU/ASIN 口径';
-  const summary = `已验证（${verdictLabel} · ${scopeLabel}）：${parts.join('，')}。`;
+  const windowCaveat = isListing
+    ? '注：SP-API 为 30 日滚动窗口（含部分变更前数据），且受大盘与同期动作影响，仅作后窗观察而非因果定论。'
+    : '注：仅代表归因后窗观察到的同对象变化，受大盘与同期操作影响，非严格因果定论。';
+  const summary = `后窗观察（${verdictLabel} · ${scopeLabel}）：${parts.join('，')}。${windowCaveat}`;
 
   return {
     ready: true,
