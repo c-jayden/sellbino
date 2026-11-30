@@ -13,7 +13,9 @@ import {
 import {
   applyInterruptedStateToSession,
   buildEffectiveLlmHistory,
+  collectUnfinishedUserPrompts,
   createEmptySession,
+  finalizeSteeredMessages,
   isBusyStatus,
 } from './recovery';
 import { saveLastSessionFirstModelId, syncSessionIdToUrl } from './storage';
@@ -126,13 +128,15 @@ export function useHarnessExecutor({
     setRuntimeBySession(initial);
   }, []);
 
-  const abortSessionRun = useCallback((sessionId: string, reason: AbortReason) => {
+  const abortSessionRun = useCallback((sessionId: string, reason: AbortReason): string | undefined => {
     const controller = abortControllersRef.current.get(sessionId);
-    if (!controller) return;
+    const abortedMsgId = activeRunMsgIdRef.current.get(sessionId);
+    if (!controller) return abortedMsgId;
     abortReasonsRef.current.set(controller, reason);
     controller.abort();
     abortControllersRef.current.delete(sessionId);
     activeRunMsgIdRef.current.delete(sessionId);
+    return abortedMsgId;
   }, []);
 
   const abortAllRuns = useCallback((reason: AbortReason) => {
@@ -372,16 +376,7 @@ export function useHarnessExecutor({
           if (abortReason === 'steer') {
             updateSessionById(sessionId, (s) => ({
               ...s,
-              messages: s.messages
-                .map((m) => (m.id === assistantMsgId ? { ...m, streaming: false } : m))
-                .filter(
-                  (m) =>
-                    !(
-                      m.id === assistantMsgId &&
-                      !m.content &&
-                      (!m.toolCalls || m.toolCalls.length === 0)
-                    )
-                ),
+              messages: finalizeSteeredMessages(s.messages, assistantMsgId),
             }));
           }
           return;
@@ -542,7 +537,12 @@ export function useHarnessExecutor({
    * - 将会话置顶（bumpToTop: true）后调用 executeRequestForSession 发起 SSE。
    */
   const dispatchPromptForSession = useCallback(
-    (targetSessionId: string | null, trimmed: string, isSteer = false) => {
+    (
+      targetSessionId: string | null,
+      trimmed: string,
+      isSteer = false,
+      abortedAssistantMsgId?: string
+    ) => {
       void (async () => {
         let sessionId = targetSessionId;
         let currentMessages: HarnessMessage[] = [];
@@ -565,9 +565,13 @@ export function useHarnessExecutor({
             latestSessionMapRef.current.get(sessionId) ??
             sessionsRef.current.find((s) => s.id === sessionId);
           if (!existing) return;
-          currentMessages = existing.messages;
+          currentMessages = isSteer
+            ? finalizeSteeredMessages(existing.messages, abortedAssistantMsgId)
+            : existing.messages;
           currentTotalTokens = existing.totalTokens;
         }
+
+        const unfinishedPrompts = isSteer ? collectUnfinishedUserPrompts(currentMessages) : [];
 
         updateSessionById(sessionId, (s) => ({ ...s, pendingApprovalBatch: null }));
         let effectiveHistory = buildEffectiveLlmHistory(currentMessages);
@@ -587,28 +591,44 @@ export function useHarnessExecutor({
           role: 'user',
           content: trimmed,
           createdAt: Date.now(),
+          ...(isSteer && unfinishedPrompts.length > 0 ? { isSteer: true } : {}),
         };
 
         updateSessionById(
           sessionId,
-          (s) => ({
-            ...s,
-            messages: [...s.messages, userMsg],
-            traces: isSteer
-              ? [
-                  ...s.traces,
-                  {
-                    id: `tr-steer-${Date.now()}`,
-                    stepIndex: s.traces.length + 1,
-                    type: 'thought',
-                    title: '用户触发即时引导（Steering 中断）',
-                    detail: `已中止上轮生成并立即切入新指令：${trimmed}`,
-                    timestamp: Date.now(),
-                    status: 'warning',
-                  },
-                ]
-              : s.traces,
-          }),
+          (s) => {
+            const baseMessages = isSteer
+              ? finalizeSteeredMessages(s.messages, abortedAssistantMsgId)
+              : s.messages;
+            const baseTraces = isSteer
+              ? s.traces.map((t) => (t.status === 'running' ? { ...t, status: 'warning' as const } : t))
+              : s.traces;
+
+            return {
+              ...s,
+              messages: [...baseMessages, userMsg],
+              traces: isSteer
+                ? [
+                    ...baseTraces,
+                    {
+                      id: `tr-steer-${Date.now()}`,
+                      stepIndex: baseTraces.length + 1,
+                      type: 'thought',
+                      title:
+                        unfinishedPrompts.length > 0
+                          ? `用户触发合并引导（保留 ${unfinishedPrompts.length} 条未完成请求）`
+                          : '用户触发即时引导（Steering）',
+                      detail:
+                        unfinishedPrompts.length > 0
+                          ? `已合并未完成请求「${unfinishedPrompts.join(' / ')}」与新引导：${trimmed}`
+                          : `已中止上轮等待并立即切入新指令：${trimmed}`,
+                      timestamp: Date.now(),
+                      status: 'warning',
+                    },
+                  ]
+                : baseTraces,
+            };
+          },
           { immediatePersist: true, bumpToTop: true }
         );
 
@@ -617,6 +637,9 @@ export function useHarnessExecutor({
           {
             prompt: trimmed,
             history: effectiveHistory,
+            ...(unfinishedPrompts.length > 0
+              ? { steerContext: { unfinishedPrompts } }
+              : {}),
             config: buildPayloadConfigForSession(sessionId),
           },
           { checkpointLabel: trimmed.slice(0, 18) }
@@ -700,8 +723,8 @@ export function useHarnessExecutor({
         const rt = runtimeBySessionRef.current[sid] ?? DEFAULT_RUNTIME;
         if (isBusyStatus(rt.status)) {
           if (opts?.steerNow) {
-            abortSessionRun(sid, 'steer');
-            dispatchPromptForSession(sid, trimmed, true);
+            const abortedMsgId = abortSessionRun(sid, 'steer');
+            dispatchPromptForSession(sid, trimmed, true, abortedMsgId);
           } else {
             updateRuntimeById(sid, (prev) => ({
               ...prev,
@@ -894,8 +917,8 @@ export function useHarnessExecutor({
         ...prev,
         queuedPrompts: prev.queuedPrompts.filter((_, i) => i !== index),
       }));
-      abortSessionRun(sid, 'steer');
-      dispatchPromptForSession(sid, target, true);
+      const abortedMsgId = abortSessionRun(sid, 'steer');
+      dispatchPromptForSession(sid, target, true, abortedMsgId);
     },
     [abortSessionRun, activeSessionIdRef, dispatchPromptForSession, updateRuntimeById]
   );

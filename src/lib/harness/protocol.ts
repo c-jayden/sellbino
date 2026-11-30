@@ -61,6 +61,8 @@ export interface HarnessMessage {
   toolCalls?: ToolCallRecord[];
   /** 标记该条消息是否为沙盒报错触发的自愈消息 */
   isSelfHeal?: boolean;
+  /** 标记该条用户消息是否为忙碌期间触发的合并引导消息 */
+  isSteer?: boolean;
   /** 标记该条消息为 /compact 上下文压缩边界：UI 完整保留上方历史供用户翻阅，发给 LLM 时仅从此边界往后截取 */
   isCompactionBoundary?: boolean;
   /** AI 本轮回复完毕后附带的 2~3 条下一步行动建议（点击直接发送） */
@@ -152,6 +154,10 @@ export type HarnessStreamEvent =
 export interface HarnessRequestPayload {
   prompt?: string;
   history: HarnessMessage[];
+  /** 中途引导合并上下文：携带尚未输出最终结论的前序用户请求，供模型先判断意图关系（并列追加 / 补充细化 / 显式取消） */
+  steerContext?: {
+    unfinishedPrompts: string[];
+  };
   /** 批量审批决策提交（含 resumeToken 用于断点续传） */
   approvalBatch?: {
     resumeToken: string;

@@ -34,6 +34,72 @@ export function buildEffectiveLlmHistory(allMessages: HarnessMessage[]): Harness
   return allMessages;
 }
 
+/**
+ * 同步清理因 Steering 被中止的半截助手消息：
+ * - 丢弃尚未返回的 pending 工具占位（防止骨架屏永久滞留）；
+ * - 保留已经 completed 的工具结果缓存（供合并后的新推理直接复用）；
+ * - 若清理后既无正文也无已完成工具卡片，则直接移除该空白占位消息。
+ */
+export function finalizeSteeredMessages(
+  messages: HarnessMessage[],
+  abortedAssistantMsgId?: string
+): HarnessMessage[] {
+  const result: HarnessMessage[] = [];
+  for (const m of messages) {
+    const isAbortedTarget =
+      m.role === 'assistant' &&
+      (abortedAssistantMsgId ? m.id === abortedAssistantMsgId : Boolean(m.streaming));
+    if (!isAbortedTarget) {
+      result.push(m);
+      continue;
+    }
+
+    const keptTools = m.toolCalls?.filter((tc) => tc.status !== 'pending');
+    const hasTools = Boolean(keptTools && keptTools.length > 0);
+    const hasContent = m.content.trim().length > 0;
+    if (!hasContent && !hasTools) {
+      continue;
+    }
+
+    result.push({
+      ...m,
+      streaming: false,
+      toolCalls: keptTools,
+    });
+  }
+  return result;
+}
+
+/**
+ * 从最近一条已完整回答的助手消息（或压缩边界）之后，收集所有尚未获得最终结论的用户请求。
+ * 支持用户连续多次中途引导而不丢失更早的未答问题。
+ */
+export function collectUnfinishedUserPrompts(messages: HarnessMessage[]): string[] {
+  const effective = buildEffectiveLlmHistory(messages);
+  let lastCompletedAssistantIdx = -1;
+
+  for (let i = effective.length - 1; i >= 0; i -= 1) {
+    const m = effective[i];
+    if (
+      m.role === 'assistant' &&
+      (m.isCompactionBoundary ||
+        (m.content.trim().length > 0 && !m.streaming && !m.interrupted && !m.isError))
+    ) {
+      lastCompletedAssistantIdx = i;
+      break;
+    }
+  }
+
+  const unfinished: string[] = [];
+  for (let i = lastCompletedAssistantIdx + 1; i < effective.length; i += 1) {
+    const m = effective[i];
+    if (m.role === 'user' && m.content.trim().length > 0) {
+      unfinished.push(m.content.trim());
+    }
+  }
+  return unfinished;
+}
+
 /** 将一条未完成的助手消息标记为已中断，并收尾仍处于 pending 的工具调用 */
 export function markMessageInterrupted(msg: HarnessMessage, reason: string): HarnessMessage {
   return {

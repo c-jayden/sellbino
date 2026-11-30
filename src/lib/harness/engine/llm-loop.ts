@@ -32,6 +32,7 @@ export async function runRealLlmHarnessLoop(
   let messages: ModelMessage[] = buildLlmContextMessages({
     history: payload.history,
     prompt: payload.prompt,
+    steerContext: payload.steerContext,
     resumedMessages,
     emit,
   });
@@ -188,8 +189,13 @@ export async function runRealLlmHarnessLoop(
     }> = [];
 
     const pendingApprovals: PendingApproval[] = [];
+    const safeReadCalls: Array<{
+      toolCallId: string;
+      toolName: string;
+      args: Record<string, unknown>;
+    }> = [];
 
-    // 5. 逐条处理模型发出的 toolCalls：死循环检测 → 高危工具拦截挂起 / 只读工具经 Tool Gateway 执行
+    // 5. 逐条校验模型发出的 toolCalls：死循环检测 → 高危工具收集挂起 / 只读工具登记并发执行
     for (const tc of response.toolCalls) {
       if (abortSignal?.aborted) return;
       usedToolsInRun.push(tc.toolName);
@@ -236,40 +242,54 @@ export async function runRealLlmHarnessLoop(
         },
       });
 
-      const { result, durationMs, uiComponent } = await executeToolViaGateway(tc.toolName, args);
-      emit({
-        type: 'tool_result',
-        stepIndex: step,
-        callId: tc.toolCallId,
-        result,
-        durationMs,
-        uiComponent,
-      });
+      safeReadCalls.push({ toolCallId: tc.toolCallId, toolName: tc.toolName, args });
+    }
 
-      if (tc.toolName === 'rename_current_session') {
-        emit({ type: 'session_renamed', title: String(args.title || '').trim() });
-      }
+    // 同一步内的多个 safe_read 工具并发执行，避免合并查询多个维度时串行累加延迟
+    if (safeReadCalls.length > 0) {
+      const settledResults = await Promise.all(
+        safeReadCalls.map(async ({ toolCallId, toolName, args }) => {
+          const { result, durationMs, uiComponent } = await executeToolViaGateway(toolName, args);
+          if (!abortSignal?.aborted) {
+            emit({
+              type: 'tool_result',
+              stepIndex: step,
+              callId: toolCallId,
+              result,
+              durationMs,
+              uiComponent,
+            });
 
-      if (tc.toolName === 'render_custom_dashboard') {
-        emit({
-          type: 'sandbox_artifact',
-          artifact: {
-            id: `art-${Date.now()}`,
-            title: String(args.title || '自定义运营看板'),
-            code: String(args.code || ''),
-            version: 1,
-            lastError: null,
-            healAttempts: 0,
-          },
-        });
-      }
+            if (toolName === 'rename_current_session') {
+              emit({ type: 'session_renamed', title: String(args.title || '').trim() });
+            }
 
-      toolResultParts.push({
-        type: 'tool-result',
-        toolCallId: tc.toolCallId,
-        toolName: tc.toolName,
-        output: { type: 'text', value: compactToolResultForLlm(tc.toolName, result) },
-      });
+            if (toolName === 'render_custom_dashboard') {
+              emit({
+                type: 'sandbox_artifact',
+                artifact: {
+                  id: `art-${Date.now()}`,
+                  title: String(args.title || '自定义运营看板'),
+                  code: String(args.code || ''),
+                  version: 1,
+                  lastError: null,
+                  healAttempts: 0,
+                },
+              });
+            }
+          }
+
+          return {
+            type: 'tool-result' as const,
+            toolCallId,
+            toolName,
+            output: { type: 'text' as const, value: compactToolResultForLlm(toolName, result) },
+          };
+        })
+      );
+
+      if (abortSignal?.aborted) return;
+      toolResultParts.push(...settledResults);
     }
 
     // 存在高危工具时保存断点快照并挂起等待人工批量审批

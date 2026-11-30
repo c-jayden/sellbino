@@ -3,7 +3,16 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertTriangle, ArrowUpRight, Check, Copy, FileCode2, RotateCcw, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  Copy,
+  CornerDownRight,
+  FileCode2,
+  RotateCcw,
+  Zap,
+} from 'lucide-react';
 import { HarnessMessage, HarnessRunStatus } from '@/lib/harness/protocol';
 import { GenerativeUIRenderer } from '../GenerativeUI';
 import { Tooltip } from '../Tooltip';
@@ -103,6 +112,12 @@ export function MessageItem({
         msg.role === 'user' ? 'items-end' : 'items-start'
       }`}
     >
+      {msg.role === 'user' && msg.isSteer && (
+        <div className="mb-1 px-1 inline-flex items-center gap-1 text-[11px] text-[var(--sb-text-subtle)] select-none">
+          <CornerDownRight className="w-3 h-3" />
+          <span>合并引导</span>
+        </div>
+      )}
       <div
         className={`min-w-0 ${
           msg.role === 'user'

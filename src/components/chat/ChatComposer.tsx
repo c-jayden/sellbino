@@ -287,14 +287,16 @@ export function ChatComposer({
                   <span className="truncate text-[var(--sb-text)]">{q}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onSteerQueued(idx)}
-                    style={{ color: 'var(--sb-accent)' }}
-                    className="px-2 py-0.5 rounded-md hover:bg-slate-400/10 text-[11px] font-medium cursor-pointer"
-                  >
-                    立即引导
-                  </button>
+                  <Tooltip content="中止当前等待，将本条与未完成请求合并后立即处理">
+                    <button
+                      type="button"
+                      onClick={() => onSteerQueued(idx)}
+                      style={{ color: 'var(--sb-accent)' }}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--sb-pill-bg)] text-[11px] font-medium transition-colors cursor-pointer"
+                    >
+                      合并引导
+                    </button>
+                  </Tooltip>
                   <Tooltip content="移出队列">
                     <button
                       type="button"
@@ -396,7 +398,7 @@ export function ChatComposer({
                 onKeyDown={handleComposerKeyDown}
                 placeholder={
                   busy
-                    ? '处理中，Enter 排队 · ⌘+Enter 引导 · / 调出指令'
+                    ? '处理中，Enter 排队 · ⌘+Enter 合并引导 · / 调出指令'
                     : hasPendingApproval
                     ? '高危操作待审批，请先在上方确认'
                     : '输入 SKU、ASIN 或运营问题，输入 / 调出指令'
