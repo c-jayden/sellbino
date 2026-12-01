@@ -9,7 +9,7 @@ import type { AmazonLiveConfig, AmazonRegion, MutationTargetFailure } from './ty
  * 2. 真实写操作前强制带 Amazon-Advertising-API-ClientId 与 Amazon-Advertising-API-Scope。
  */
 
-const ADS_ENDPOINTS: Record<AmazonRegion, string> = {
+export const ADS_ENDPOINTS: Record<AmazonRegion, string> = {
   NA: 'https://advertising-api.amazon.com',
   EU: 'https://advertising-api-eu.amazon.com',
   FE: 'https://advertising-api-fe.amazon.com',
@@ -23,7 +23,7 @@ export interface AdsCampaignSummary {
 }
 
 /** 组装 Amazon Ads API v3 必需鉴权头（LWA Bearer + ClientId + Profile Scope + 版本化 MediaType） */
-async function getAdsHeaders(config: AmazonLiveConfig, contentType: string) {
+export async function getAdsHeaders(config: AmazonLiveConfig, contentType: string) {
   if (!config.adsClientId || !config.adsClientSecret || !config.adsRefreshToken || !config.adsProfileId) {
     throw new Error(
       '缺少 Amazon Ads API 环境变量（AMAZON_ADS_CLIENT_ID / SECRET / REFRESH_TOKEN / PROFILE_ID）'
@@ -94,12 +94,13 @@ export async function fetchAdsCampaigns(
 function extractAdsErrorItem(
   item: unknown,
   fallbackId: string,
-  targetType: 'campaign' | 'adGroup'
+  targetType: 'campaign' | 'adGroup' | 'negativeKeyword'
 ): MutationTargetFailure {
   const obj = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
   const id =
     (typeof obj.campaignId === 'string' && obj.campaignId) ||
     (typeof obj.adGroupId === 'string' && obj.adGroupId) ||
+    (typeof obj.keywordText === 'string' && obj.keywordText) ||
     (typeof obj.entityId === 'string' && obj.entityId) ||
     fallbackId;
   const errorsArr = Array.isArray(obj.errors) ? obj.errors : [];
@@ -131,9 +132,9 @@ function extractAdsErrorItem(
  */
 export function parseAdsV3BatchResponse(
   raw: unknown,
-  resourceKey: 'campaigns' | 'adGroups',
+  resourceKey: 'campaigns' | 'adGroups' | 'campaignNegativeKeywords',
   requestedIds: string[],
-  targetType: 'campaign' | 'adGroup'
+  targetType: 'campaign' | 'adGroup' | 'negativeKeyword'
 ): { succeededCount: number; failedTargets: MutationTargetFailure[] } {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
   const container =

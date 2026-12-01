@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
 import { computeSkuMetrics } from '../store';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export const checkInventoryRiskTool: RegisteredTool = {
   name: 'check_inventory_risk',

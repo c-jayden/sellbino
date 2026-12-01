@@ -1,7 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { getD1 } from '../d1';
 import { hashPassword } from './password';
-import { AuthUser, UserAuthRow } from './types';
+import type { AuthUser, UserAuthRow } from './types';
 
 export const DEMO_USER_ID = 'user-demo';
 

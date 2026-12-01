@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 /**
  * 精准查询广告活动下推广的商品（ASIN / SKU）映射关系

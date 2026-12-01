@@ -1,6 +1,6 @@
-import { AmazonSkuRecord } from '../harness/store';
+import type { AmazonSkuRecord } from '../harness/store';
 import {
-  AdsReportMetrics30d,
+  type AdsReportMetrics30d,
   clearPendingAdsReportJob,
   getCachedAdsMetrics30d,
   getPendingAdsReportJob,
@@ -8,10 +8,10 @@ import {
   savePendingAdsReportJob,
 } from '../db/ads-metrics-db';
 import { getEffectiveAmazonSettings } from '../db/amazon-settings-db';
-import { UserRole } from '../db/auth-db';
+import type { UserRole } from '../db/auth-db';
 import { ensureUserSyncJob } from '../db/sync-jobs-db';
 import { checkAdsReportJobOnce, createAds30dReportJob } from './ads-reporting';
-import { AmazonLiveConfig } from './types';
+import type { AmazonLiveConfig } from './types';
 
 /**
  * Amazon 实时配置加载 + 进程内并发去重缓存 + 后台 Ads 30 天归因报表异步轮询器

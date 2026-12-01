@@ -167,6 +167,54 @@ export async function syncCustomSopInKb(params: {
   });
 }
 
+/**
+ * 将运营对诊断结论的「误报 / 需修正」反馈同步写入知识库（归类于 sop 以获得最高检索权重）：
+ * - 标注为 false_positive / needs_edit 时按固定 sourceRef 原地更新，供后续排查与早检召回；
+ * - 若操作人改回 helpful，自动删除该条纠偏索引防脏召回。
+ */
+export async function syncDiagnosticFeedbackToKb(params: {
+  workspaceUserId: string;
+  actorUserId: string;
+  actorName?: string;
+  messageId: string;
+  rating: 'helpful' | 'needs_edit' | 'false_positive';
+  note?: string;
+  messageExcerpt?: string;
+  updatedAt?: number;
+  creds?: RagRuntimeCredentials;
+}): Promise<void> {
+  const sourceRef = `feedback:${params.actorUserId}:${params.messageId}`;
+  const cleanNote = (params.note ?? '').trim();
+  const cleanExcerpt = (params.messageExcerpt ?? '').trim();
+
+  if (params.rating === 'helpful' || (!cleanNote && !cleanExcerpt)) {
+    await deleteDocumentBySourceRef(params.workspaceUserId, sourceRef);
+    return;
+  }
+
+  const label = params.rating === 'false_positive' ? '误报纠正' : '结论需修正';
+  const dateStr = new Date(params.updatedAt ?? Date.now()).toISOString().slice(0, 10);
+  const title = `[运营纠偏·${label}] ${dateStr}${cleanNote ? ` · ${cleanNote.slice(0, 28)}` : ''}`;
+  const content = [
+    `# 运营人工诊断纠偏记录（${label}）`,
+    `- 标注日期：${dateStr}`,
+    `- 标注人：${params.actorName || '运营成员'}`,
+    `- 判定类型：${params.rating === 'false_positive' ? '误报（false_positive，同类场景避免重复误报）' : '需修正（needs_edit，同类诊断请结合以下业务说明调整口径）'}`,
+    ...(cleanNote ? [`- 运营纠偏说明：${cleanNote}`] : []),
+    ...(cleanExcerpt ? [`- 原诊断摘要：${cleanExcerpt}`] : []),
+  ].join('\n');
+
+  await ingestDocumentToKb({
+    userId: params.workspaceUserId,
+    docType: 'sop',
+    sourceRef,
+    title,
+    content,
+    creds: params.creds,
+    createdAt: params.updatedAt,
+  });
+}
+
 /** 懒加载同步内置亚马逊运营手册 + 店铺自定义 SOP（哈希未变几乎零开销） */
 export async function ensureWorkspaceKnowledgeSeeded(params: {
   userId: string;

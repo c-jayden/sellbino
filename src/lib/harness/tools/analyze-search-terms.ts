@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export const analyzeSearchTermsTool: RegisteredTool = {
   name: 'analyze_search_terms',

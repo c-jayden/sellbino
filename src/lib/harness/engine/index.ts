@@ -1,12 +1,12 @@
 import { runWithForcedMockConnector } from '@/lib/amazon';
 import { runWithRagCredentials } from '@/lib/rag/context';
 import { HarnessGuardrails } from '../guardrails';
-import { HarnessRequestPayload } from '../protocol';
+import type { HarnessRequestPayload } from '../protocol';
 import { handleApprovalBatchResume } from './approval-handler';
 import { runDemoHarnessLoop } from './demo-runner';
 import { runRealLlmHarnessLoop } from './llm-loop';
 import { handleSandboxSelfHeal } from './self-heal-handler';
-import { EmitFn } from './types';
+import type { EmitFn } from './types';
 
 /** Harness 统一总入口路由器（只负责分发，不含具体实现细节） */
 export async function runAgentHarness(

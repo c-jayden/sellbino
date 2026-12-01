@@ -74,10 +74,34 @@ export interface ProductAdMapping {
 }
 
 export interface MutationTargetFailure {
-  targetType: 'campaign' | 'adGroup' | 'listing';
+  targetType: 'campaign' | 'adGroup' | 'listing' | 'negativeKeyword';
   targetId: string;
   code?: string;
   message: string;
+}
+
+export type NegativeKeywordMatchType = 'NEGATIVE_EXACT' | 'NEGATIVE_PHRASE';
+
+export interface NegativeKeywordMutationResult {
+  campaignId: string;
+  campaignName?: string;
+  matchType: NegativeKeywordMatchType;
+  keywords: string[];
+  dryRun: boolean;
+  applied: boolean;
+  status:
+    | 'DRY_RUN_VALIDATED'
+    | 'APPLIED_TO_AMAZON_ADS'
+    | 'PARTIALLY_APPLIED'
+    | 'FAILED_UPSTREAM'
+    | 'NO_CHANGES_APPLIED';
+  requestedTargetCount: number;
+  succeededTargetCount: number;
+  failedTargetCount: number;
+  failedTargets?: MutationTargetFailure[];
+  note?: string;
+  connectorMode?: 'mock' | 'live';
+  updatedAt: string;
 }
 
 export interface ListingIssueItem {
@@ -181,4 +205,10 @@ export interface AmazonConnector {
     newTitle: string;
     bulletPoints: string[];
   }): Promise<ListingMutationResult>;
+  addNegativeKeywords(params: {
+    campaignId: string;
+    campaignName?: string;
+    keywords: string[];
+    matchType: NegativeKeywordMatchType;
+  }): Promise<NegativeKeywordMutationResult>;
 }

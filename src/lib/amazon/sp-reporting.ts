@@ -1,10 +1,10 @@
 import zlib from 'node:zlib';
-import {
+import type {
   AsinSalesTrafficMetric,
   SpSalesTrafficReport30d,
 } from '../db/reports-cache-db';
 import { getLwaAccessToken } from './lwa-auth';
-import { AmazonLiveConfig, AmazonRegion } from './types';
+import type { AmazonLiveConfig, AmazonRegion } from './types';
 
 const SP_ENDPOINTS: Record<AmazonRegion, string> = {
   NA: 'https://sellingpartnerapi-na.amazon.com',

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { NextRequest, NextResponse } from 'next/server';
-import { AuthUser, getUserBySessionToken } from '@/lib/db/auth-db';
+import { type NextRequest, NextResponse } from 'next/server';
+import { type AuthUser, getUserBySessionToken } from '@/lib/db/auth-db';
 
 export const SESSION_COOKIE_NAME = 'sellbino_sid';
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;

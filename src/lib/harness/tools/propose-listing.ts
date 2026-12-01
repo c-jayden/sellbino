@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 /** 亚马逊 Listing 常见促销/夸大违禁词黑名单 */
 const PROHIBITED_TERMS = [

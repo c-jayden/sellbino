@@ -15,6 +15,7 @@ import {
 } from '@/lib/db/reports-cache-db';
 import { ingestApprovalDecisionToKb } from '@/lib/rag/service';
 import { classifyToolExecutionResult, type ExecutionClassification } from './classifier';
+import { triggerRegressedRemediation } from './remediation';
 import { buildStrictObjectSnapshot, DAY_MS, resolveAsinFromAdsCache } from './snapshot';
 import { evaluateSingleDecision } from './verdict-engine';
 
@@ -203,6 +204,7 @@ export interface OutcomeEvalTickReport {
   deferred: number;
   kbSynced: number;
   kbRetrySynced: number;
+  remediationTriggered: number;
 }
 
 /** 定时归因回填推进器（接入 /api/cron/sync-reports） */
@@ -218,6 +220,7 @@ export async function runScheduledOutcomeEvaluationTick(
     deferred: 0,
     kbSynced: 0,
     kbRetrySynced: 0,
+    remediationTriggered: 0,
   };
 
   const adsByUser = new Map<string, AdsReportMetrics30d | null>();
@@ -272,7 +275,7 @@ export async function runScheduledOutcomeEvaluationTick(
     else if (evalRes.nextStatus === 'uncomparable') report.uncomparable += 1;
     else report.insufficientSample += 1;
 
-    const synced = await syncDecisionRecordToKb({
+    const updatedDecision: DecisionOutcomeRecord = {
       ...decision,
       outcomeStatus: evalRes.nextStatus,
       evalDueAt: evalRes.nextEvalDueAt,
@@ -281,8 +284,20 @@ export async function runScheduledOutcomeEvaluationTick(
       outcomeVerdict: evalRes.evaluation?.verdict ?? null,
       outcomeSummary: evalRes.summary,
       kbSynced: false,
-    });
+    };
+
+    const synced = await syncDecisionRecordToKb(updatedDecision);
     if (synced) report.kbSynced += 1;
+
+    // 指标回落（regressed）时触发一次性纠偏闭环：建复盘会话（含可选 HITL 回滚卡）+ 推 Webhook 告警
+    if (evalRes.evaluation?.verdict === 'regressed') {
+      const rem = await triggerRegressedRemediation({
+        decision: updatedDecision,
+        evaluation: evalRes.evaluation,
+        now,
+      });
+      if (rem.triggered) report.remediationTriggered += 1;
+    }
   }
 
   const unsynced = await listUnsyncedDecisionOutcomes(20);

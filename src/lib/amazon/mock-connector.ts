@@ -1,17 +1,19 @@
 import {
-  AmazonSkuRecord,
+  type AmazonSkuRecord,
   pauseCampaign as mockPauseCampaign,
   queryAllSkuMetrics,
   updateCampaignBid as mockUpdateBid,
 } from '../harness/store';
-import { AdsSearchTermsReport30d } from '../db/reports-cache-db';
-import {
+import type { AdsSearchTermsReport30d } from '../db/reports-cache-db';
+import type {
   AmazonConnector,
   CampaignListItem,
   CampaignMutationResult,
   CompetitorItem,
   InboundShipmentRecord,
   ListingMutationResult,
+  NegativeKeywordMatchType,
+  NegativeKeywordMutationResult,
   ProductAdMapping,
 } from './types';
 
@@ -231,6 +233,33 @@ export class MockAmazonConnector implements AmazonConnector {
       status: 'DRY_RUN_VALIDATED',
       connectorMode: 'mock',
       note: 'Mock 演练模式：已校验合规，未触碰真实店铺',
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async addNegativeKeywords(params: {
+    campaignId: string;
+    campaignName?: string;
+    keywords: string[];
+    matchType: NegativeKeywordMatchType;
+  }): Promise<NegativeKeywordMutationResult> {
+    const clean = Array.from(new Set(params.keywords.map((k) => k.trim()).filter(Boolean))).slice(
+      0,
+      20
+    );
+    return {
+      campaignId: params.campaignId,
+      campaignName: params.campaignName || params.campaignId,
+      matchType: params.matchType,
+      keywords: clean,
+      dryRun: true,
+      applied: false,
+      status: 'DRY_RUN_VALIDATED',
+      requestedTargetCount: clean.length,
+      succeededTargetCount: 0,
+      failedTargetCount: 0,
+      note: `Mock 演练模式：已校验 ${clean.length} 个否定词（${params.matchType}），未触碰真实店铺`,
+      connectorMode: 'mock',
       updatedAt: new Date().toISOString(),
     };
   }

@@ -1,10 +1,10 @@
 import { generateText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
-import { HarnessGuardrails } from '../guardrails';
-import { HarnessRequestPayload, SandboxArtifact, ToolCallRecord } from '../protocol';
+import type { HarnessGuardrails } from '../guardrails';
+import type { HarnessRequestPayload, SandboxArtifact, ToolCallRecord } from '../protocol';
 import { executeToolViaGateway } from '../tools';
 import { buildHealedSimulatorCode } from './demo-templates';
-import { EmitFn, sleep } from './types';
+import { type EmitFn, sleep } from './types';
 
 /** 处理前端隔离沙盒上报的 Runtime Error -> 触发 Self-Healing 自动修复 */
 export async function handleSandboxSelfHeal(

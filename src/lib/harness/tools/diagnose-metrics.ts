@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
 import { computeSkuMetrics } from '../store';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export const diagnoseStoreMetricsTool: RegisteredTool = {
   name: 'diagnose_store_metrics',

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { decryptSecret, encryptSecret } from '@/lib/security/crypto';
 import { getAuthDb } from './connection';
 import { generateTempPassword, hashPassword } from './password';
-import { TeamMemberSummary, UserRole } from './types';
+import type { TeamMemberSummary, UserRole } from './types';
 
 /** 列出主账号名下的所有团队子账号（含改密状态、权限、上次登录时间与待改密期的临时密码） */
 export async function listSubAccounts(ownerId: string): Promise<TeamMemberSummary[]> {

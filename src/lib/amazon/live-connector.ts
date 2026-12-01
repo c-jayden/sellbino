@@ -1,13 +1,14 @@
-import { AmazonSkuRecord, SkuStrategyProfile } from '../harness/store';
-import { AdsReportMetrics30d, getAdsMetricsCacheEntry } from '../db/ads-metrics-db';
+import type { AmazonSkuRecord, SkuStrategyProfile } from '../harness/store';
+import { type AdsReportMetrics30d, getAdsMetricsCacheEntry } from '../db/ads-metrics-db';
 import { getEffectiveAmazonSettings } from '../db/amazon-settings-db';
 import {
-  AdsSearchTermsReport30d,
+  type AdsSearchTermsReport30d,
   getAdsSearchTermsCacheEntry,
   getSpSalesTrafficCacheEntry,
 } from '../db/reports-cache-db';
 import { ensureUserSyncJob } from '../db/sync-jobs-db';
 import { fetchAdsCampaigns, fetchAdsProductAds, mutateAdsCampaign } from './ads-api';
+import { createCampaignNegativeKeywords } from './ads-negatives';
 import { getAmazonCacheMaps, triggerBackgroundAdsSync } from './ads-sync';
 import {
   fetchSpAsinSales30d,
@@ -16,7 +17,7 @@ import {
   patchSpListingItem,
   searchCompetitorCatalog,
 } from './sp-api';
-import {
+import type {
   AmazonConnector,
   AmazonLiveConfig,
   CampaignListItem,
@@ -24,6 +25,8 @@ import {
   CompetitorItem,
   InboundShipmentRecord,
   ListingMutationResult,
+  NegativeKeywordMatchType,
+  NegativeKeywordMutationResult,
   ProductAdMapping,
 } from './types';
 
@@ -416,6 +419,36 @@ export class LiveAmazonConnector implements AmazonConnector {
       connectorMode: 'live',
       submissionId: res.submissionId,
       note: res.note,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async addNegativeKeywords(params: {
+    campaignId: string;
+    campaignName?: string;
+    keywords: string[];
+    matchType: NegativeKeywordMatchType;
+  }): Promise<NegativeKeywordMutationResult> {
+    const res = await createCampaignNegativeKeywords(this.config, {
+      campaignId: params.campaignId,
+      keywords: params.keywords,
+      matchType: params.matchType,
+    });
+
+    return {
+      campaignId: params.campaignId,
+      campaignName: params.campaignName || params.campaignId,
+      matchType: params.matchType,
+      keywords: res.keywords,
+      dryRun: res.dryRun,
+      applied: res.applied,
+      status: res.status,
+      requestedTargetCount: res.requestedTargetCount,
+      succeededTargetCount: res.succeededTargetCount,
+      failedTargetCount: res.failedTargetCount,
+      failedTargets: res.failedTargets.length > 0 ? res.failedTargets : undefined,
+      note: res.note,
+      connectorMode: 'live',
       updatedAt: new Date().toISOString(),
     };
   }

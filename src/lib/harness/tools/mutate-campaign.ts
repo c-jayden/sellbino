@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
 import { queryAllSkuMetrics } from '../store';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 /**
  * 统一广告变更工具（合并原 adjust_ad_campaign_bid 与 pause_sku_campaign）

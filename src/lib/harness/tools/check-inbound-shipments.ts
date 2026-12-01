@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export const checkInboundShipmentsTool: RegisteredTool = {
   name: 'check_inbound_shipments',

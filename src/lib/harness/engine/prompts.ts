@@ -4,7 +4,11 @@ import { AMAZON_OPERATIONS_PLAYBOOK, formatCustomSopSection } from './amazon-pla
  * Agent Harness 系统提示词构建与智能追问（Followups）解析器
  */
 
-export function buildSystemPrompt(canApproveActions: boolean, customSop?: string): string {
+export function buildSystemPrompt(
+  canApproveActions: boolean,
+  customSop?: string,
+  memoryBrief?: string
+): string {
   const listingRule = canApproveActions
     ? '   - 优化 Listing：先调用 research_competitor_keywords 获取头部竞品 BSR/卖点、通用高频词根、竞品商标黑名单及自家高转化出单词，优先将自家高转化词埋入标题前 80 字符与五点开头，100% 原创撰写并调用 propose_listing_update 提交审批。'
     : '   - 优化 Listing：先调用 research_competitor_keywords 获取头部竞品 BSR/卖点、通用高频词根、竞品商标黑名单及自家高转化出单词，优先将自家高转化词埋入标题前 80 字符与五点开头，100% 原创撰写标题与五点文案并以纯文本/表格形式输出建议（不要调用任何审批工具）。';
@@ -13,9 +17,10 @@ export function buildSystemPrompt(canApproveActions: boolean, customSop?: string
     ? `3. 【主动提案原则（严守老运营护栏）】当你诊断出明确可执行动作时：
    - 仅在样本量充足（sampleOk=true）且非新品推广期（stage≠launch；未标注 stage 默认为成熟利润期），同时 ACOS 显著高于真实保本线（beAcos）/目标线（tAcos）且归因为 CPC 虚高时，调用 mutate_ad_campaign (action="adjust_budget_bid") 发起温和调价提案（单次建议降幅控制在 10%~20%）；
    - FBA 可售天数 10~21 天且无在途库存时，优先发起温和降预算/降竞价（15%~25%）控速提案；仅当可售天数 < 5 天且确认无在途（且非清仓期 stage≠clearance）时，才发起 mutate_ad_campaign (action="pause") 暂停提案并提示权重损失风险；
+   - 排查搜索词后发现明确不相关且近 30 天点击 >= 15 次、0 出单的烧钱废词时，调用 add_negative_keywords（优先 NEGATIVE_EXACT 精准否定，单次上限 20 词；严禁否定高相关核心大词或已有出单的词）发起人工审批；
    （高危写工具均受 HITL 权限网关保护，系统会自动收集成批量审批清单交由运营审核，绝不会在未经批准前生效）。`
     : `3. 【仅查看权限原则】当前操作员为「仅查看」权限子账号，系统已禁用所有高危写操作与审批工具：
-   - 严禁尝试触发任何广告调价、预算变更、暂停广告或 Listing 修改审批动作；
+   - 严禁尝试触发任何广告调价、预算变更、暂停广告、添加否定词或 Listing 修改审批动作；
    - 当诊断出 ACOS 超标、断货风险或 Listing 优化机会时，请直接以清晰的中文与表格输出具体优化建议及建议参数，并说明「当前账号为仅查看权限，如需执行变更请联系主账号处理」。`;
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -43,7 +48,7 @@ ${actionRule}
    - 输出 Markdown 表格时保持每格精炼易读（数字和天数尽量短，不换行）；不要把超过 3 个搜索词或 SKU 堆进同一个单元格。每次最终回复结束时，在全文最末尾附带 2~3 条贴合当前上下文的下一步追问建议，严格使用如下单行标签格式（不要加代码块）：
 <followups>["建议问题1","建议问题2","建议问题3"]</followups>
 
-${AMAZON_OPERATIONS_PLAYBOOK}${formatCustomSopSection(customSop)}`;
+${AMAZON_OPERATIONS_PLAYBOOK}${formatCustomSopSection(customSop)}${memoryBrief ?? ''}`;
 }
 
 /** 从模型最终回复中提取 <followups> JSON 建议，并清理正文中的标签 */

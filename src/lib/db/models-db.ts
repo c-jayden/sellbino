@@ -1,5 +1,5 @@
 import { decryptSecret, encryptSecret } from '@/lib/security/crypto';
-import { UserRole } from './auth-db';
+import type { UserRole } from './auth-db';
 import { getD1 } from './d1';
 
 /**

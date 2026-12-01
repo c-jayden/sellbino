@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 /**
  * 第 6 个工具：直接查询 Amazon Ads Sponsored Products 广告活动列表

@@ -86,6 +86,11 @@ export function extractApprovalTargetKey(toolName: string, args: Record<string, 
     const campaignId = typeof args.campaignId === 'string' ? args.campaignId.trim() : '';
     return `campaign:${campaignId || 'unknown'}:${action}`;
   }
+  if (toolName === 'add_negative_keywords') {
+    const campaignId = typeof args.campaignId === 'string' ? args.campaignId.trim() : '';
+    const matchType = typeof args.matchType === 'string' ? args.matchType : 'NEGATIVE_EXACT';
+    return `campaign:${campaignId || 'unknown'}:neg_kw:${matchType}`;
+  }
   if (toolName === 'propose_listing_update') {
     const sku = typeof args.sku === 'string' ? args.sku.trim() : '';
     return `sku:${sku || 'unknown'}:listing`;

@@ -9,6 +9,7 @@ interface ItemDraft {
   newBid?: string;
   newDailyBudget?: string;
   newTitle?: string;
+  selectedKeywords?: string[];
 }
 
 interface ApprovalCardProps {
@@ -38,6 +39,9 @@ export function ApprovalCard({
         newDailyBudget:
           item.args.newDailyBudget !== undefined ? String(item.args.newDailyBudget) : undefined,
         newTitle: item.args.newTitle !== undefined ? String(item.args.newTitle) : undefined,
+        selectedKeywords: Array.isArray(item.args.keywords)
+          ? item.args.keywords.filter((k): k is string => typeof k === 'string')
+          : undefined,
       };
     }
     return init;
@@ -63,10 +67,17 @@ export function ApprovalCard({
       if (item.toolName === 'propose_listing_update' && draft?.newTitle !== undefined) {
         nextArgs.newTitle = draft.newTitle;
       }
+      if (item.toolName === 'add_negative_keywords' && draft?.selectedKeywords) {
+        nextArgs.keywords = draft.selectedKeywords;
+      }
+      const effectiveApproved =
+        canApprove &&
+        (draft?.approved ?? false) &&
+        (item.toolName !== 'add_negative_keywords' || (draft?.selectedKeywords?.length ?? 0) > 0);
       return {
         callId: item.callId,
         toolName: item.toolName,
-        approved: canApprove ? (draft?.approved ?? false) : false,
+        approved: effectiveApproved,
         modifiedArgs: nextArgs,
       };
     });
@@ -107,6 +118,10 @@ export function ApprovalCard({
           const isBidTool =
             item.toolName === 'mutate_ad_campaign' && item.args.action === 'adjust_budget_bid';
           const isListingTool = item.toolName === 'propose_listing_update';
+          const isNegKwTool = item.toolName === 'add_negative_keywords';
+          const allNegKeywords = Array.isArray(item.args.keywords)
+            ? item.args.keywords.filter((k): k is string => typeof k === 'string')
+            : [];
           const isApproved = draft?.approved ?? false;
 
           return (
@@ -217,6 +232,58 @@ export function ApprovalCard({
                     onChange={(e) => updateDraft(item.callId, { newTitle: e.target.value })}
                     className="w-full rounded-lg hairline-input px-2.5 py-1.5 text-xs text-[var(--sb-text)] focus:outline-none leading-relaxed"
                   />
+                </div>
+              )}
+
+              {isNegKwTool && isApproved && allNegKeywords.length > 0 && (
+                <div style={{ background: 'var(--sb-accent-soft)' }} className="mt-2.5 rounded-xl p-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-medium mb-1.5">
+                    <span style={{ color: 'var(--sb-accent)' }} className="inline-flex items-center gap-1.5">
+                      <SlidersHorizontal className="w-3 h-3" />
+                      勾选本次要否定的搜索词（取消勾选即跳过）：
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--sb-text-muted)]">
+                      {draft?.selectedKeywords?.length ?? 0}/{allNegKeywords.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {allNegKeywords.map((kw) => {
+                      const selected = (draft?.selectedKeywords ?? []).includes(kw);
+                      return (
+                        <button
+                          key={kw}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            const curr = draft?.selectedKeywords ?? [];
+                            const next = selected
+                              ? curr.filter((x) => x !== kw)
+                              : [...curr, kw];
+                            updateDraft(item.callId, { selectedKeywords: next });
+                          }}
+                          style={
+                            selected
+                              ? {
+                                  background: 'var(--sb-card-bg)',
+                                  border: '1px solid var(--sb-accent)',
+                                  color: 'var(--sb-text)',
+                                }
+                              : {
+                                  background: 'transparent',
+                                  border: '1px dashed var(--sb-card-border)',
+                                  color: 'var(--sb-text-subtle)',
+                                }
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
+                            selected ? '' : 'line-through opacity-60'
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3 text-[var(--sb-accent)]" />}
+                          {kw}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

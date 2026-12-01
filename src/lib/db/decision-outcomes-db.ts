@@ -92,6 +92,8 @@ export interface DecisionOutcomeRecord {
   outcomeVerdict: DecisionOutcomeVerdict | null;
   outcomeSummary: string | null;
   kbSynced: boolean;
+  remediationNotifiedAt?: number | null;
+  remediationSessionId?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -120,6 +122,8 @@ interface RawDecisionRow {
   outcome_verdict: DecisionOutcomeVerdict | null;
   outcome_summary: string | null;
   kb_synced?: number;
+  remediation_notified_at?: number | null;
+  remediation_session_id?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -158,6 +162,8 @@ function mapRow(row: RawDecisionRow): DecisionOutcomeRecord {
     outcomeVerdict: row.outcome_verdict,
     outcomeSummary: row.outcome_summary,
     kbSynced: row.kb_synced === 1,
+    remediationNotifiedAt: row.remediation_notified_at ?? null,
+    remediationSessionId: row.remediation_session_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -308,4 +314,105 @@ export async function markDecisionOutcomeKbSynced(decisionId: string): Promise<v
     .prepare('UPDATE decision_outcomes SET kb_synced = 1, updated_at = ? WHERE decision_id = ?')
     .bind(Date.now(), decisionId)
     .run();
+}
+
+/**
+ * 原子抢占单条 regressed 决策的纠偏告警与复盘会话创建权：
+ * 仅当 `remediation_notified_at IS NULL` 时写入并返回 true，避免 Cron 重试重复发告警或建重复会话。
+ */
+export async function claimDecisionOutcomeRemediation(
+  decisionId: string,
+  sessionId: string,
+  notifiedAt = Date.now()
+): Promise<boolean> {
+  try {
+    const db = await getD1();
+    const res = await db
+      .prepare(
+        `UPDATE decision_outcomes
+         SET remediation_notified_at = ?,
+             remediation_session_id = ?,
+             updated_at = ?
+         WHERE decision_id = ?
+           AND remediation_notified_at IS NULL`
+      )
+      .bind(notifiedAt, sessionId, notifiedAt, decisionId)
+      .run();
+    return (res.meta?.changes ?? 0) === 1;
+  } catch {
+    return false;
+  }
+}
+
+/** 查询工作区近期已真实提交的决策台账（用于对话与早检前置注入冷却期与回落教训） */
+export async function listRecentAppliedDecisionsByWorkspace(
+  workspaceUserId: string,
+  sinceMs: number,
+  limit = 8
+): Promise<DecisionOutcomeRecord[]> {
+  try {
+    const db = await getD1();
+    const res = await db
+      .prepare(
+        `SELECT * FROM decision_outcomes
+         WHERE workspace_user_id = ?
+           AND execution_mode = 'applied'
+           AND created_at >= ?
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .bind(workspaceUserId, sinceMs, limit)
+      .all<RawDecisionRow>();
+    return (res.results ?? []).map(mapRow);
+  } catch {
+    return [];
+  }
+}
+
+/** 按精确对象（campaignId / SKU / ASIN）查询近 30 天已生效决策，供审批卡硬提示冷却期与回落史 */
+export async function listRecentDecisionsForTarget(
+  workspaceUserId: string,
+  target: { campaignId?: string | null; sku?: string | null; asin?: string | null },
+  sinceMs: number,
+  limit = 5
+): Promise<DecisionOutcomeRecord[]> {
+  const camp = target.campaignId?.trim() || '';
+  const sku = target.sku?.trim() || '';
+  const asin = target.asin?.trim() || '';
+  if (!camp && !sku && !asin) return [];
+
+  const clauses: string[] = [];
+  const binds: Array<string | number> = [workspaceUserId, sinceMs];
+  if (camp) {
+    clauses.push('campaign_id = ?');
+    binds.push(camp);
+  }
+  if (sku) {
+    clauses.push('LOWER(sku) = LOWER(?)');
+    binds.push(sku);
+  }
+  if (asin) {
+    clauses.push('LOWER(asin) = LOWER(?)');
+    binds.push(asin);
+  }
+  binds.push(limit);
+
+  try {
+    const db = await getD1();
+    const res = await db
+      .prepare(
+        `SELECT * FROM decision_outcomes
+         WHERE workspace_user_id = ?
+           AND execution_mode = 'applied'
+           AND created_at >= ?
+           AND (${clauses.join(' OR ')})
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .bind(...binds)
+      .all<RawDecisionRow>();
+    return (res.results ?? []).map(mapRow);
+  } catch {
+    return [];
+  }
 }

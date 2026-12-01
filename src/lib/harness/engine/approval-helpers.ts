@@ -53,6 +53,27 @@ export function buildValidatedExecutionArgs(
     return baseArgs;
   }
 
+  // 否定词审批仅允许从服务端提案词列表中「删减子集」或收窄为 NEGATIVE_EXACT，严禁客户端注入未审批的新词
+  if (serverItem.toolName === 'add_negative_keywords') {
+    const allowedSet = new Set(
+      (Array.isArray(baseArgs.keywords) ? baseArgs.keywords : [])
+        .filter((k): k is string => typeof k === 'string')
+        .map((k) => k.trim().toLowerCase())
+    );
+    if (Array.isArray(modifiedArgs.keywords)) {
+      const filtered = modifiedArgs.keywords
+        .filter((k): k is string => typeof k === 'string' && allowedSet.has(k.trim().toLowerCase()))
+        .map((k) => k.trim());
+      if (filtered.length > 0) {
+        baseArgs.keywords = Array.from(new Set(filtered));
+      }
+    }
+    if (modifiedArgs.matchType === 'NEGATIVE_EXACT') {
+      baseArgs.matchType = 'NEGATIVE_EXACT';
+    }
+    return baseArgs;
+  }
+
   return baseArgs;
 }
 

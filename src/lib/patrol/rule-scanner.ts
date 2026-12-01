@@ -1,7 +1,7 @@
 import { getAmazonConnector } from '@/lib/amazon';
-import { UserRole } from '@/lib/db/auth-db';
+import type { UserRole } from '@/lib/db/auth-db';
 import { computeSkuMetrics, SKU_LIFECYCLE_LABELS } from '@/lib/harness/store';
-import { PatrolAnomaly, PatrolRulesConfig, PatrolScanResult } from './types';
+import type { PatrolAnomaly, PatrolRulesConfig, PatrolScanResult } from './types';
 
 /**
  * 主动巡检第一阶段：确定性规则扫描器（零 Token 消耗）

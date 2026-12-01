@@ -37,6 +37,7 @@ export interface ToolCallRecord {
     | 'bid_approval_diff'
     | 'campaign_paused_receipt'
     | 'listing_updated_receipt'
+    | 'negative_keywords_receipt'
     | 'sandbox_artifact';
 }
 

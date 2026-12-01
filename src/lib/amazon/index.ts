@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getCurrentRequestUser } from '../auth/session';
-import { UserRole } from '../db/auth-db';
+import type { UserRole } from '../db/auth-db';
 import { readLiveConfig } from './ads-sync';
 import { LiveAmazonConnector } from './live-connector';
 import { MockAmazonConnector } from './mock-connector';
-import { AmazonConnector } from './types';
+import type { AmazonConnector } from './types';
 
 /**
  * Amazon 连接器工厂入口（Factory + Strategy + Facade 模式）

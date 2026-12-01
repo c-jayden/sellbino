@@ -5,6 +5,7 @@ import {
   listSessionFeedback,
   upsertDiagnosticFeedback,
 } from '@/lib/db/feedback-db';
+import { syncDiagnosticFeedbackToKb } from '@/lib/rag/service';
 
 const VALID_RATINGS = new Set<DiagnosticFeedbackRating>(['helpful', 'needs_edit', 'false_positive']);
 
@@ -76,6 +77,22 @@ export async function POST(req: NextRequest) {
       note: typeof body.note === 'string' ? body.note : undefined,
       messageExcerpt: typeof body.messageExcerpt === 'string' ? body.messageExcerpt : undefined,
     });
+
+    // 将「误报 / 需修正」同步写入工作区 RAG（改回 helpful 时自动撤回），不阻断主接口返回
+    try {
+      await syncDiagnosticFeedbackToKb({
+        workspaceUserId: auth.user.workspaceUserId,
+        actorUserId: auth.user.id,
+        actorName: auth.user.displayName || auth.user.username,
+        messageId,
+        rating: item.rating,
+        note: item.note,
+        messageExcerpt: item.messageExcerpt,
+        updatedAt: item.updatedAt,
+      });
+    } catch {
+      // 知识库同步失败不影响反馈保存
+    }
 
     return NextResponse.json({ ok: true, item });
   } catch (err) {

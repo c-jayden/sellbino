@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { PatrolAnomaly, WebhookChannelType } from './types';
+import type { PatrolAnomaly, WebhookChannelType } from './types';
 
 /**
  * 主动巡检外部通知推送器（支持企业微信 / 飞书 / 钉钉 Webhook）

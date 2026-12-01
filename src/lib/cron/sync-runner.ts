@@ -8,7 +8,7 @@ import {
   checkSpSalesTrafficJobOnce,
   createSpSalesTraffic30dJob,
 } from '@/lib/amazon/sp-reporting';
-import { AmazonLiveConfig } from '@/lib/amazon/types';
+import type { AmazonLiveConfig } from '@/lib/amazon/types';
 import {
   clearPendingAdsReportJob,
   saveCachedAdsMetrics30d,
@@ -24,7 +24,7 @@ import {
   markSyncJobCompleted,
   markSyncJobFailed,
   markSyncJobPending,
-  ScheduledSyncJob,
+  type ScheduledSyncJob,
 } from '@/lib/db/sync-jobs-db';
 
 export interface SyncTickReport {

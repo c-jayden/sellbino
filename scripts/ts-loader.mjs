@@ -26,6 +26,11 @@ registerHooks({
       if (resolved) return resolved;
     }
 
+    if (specifier.startsWith('next/') && !specifier.endsWith('.js')) {
+      const resolved = tryResolveCandidates([`${specifier}.js`], context, nextResolve);
+      if (resolved) return resolved;
+    }
+
     try {
       return nextResolve(specifier, context);
     } catch (err) {

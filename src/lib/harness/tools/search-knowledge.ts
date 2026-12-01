@@ -7,8 +7,8 @@ import {
   ensureWorkspaceKnowledgeSeeded,
   hybridSearchKnowledge,
 } from '@/lib/rag/service';
-import { KbDocType } from '@/lib/rag/types';
-import { RegisteredTool } from './types';
+import type { KbDocType } from '@/lib/rag/types';
+import type { RegisteredTool } from './types';
 
 const searchKnowledgeParams = z.object({
   query: z

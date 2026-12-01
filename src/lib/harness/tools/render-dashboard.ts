@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export const renderCustomDashboardTool: RegisteredTool = {
   name: 'render_custom_dashboard',

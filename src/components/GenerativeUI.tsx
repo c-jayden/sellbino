@@ -8,6 +8,7 @@ import { InboundShipmentsCard, InboundShipmentsResult } from './generative/Inbou
 import { InventoryAlertCard, InventoryResult } from './generative/InventoryAlertCard';
 import { ListingUpdatedCard, ListingUpdatedResult } from './generative/ListingUpdatedCard';
 import { MetricsDashboardCard, MetricsResult } from './generative/MetricsDashboardCard';
+import { NegativeKeywordsCard, NegativeKeywordsResult } from './generative/NegativeKeywordsCard';
 import { SearchTermsCard, SearchTermsResult } from './generative/SearchTermsCard';
 
 const TOOL_LOADING_LABELS: Record<string, string> = {
@@ -20,6 +21,7 @@ const TOOL_LOADING_LABELS: Record<string, string> = {
   research_competitor_keywords: '正在调研类目竞品词根与商标合规...',
   search_knowledge: '正在混合检索运营 SOP 与历史复盘知识库...',
   mutate_ad_campaign: '正在提交广告调整方案...',
+  add_negative_keywords: '正在提交广告否定词方案...',
   propose_listing_update: '正在校验并生成原创 Listing 方案...',
   render_custom_dashboard: '正在生成交互式数据看板...',
   rename_current_session: '正在更新会话标题...',
@@ -90,6 +92,10 @@ export function GenerativeUIRenderer({
 
   if (call.uiComponent === 'listing_updated_receipt' && call.result) {
     return <ListingUpdatedCard data={call.result as ListingUpdatedResult} />;
+  }
+
+  if (call.uiComponent === 'negative_keywords_receipt' && call.result) {
+    return <NegativeKeywordsCard data={call.result as NegativeKeywordsResult} />;
   }
 
   if (call.uiComponent === 'sandbox_artifact') {

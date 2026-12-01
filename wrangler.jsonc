@@ -1,7 +1,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "sellbino",
-	"main": ".open-next/worker.js",
+	"main": "custom-worker.mjs",
 	"compatibility_date": "2026-03-01",
 	"compatibility_flags": [
 		"nodejs_compat",
@@ -27,6 +27,11 @@
 	],
 	"placement": {
 		"region": "aws:us-west-2"
+	},
+	"triggers": {
+		"crons": [
+			"*/10 * * * *"
+		]
 	},
 	"observability": {
 		"enabled": true

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 const STOP_WORDS = new Set([
   'for', 'and', 'with', 'the', 'of', 'in', 'to', 'a', 'an', 'pack', 'pcs', 'set', 'by', 'on',

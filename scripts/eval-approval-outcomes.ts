@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { D1Database } from '@cloudflare/workers-types';
 import { mutateAdsCampaign } from '../src/lib/amazon/ads-api';
+import { createCampaignNegativeKeywords } from '../src/lib/amazon/ads-negatives';
 import { patchSpListingItem } from '../src/lib/amazon/sp-api';
 import { saveCachedAdsMetrics30d } from '../src/lib/db/ads-metrics-db';
 import {
@@ -26,14 +27,26 @@ import {
   listSessionFeedback,
   upsertDiagnosticFeedback,
 } from '../src/lib/db/feedback-db';
+import { updatePatrolConfig } from '../src/lib/db/patrol-db';
 import { saveSpSalesTrafficCache } from '../src/lib/db/reports-cache-db';
+import { listSessionsFromDb } from '../src/lib/db/sessions-db';
+import { buildValidatedExecutionArgs } from '../src/lib/harness/engine/approval-helpers';
+import {
+  buildApprovalHistoryDiffItems,
+  buildWorkspaceMemoryBrief,
+} from '../src/lib/harness/engine/memory-injector';
+import type { PendingApprovalBatch } from '../src/lib/harness/protocol';
 import { consumeSuspendedRun, saveSuspendedRun } from '../src/lib/harness/suspend-store';
 import {
   classifyToolExecutionResult,
   recordApprovalDecisionOutcome,
   runScheduledOutcomeEvaluationTick,
 } from '../src/lib/outcomes/outcome-evaluator';
-import { hybridSearchKnowledge, ingestApprovalDecisionToKb } from '../src/lib/rag/service';
+import {
+  hybridSearchKnowledge,
+  ingestApprovalDecisionToKb,
+  syncDiagnosticFeedbackToKb,
+} from '../src/lib/rag/service';
 
 interface NodeSqliteStmt {
   run(...params: unknown[]): { changes?: number };
@@ -662,8 +675,294 @@ async function main() {
   assert.equal(summary.recentNotes.length, 1);
   console.log('✅ 场景 6 通过：运营试点诊断反馈幂等保存、会话回显与工作区聚合统计全部通过');
 
+  // =========================================================================
+  // 7. T+10 指标回落（regressed）自动纠偏闭环（一次性复盘会话 + HITL 回滚提案 + Webhook 告警）
+  // =========================================================================
+  await updatePatrolConfig(workspaceUserId, {
+    webhookChannel: 'feishu',
+    webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test-remedy',
+    appBaseUrl: 'https://sellbino.example.com',
+  });
+
+  await saveCachedAdsMetrics30d(workspaceUserId, {
+    byAsin: {},
+    bySku: {},
+    byCampaign: {
+      'CAMP-REGRESS-1': {
+        spend: 180,
+        sales: 900,
+        clicks: 160,
+        impressions: 8000,
+        spend7d: 50,
+        sales7d: 250, // 基线 7d ACOS = 20%
+      },
+    },
+    skuToAsin: {},
+    totalAdSpend30d: 180,
+    totalAdSales30d: 900,
+    totalClicks30d: 160,
+    totalImpressions30d: 8000,
+    totalAdSpend7d: 50,
+    totalAdSales7d: 250,
+    startDate: '2026-10-01',
+    endDate: '2026-10-30',
+    fetchedAt: Date.now(),
+  });
+
+  const regRec = await recordApprovalDecisionOutcome({
+    workspaceUserId,
+    actorUserId,
+    callId: 'call-regress-1',
+    toolName: 'mutate_ad_campaign',
+    args: { action: 'adjust_budget_bid', campaignId: 'CAMP-REGRESS-1', newBid: 2.1, newDailyBudget: 160 },
+    result: {
+      status: 'APPLIED_TO_AMAZON_ADS',
+      dryRun: false,
+      applied: true,
+      connectorMode: 'live',
+      campaignId: 'CAMP-REGRESS-1',
+      campaignName: 'SP-Regress-Campaign',
+      before: { bid: 1.45, dailyBudget: 110, status: 'enabled' },
+    },
+  });
+  assert.equal(regRec.outcomeStatus, 'pending_observation');
+
+  const tRegPost = regRec.createdAt + 11 * DAY_MS;
+  await saveCachedAdsMetrics30d(workspaceUserId, {
+    byAsin: {},
+    bySku: {},
+    byCampaign: {
+      'CAMP-REGRESS-1': {
+        spend: 260,
+        sales: 700,
+        clicks: 210,
+        impressions: 9500,
+        spend7d: 90,
+        sales7d: 200, // 后窗 7d ACOS = 45%（较基线 +25pp → regressed）
+      },
+    },
+    skuToAsin: {},
+    totalAdSpend30d: 260,
+    totalAdSales30d: 700,
+    totalClicks30d: 210,
+    totalImpressions30d: 9500,
+    totalAdSpend7d: 90,
+    totalAdSales7d: 200,
+    startDate: '2026-10-12',
+    endDate: new Date(tRegPost).toISOString().slice(0, 10),
+    fetchedAt: tRegPost,
+  });
+
+  let webhookCalls = 0;
+  let lastWebhookBody = '';
+  const origFetch7 = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('open.feishu.cn')) {
+        webhookCalls += 1;
+        lastWebhookBody = String(init?.body ?? '');
+        return new Response(JSON.stringify({ code: 0 }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL in scenario 7: ${url}`);
+    }) as typeof fetch;
+
+    const regTick = await runScheduledOutcomeEvaluationTick(tRegPost + DAY_MS);
+    assert.equal(regTick.evaluated, 1);
+    assert.equal(regTick.remediationTriggered, 1);
+    assert.equal(webhookCalls, 1, 'regressed 必须触发一次 Webhook 告警');
+    assert.ok(lastWebhookBody.includes('SP-Regress-Campaign'));
+
+    const sessions = await listSessionsFromDb(workspaceUserId);
+    const remedySession = sessions.find((s) => s.id.startsWith('remedy-dec-call-regress-1'));
+    assert.ok(remedySession, '应自动生成落盘复盘纠偏会话');
+    const remedyBatch = remedySession.pendingApprovalBatch as PendingApprovalBatch | null;
+    assert.equal(remedyBatch?.approvals.length, 1);
+    assert.equal(remedyBatch?.approvals[0].args.newBid, 1.45);
+    assert.equal(remedyBatch?.approvals[0].args.newDailyBudget, 110);
+
+    // 再次触发调度不应重复发送告警
+    const regTickAgain = await runScheduledOutcomeEvaluationTick(tRegPost + 2 * DAY_MS);
+    assert.equal(regTickAgain.remediationTriggered, 0);
+    assert.equal(webhookCalls, 1);
+  } finally {
+    globalThis.fetch = origFetch7;
+  }
+  console.log('✅ 场景 7 通过：regressed 自动触发一次性复盘会话、待审批回滚卡与 Webhook 告警（绝不自动写入）');
+
+  // =========================================================================
+  // 8. 运营误报纠偏同步入 RAG + 工程级强制注入 Prompt 与审批卡历史警示
+  // =========================================================================
+  await syncDiagnosticFeedbackToKb({
+    workspaceUserId,
+    actorUserId,
+    actorName: '测试运营',
+    messageId: 'msg-fp-01',
+    rating: 'false_positive',
+    note: 'SKU-NEW-02 处于站外秒杀期，高 ACOS 属预期动作勿再报警',
+    messageExcerpt: '建议降低 SKU-NEW-02 预算',
+  });
+
+  const fpSearch = await hybridSearchKnowledge({
+    userId: workspaceUserId,
+    query: 'SKU-NEW-02 秒杀期 高 ACOS 误报',
+    docTypes: ['sop'],
+  });
+  assert.ok(
+    fpSearch.hits.some((h) => h.title.includes('[运营纠偏·误报纠正]')),
+    '误报纠偏必须可被知识库检索到'
+  );
+
+  const memoryBrief = await buildWorkspaceMemoryBrief(workspaceUserId, Date.now());
+  assert.ok(memoryBrief.includes('系统强制前置记忆'), '必须生成强制前置记忆块');
+  assert.ok(memoryBrief.includes('需要补充新品期条件再判断'), '必须自动注入近期运营纠偏备注');
+  assert.ok(memoryBrief.includes('SP-Regress-Campaign'), '必须自动注入近期 regressed 决策教训');
+
+  const historyDiff = await buildApprovalHistoryDiffItems(
+    workspaceUserId,
+    'mutate_ad_campaign',
+    { campaignId: 'CAMP-REGRESS-1' },
+    regRec.createdAt + 3 * DAY_MS
+  );
+  assert.ok(
+    historyDiff.some((d) => d.field.includes('归因冷却期提醒')),
+    '10 天内二次调整同一对象必须在审批卡展示冷却期提醒'
+  );
+  assert.ok(
+    historyDiff.some((d) => d.field.includes('历史回落警示')),
+    '近期 regressed 对象必须在审批卡展示回落警示'
+  );
+
+  // 运营将该反馈改回 helpful 时应自动删除知识库中的纠偏文档
+  await syncDiagnosticFeedbackToKb({
+    workspaceUserId,
+    actorUserId,
+    messageId: 'msg-fp-01',
+    rating: 'helpful',
+  });
+  const afterRevoke = await hybridSearchKnowledge({
+    userId: workspaceUserId,
+    query: 'SKU-NEW-02 站外秒杀期 误报纠正',
+    docTypes: ['sop'],
+  });
+  assert.ok(
+    !afterRevoke.hits.some((h) => h.title.includes('[运营纠偏·误报纠正]')),
+    '改回 helpful 后应同步移除旧纠偏文档'
+  );
+  console.log('✅ 场景 8 通过：运营误报同步 RAG/撤回清理 + 强制前置记忆注入 + 审批卡冷却期/回落警示全部通过');
+
+  // =========================================================================
+  // 9. 广告否定词写工具：Dry-Run 隔离 + HTTP 207 部分成功 + 审批子集防篡改校验
+  // =========================================================================
+  const origFetch9 = globalThis.fetch;
+  try {
+    let fetchCalledInDryRun = false;
+    globalThis.fetch = (async () => {
+      fetchCalledInDryRun = true;
+      throw new Error('Dry run must not call fetch');
+    }) as typeof fetch;
+
+    const negDryRes = await createCampaignNegativeKeywords(
+      {
+        region: 'NA',
+        marketplaceId: 'ATVPDKIKX0DER',
+        dryRun: true,
+        adsClientId: 'cid-neg',
+        adsClientSecret: 'sec',
+        adsRefreshToken: 'ref',
+        adsProfileId: 'prof-1',
+      },
+      {
+        campaignId: 'CAMP-NEG-1',
+        keywords: ['free download', 'cheap plastic'],
+        matchType: 'NEGATIVE_EXACT',
+      }
+    );
+    assert.equal(fetchCalledInDryRun, false);
+    assert.equal(negDryRes.status, 'DRY_RUN_VALIDATED');
+    assert.equal(negDryRes.applied, false);
+
+    // 真实模式 HTTP 207 部分成功：3 词中 2 成功 + 1 失败
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/o2/token')) {
+        return new Response(JSON.stringify({ access_token: 'tok-neg', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/sp/campaignNegativeKeywords')) {
+        return new Response(
+          JSON.stringify({
+            campaignNegativeKeywords: {
+              success: [
+                { index: 0, campaignNegativeKeywordId: 'nk-1' },
+                { index: 1, campaignNegativeKeywordId: 'nk-2' },
+              ],
+              error: [
+                {
+                  index: 2,
+                  keywordText: 'bad-term',
+                  errors: [{ errorType: 'DUPLICATE_VALUE', message: 'Already exists' }],
+                },
+              ],
+            },
+          }),
+          { status: 207 }
+        );
+      }
+      throw new Error(`Unexpected URL in scenario 9: ${url}`);
+    }) as typeof fetch;
+
+    const negPartial = await createCampaignNegativeKeywords(
+      {
+        region: 'NA',
+        marketplaceId: 'ATVPDKIKX0DER',
+        dryRun: false,
+        adsClientId: 'cid-neg-live',
+        adsClientSecret: 'sec',
+        adsRefreshToken: 'ref',
+        adsProfileId: 'prof-1',
+      },
+      {
+        campaignId: 'CAMP-NEG-1',
+        keywords: ['free download', 'cheap plastic', 'bad-term'],
+        matchType: 'NEGATIVE_EXACT',
+      }
+    );
+    assert.equal(negPartial.applied, true);
+    assert.equal(negPartial.status, 'PARTIALLY_APPLIED');
+    assert.equal(negPartial.succeededTargetCount, 2);
+    assert.equal(negPartial.failedTargetCount, 1);
+    assert.equal(negPartial.failedTargets[0].targetId, 'bad-term');
+
+    // 审批微调防篡改：客户端只能保留服务端提案子集，严禁注入未审批的新词
+    const validatedNeg = buildValidatedExecutionArgs(
+      {
+        callId: 'call-neg-1',
+        toolName: 'add_negative_keywords',
+        targetKey: 'campaign:CAMP-NEG-1:neg_kw:NEGATIVE_PHRASE',
+        args: {
+          campaignId: 'CAMP-NEG-1',
+          matchType: 'NEGATIVE_PHRASE',
+          keywords: ['free download', 'cheap plastic'],
+        },
+      },
+      {
+        campaignId: 'CAMP-HIJACKED',
+        matchType: 'NEGATIVE_EXACT',
+        keywords: ['cheap plastic', 'brand-new-injected-word'],
+      }
+    );
+    assert.equal(validatedNeg.campaignId, 'CAMP-NEG-1', 'campaignId 必须以服务端权威快照为准');
+    assert.deepEqual(validatedNeg.keywords, ['cheap plastic'], '只能删减子集，不能注入新词');
+    assert.equal(validatedNeg.matchType, 'NEGATIVE_EXACT', '允许收窄为精准否定');
+  } finally {
+    globalThis.fetch = origFetch9;
+  }
+  console.log('✅ 场景 9 通过：广告否定词 Dry-Run 隔离、HTTP 207 部分成功解析与审批子集防篡改全部通过');
+
   setTestD1Override(null);
-  console.log('\n🎉 全部 6 大端到端审批安全、状态保真、归因飞轮与试点反馈验收场景 100% 通过！');
+  console.log('\n🎉 全部 9 大端到端审批安全、自转闭环、记忆回流、否词写入与试点反馈验收场景 100% 通过！');
 }
 
 main().catch((err) => {

@@ -208,3 +208,53 @@ export async function getWorkspaceFeedbackSummary(
     return empty;
   }
 }
+
+export interface RecentCorrectionFeedback {
+  rating: 'needs_edit' | 'false_positive';
+  note: string;
+  messageExcerpt: string;
+  actorName: string;
+  updatedAt: number;
+}
+
+/** 查询近 N 天内运营标注的「误报 / 需修正」纠偏记录，用于工程级自动注入对话与巡检 Prompt */
+export async function listRecentCorrectionFeedback(
+  workspaceUserId: string,
+  sinceMs: number,
+  limit = 5
+): Promise<RecentCorrectionFeedback[]> {
+  try {
+    const db = await getD1();
+    const { results } = await db
+      .prepare(
+        `SELECT f.rating, f.note, f.message_excerpt, f.updated_at, COALESCE(u.display_name, u.username, '运营成员') AS actor_name
+         FROM diagnostic_feedback f
+         LEFT JOIN users u ON u.id = f.actor_user_id
+         WHERE f.workspace_user_id = ?
+           AND f.rating IN ('false_positive', 'needs_edit')
+           AND f.updated_at >= ?
+         ORDER BY CASE WHEN f.note <> '' THEN 0 ELSE 1 END ASC, f.updated_at DESC
+         LIMIT ?`
+      )
+      .bind(workspaceUserId, sinceMs, limit)
+      .all<{
+        rating: 'needs_edit' | 'false_positive';
+        note: string;
+        message_excerpt: string;
+        updated_at: number;
+        actor_name: string;
+      }>();
+
+    return (results ?? [])
+      .filter((r) => Boolean((r.note ?? '').trim() || (r.message_excerpt ?? '').trim()))
+      .map((r) => ({
+        rating: r.rating,
+        note: (r.note ?? '').trim(),
+        messageExcerpt: (r.message_excerpt ?? '').trim(),
+        actorName: r.actor_name || '运营成员',
+        updatedAt: Number(r.updated_at ?? 0),
+      }));
+  } catch {
+    return [];
+  }
+}

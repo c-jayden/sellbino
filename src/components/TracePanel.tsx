@@ -28,6 +28,7 @@ const TOOL_CN_LABELS: Record<string, string> = {
   research_competitor_keywords: '竞品词根调研',
   search_knowledge: '知识库混合检索',
   mutate_ad_campaign: '广告调价 / 暂停',
+  add_negative_keywords: '添加广告否定词',
   propose_listing_update: 'Listing 优化提案',
   render_custom_dashboard: '生成交互沙盒',
   rename_current_session: '智能重命名会话',

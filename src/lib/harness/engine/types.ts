@@ -1,4 +1,4 @@
-import { HarnessStreamEvent } from '../protocol';
+import type { HarnessStreamEvent } from '../protocol';
 
 export type EmitFn = (event: HarnessStreamEvent) => void;
 

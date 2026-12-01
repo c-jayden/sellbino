@@ -1,5 +1,6 @@
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import { recordUsageEvent } from '@/lib/db/usage-db';
+import { addNegativeKeywordsTool } from './add-negative-keywords';
 import { analyzeSearchTermsTool } from './analyze-search-terms';
 import { checkInboundShipmentsTool } from './check-inbound-shipments';
 import { checkInventoryRiskTool } from './check-inventory';
@@ -12,7 +13,7 @@ import { renameCurrentSessionTool } from './rename-session';
 import { renderCustomDashboardTool } from './render-dashboard';
 import { researchCompetitorKeywordsTool } from './research-competitors';
 import { searchKnowledgeTool } from './search-knowledge';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 export type { RegisteredTool } from './types';
 
@@ -30,6 +31,7 @@ export const TOOL_REGISTRY: Record<string, RegisteredTool> = {
   research_competitor_keywords: researchCompetitorKeywordsTool,
   search_knowledge: searchKnowledgeTool,
   mutate_ad_campaign: mutateAdCampaignTool,
+  add_negative_keywords: addNegativeKeywordsTool,
   propose_listing_update: proposeListingUpdateTool,
   render_custom_dashboard: renderCustomDashboardTool,
   rename_current_session: renameCurrentSessionTool,

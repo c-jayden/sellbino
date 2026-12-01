@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { DEMO_USER_ID, getAuthDb, toAuthUser } from './auth/connection';
 import { assertStrongPassword, hashPassword, verifyPassword } from './auth/password';
-import { AuthUser, UserRole } from './auth/types';
+import type { AuthUser, UserRole } from './auth/types';
 
 /**
  * Facade Re-exports（保持外部 @/lib/db/auth-db 导入零破坏）

@@ -1,16 +1,20 @@
-import { generateText, ModelMessage, tool as aiTool } from 'ai';
+import { generateText, type ModelMessage, tool as aiTool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import { getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { extractApprovalTargetKey } from '@/lib/db/approval-executions-db';
-import { HarnessGuardrails } from '../guardrails';
-import { HarnessRequestPayload, PendingApproval } from '../protocol';
+import type { HarnessGuardrails } from '../guardrails';
+import type { HarnessRequestPayload, PendingApproval } from '../protocol';
 import { saveSuspendedRun } from '../suspend-store';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
 import { buildLlmContextMessages } from './context-manager';
+import {
+  buildApprovalHistoryDiffItems,
+  buildWorkspaceMemoryBrief,
+} from './memory-injector';
 import { buildSystemPrompt, extractFollowups } from './prompts';
 import { compactToolResultForLlm } from './tool-compactors';
-import { EmitFn } from './types';
+import type { EmitFn } from './types';
 
 /**
  * 真实 LLM 模式：标准 ReAct 多步控制环 + 护栏熔断 + 批量 HITL 挂起与断点续传
@@ -106,9 +110,13 @@ export async function runRealLlmHarnessLoop(
 
   const reqUser = getCurrentRequestUser();
   const canApproveActions = reqUser?.canApproveActions !== false;
-  const userSettings = reqUser
-    ? await getEffectiveAmazonSettings(reqUser.workspaceUserId ?? reqUser.id, reqUser.role)
-    : null;
+  const workspaceId = reqUser ? (reqUser.workspaceUserId ?? reqUser.id) : null;
+  const [userSettings, memoryBrief] = await Promise.all([
+    reqUser && workspaceId ? getEffectiveAmazonSettings(workspaceId, reqUser.role) : null,
+    reqUser && reqUser.role !== 'demo' && workspaceId
+      ? buildWorkspaceMemoryBrief(workspaceId)
+      : Promise.resolve(''),
+  ]);
   const customSop = userSettings?.customSop;
 
   // 【Harness 核心控制环：Plan -> Act -> Observe】
@@ -155,7 +163,7 @@ export async function runRealLlmHarnessLoop(
 
     const response = await generateText({
       model,
-      system: buildSystemPrompt(canApproveActions, customSop),
+      system: buildSystemPrompt(canApproveActions, customSop, memoryBrief),
       messages,
       tools: dynamicTools,
       abortSignal,
@@ -216,16 +224,21 @@ export async function runRealLlmHarnessLoop(
         input: args,
       });
 
-      // 高危操作：收集进批量审批队列，绝不直接执行
+      // 高危操作：收集进批量审批队列，绝不直接执行；同时强制挂载同对象近期决策/冷却期提示
       if (toolDef?.riskLevel === 'require_approval') {
         const preview = toolDef.buildApprovalPreview?.(args);
+        const historyDiffItems =
+          reqUser && reqUser.role !== 'demo' && workspaceId
+            ? await buildApprovalHistoryDiffItems(workspaceId, tc.toolName, args)
+            : [];
+        const mergedDiff = [...(preview?.diffPreview ?? []), ...historyDiffItems];
         pendingApprovals.push({
           callId: tc.toolCallId,
           toolName: tc.toolName,
           title: preview?.title ?? `审批高危操作：${tc.toolName}`,
           description: preview?.description ?? '该操作将修改线上业务状态，请确认参数。',
           args,
-          diffPreview: preview?.diffPreview,
+          diffPreview: mergedDiff.length > 0 ? mergedDiff : undefined,
         });
         continue;
       }

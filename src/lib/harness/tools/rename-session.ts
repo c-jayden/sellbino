@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RegisteredTool } from './types';
+import type { RegisteredTool } from './types';
 
 /**
  * 端侧 UI 动作工具（Client-Side Action Tool）：修改当前会话标题
