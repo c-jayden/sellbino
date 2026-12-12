@@ -5,39 +5,25 @@ import type {
   DecisionOutcomeStatus,
 } from '@/lib/db/decision-outcomes-db';
 import { AMAZON_OPERATIONS_PLAYBOOK } from '@/lib/harness/engine/amazon-playbook';
+import { classifyToolExecutionResult } from '@/lib/outcomes/classifier';
 import type { PatrolAnomaly } from '@/lib/patrol/types';
 
-/** 扩展版内置运营手册（按章节结构化切片入库，替代把大段长文本硬塞进 System Prompt） */
-export const BUILTIN_PLAYBOOK_MARKDOWN = `# 亚马逊老运营实操知识手册
+/** 直接引用主提示使用的准则，避免以固定行号截断、错配章节。 */
+export const BUILTIN_PLAYBOOK_MARKDOWN = `# 亚马逊店铺运营参考
 
-## 样本量守门与归因延迟规则
-${AMAZON_OPERATIONS_PLAYBOOK.split('\n').slice(1, 2).join('\n')}
-补充实操：若 7 日窗口 ACOS（acos7d）明显优于 30 日窗口（acos30d），说明近期调整已在起效，应继续观察 3~5 天，避免因旧数据拉高 30d 均值而重复降价。
+## 运营决策准则
+${AMAZON_OPERATIONS_PLAYBOOK}
 
-## 商品生命周期分层打法（新品 / 成长 / 成熟 / 清仓）
-${AMAZON_OPERATIONS_PLAYBOOK.split('\n').slice(2, 3).join('\n')}
-- 新品推广期（launch）：核心目标是拿曝光、积攒出单权重与评论，可接受高于保本线的 ACOS，重点盯紧点击高且完全不相关的废词；严禁直接关停主推词广告。
-- 成长爬坡期（growth）：关注全店 TACOS（广告费 / 全店总销售额）是否稳步下降，自然单占比抬升即可适度放量。
-- 成熟利润期（mature）：严格锚定真实保本 ACOS（售价减去成本、FBA 费、头程、约 15% 佣金与退货损耗）和目标 ACOS。
-- 尾货清仓期（clearance）：忽略断货报警，优先清库存避免长期仓储费。
+## 样本量与归因
+若 7 日 ACOS（acos7d）低于 30 日 ACOS（acos30d），只能说明观察窗口的比率不同。先核对归因延迟、同一对象的变更时间、花费和订单样本，不能据此认定调价起效。
 
-## 高 ACOS 漏斗归因与温和调价原则
-${AMAZON_OPERATIONS_PLAYBOOK.split('\n').slice(3, 5).join('\n')}
-- 曝光低：检查竞价是否低于建议出价、预算是否过早花完或核心词未埋入标题前 80 字符。
-- 点击率 CTR 偏低：优先看主图差异化、价格竞争力与评分星级，而非盲目加价。
-- 转化率 CVR 偏低：检查五点卖点、A+、差评痛点及搜索词相关性，不要靠降竞价解决 Listing 转化问题。
-- 温和调价：单次降竞价控制在 10%~20%，单次降幅严禁超过 25% 以免直接断流掉坑位。
+## 高 ACOS 漏斗排查
+- 曝光低时核对预算消耗、竞价与标题关键词，缺数据的因素列为待查。
+- CTR 偏低时比较主图、价格与评分；CVR 偏低时核对 Listing、差评和搜索词相关性。
+- 高转化搜索词可作为标题和卖点的候选词，需核对相关性、商品事实和商标风险。
 
-## 广告搜索词否定分层（精准否定 vs 词组否定）
-- 完全不相关词且 30 天点击 >= 15 次、0 出单：建议添加精准否定（Negative Exact）。
-- 核心高相关大词即使暂时 0 出单或 ACOS 偏高：严禁直接否定！应改为拆出独立活动控预算、小幅降出价或优化 Listing 转化。
-- 高转化长尾出单词（ACOS 低于目标线且出单 >= 2 单）：应反哺埋入 Listing 标题前 80 字符与五点开头，并考虑单独拉出精准匹配活动扩量。
-
-## FBA 防断货控速与海运在途物流实操
-${AMAZON_OPERATIONS_PLAYBOOK.split('\n').slice(5).join('\n')}
-- 可售天数 10~21 天且在途海运来不及接上：优先小幅涨价（3%~8%）或温和降广告预算/竞价 15%~25% 控速保排名。
-- 可售天数 < 5 天且确认短期无货可上架（非清仓期）：再评估暂停高消耗广告并提示权重损失风险。
-- 已送达或接收中（DELIVERED / CHECKED_IN / RECEIVING）超过 7 天仍未转可售：检查货件差异或开 Case 催亚马逊上架。
+## FBA 在途与可售库存
+货件预计送达、已送达、接收中和库存可售是不同状态。先核对货件明细、接收件数与可售库存，再判断是否存在断货缺口。
 `;
 
 /** 将早检异常清单与诊断报告组装为可归档到知识库的 Markdown 文档（显式标明仅作历史建议，不代表已执行） */
@@ -51,7 +37,7 @@ export function buildPatrolReportDoc(params: {
       ? `## 触发异常清单\n${params.anomalies
           .map((a) => `- [${a.severity}] ${a.title}：${a.detail}`)
           .join('\n')}`
-      : '## 扫描状态\n全店未触发异常阈值。';
+      : '## 扫描状态\n本次已检查的项目未触发预警，未覆盖的项目仍待核对。';
 
   const content = [
     `# 巡检早报诊断建议 · ${params.dateLabel}`,
@@ -59,7 +45,7 @@ export function buildPatrolReportDoc(params: {
     '',
     anomalySection,
     '',
-    '## AI 运营诊断结论',
+    '## 当次巡检结果',
     params.reportMarkdown.trim(),
   ].join('\n');
 
@@ -133,36 +119,9 @@ export function buildApprovalDecisionDoc(params: {
     params.result && typeof params.result === 'object'
       ? (params.result as Record<string, unknown>)
       : {};
-  const rawStatus = typeof resObj.status === 'string' ? resObj.status : '';
-  const connectorMode = typeof resObj.connectorMode === 'string' ? resObj.connectorMode : '';
-  const executionMode: DecisionExecutionMode =
-    params.executionMode ??
-    (resObj.dryRun === true || rawStatus === 'DRY_RUN_VALIDATED' || connectorMode === 'mock'
-      ? 'dry_run'
-      : rawStatus === 'NO_ELIGIBLE_AD_GROUPS' ||
-          rawStatus === 'NO_CHANGES_APPLIED' ||
-          rawStatus === 'FAILED_UPSTREAM' ||
-          rawStatus === 'REJECTED_BY_SP_API' ||
-          (resObj.applied === false && rawStatus !== 'STATUS_UNVERIFIED')
-        ? 'not_applied'
-        : resObj.dryRun === false &&
-            resObj.applied !== false &&
-            (rawStatus === 'APPLIED_TO_AMAZON_ADS' ||
-              rawStatus === 'PARTIALLY_APPLIED' ||
-              rawStatus === 'PATCHED_TO_SP_API' ||
-              rawStatus === 'ACCEPTED_BY_SP_API')
-          ? 'applied'
-          : 'unverified');
-  const executionStatus =
-    params.executionStatus ||
-    rawStatus ||
-    (executionMode === 'dry_run'
-      ? 'DRY_RUN_VALIDATED'
-      : executionMode === 'not_applied'
-        ? 'NO_CHANGES_APPLIED'
-        : executionMode === 'applied'
-          ? 'APPLIED'
-          : 'STATUS_UNVERIFIED');
+  const classification = classifyToolExecutionResult(params.toolName, params.result);
+  const executionMode = params.executionMode ?? classification.executionMode;
+  const executionStatus = params.executionStatus ?? classification.executionStatus;
 
   const skuHint =
     typeof params.args.sku === 'string'
@@ -244,14 +203,12 @@ export function buildApprovalDecisionDoc(params: {
   }
 
   const outcomeStatus: DecisionOutcomeStatus = params.outcomeStatus ?? 'pending_observation';
-  const titleTag =
-    outcomeStatus === 'evaluated'
-      ? '[已生效·后窗观察]'
-      : outcomeStatus === 'uncomparable'
-        ? '[已生效·无法比较]'
-        : outcomeStatus === 'insufficient_sample'
-          ? '[已生效·样本不足待观察]'
-          : '[已生效·待观察]';
+  const submission = executionStatus === 'PARTIALLY_APPLIED' ? '部分提交'
+    : executionStatus === 'ACCEPTED_BY_SP_API' ? '已受理' : '已生效';
+  const observation = outcomeStatus === 'evaluated' ? '后窗观察'
+    : outcomeStatus === 'uncomparable' ? '无法比较'
+      : outcomeStatus === 'insufficient_sample' ? '样本不足待观察' : '待观察';
+  const titleTag = `[${submission}·${observation}]`;
   const outcomeStateText =
     outcomeStatus === 'evaluated'
       ? '后窗自动观察（仅记录归因窗口后同对象指标变化，非严格因果结论，需结合同期操作与运营确认）'
@@ -268,7 +225,7 @@ export function buildApprovalDecisionDoc(params: {
           typeof resObj.note === 'string' && resObj.note ? `：${resObj.note}` : ''
         }）`
       : executionStatus === 'ACCEPTED_BY_SP_API'
-        ? '已提交 SP-API 受理（ACCEPTED_BY_SP_API，异步生效中）'
+        ? 'SP-API 已受理（ACCEPTED_BY_SP_API），前台是否生效需另行核实'
         : `已实际提交（${executionStatus}）`;
 
   const outcomeLines: string[] = [`- 复盘状态：${outcomeStateText}`];

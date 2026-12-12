@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Save, UserCog } from 'lucide-react';
+import { Check, Save } from 'lucide-react';
 import type { ClientAuthUser } from '@/hooks/useAuth';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
@@ -10,7 +10,6 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from './ui/field';
 import { Input } from './ui/input';
 import { PasswordInput } from './ui/PasswordInput';
-import { Separator } from './ui/separator';
 import { Spinner } from './ui/spinner';
 
 interface AccountModalProps {
@@ -27,7 +26,7 @@ interface AccountModalProps {
 
 /**
  * 个人账户弹窗（主/子账号均可见，演示账号屏蔽）：
- * - 主账号：可修改登录用户名、显示名称与登录密码
+ * - 主账号：可修改用户名、显示名称与登录密码
  * - 子账号：可修改显示名称与登录密码；用户名只读，仅支持由主账号在「团队管理」中修改
  */
 export function AccountModal({
@@ -138,21 +137,23 @@ export function AccountModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex max-h-[94dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px]">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
-          <DialogTitle className="flex items-center gap-2">
-            <UserCog className="size-4 text-muted-foreground" />
+      <DialogContent className="flex max-h-[94dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px] sm:[&>[data-slot=dialog-close]]:top-6">
+        <DialogHeader className="min-h-16 shrink-0 justify-center px-5 pr-14 sm:min-h-20 sm:pl-7">
+          <DialogTitle className="flex items-center gap-3 text-lg font-semibold sm:text-xl">
+            <span aria-hidden className="grid size-10 place-items-center rounded-full bg-selected text-ink">
+              {Array.from(user.displayName || user.username)[0]}
+            </span>
             个人账户
             <Badge variant="secondary">{isOwner ? '主账号' : '子账号'}</Badge>
           </DialogTitle>
         </DialogHeader>
         <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-          <FieldGroup className="min-h-0 overflow-y-auto p-5 sm:p-6">
+          <FieldGroup className="min-h-0 gap-6 overflow-y-auto px-5 pt-1 pb-6 sm:px-7 [&_[data-slot=input]]:h-11 sm:[&_[data-slot=input]]:h-10">
             <FieldSet>
-              <FieldLegend>基本信息</FieldLegend>
+              <FieldLegend className="sr-only">基本信息</FieldLegend>
               <FieldGroup className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="account-username">登录用户名</FieldLabel>
+                  <FieldLabel htmlFor="account-username">用户名</FieldLabel>
                   <Input
                     id="account-username"
                     value={username}
@@ -164,7 +165,7 @@ export function AccountModal({
                     spellCheck={false}
                   />
                   {!isOwner && (
-                    <FieldDescription>子账号用户名仅允许由主账号在「团队管理」中修改</FieldDescription>
+                    <FieldDescription>用户名由主账号在「团队管理」中修改</FieldDescription>
                   )}
                 </Field>
                 <Field>
@@ -176,14 +177,13 @@ export function AccountModal({
                     autoComplete="nickname"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="显示昵称"
+                    placeholder="工作台中显示的名称"
                   />
                 </Field>
               </FieldGroup>
             </FieldSet>
-            <Separator />
             <FieldSet>
-              <FieldLegend>修改密码 <span className="text-xs font-normal text-muted-foreground">不修改可留空</span></FieldLegend>
+              <FieldLegend>修改密码 <span className="ml-2 text-[13px] font-normal text-muted-foreground">选填</span></FieldLegend>
               <Field>
                 <FieldLabel htmlFor="account-current-password">当前密码</FieldLabel>
                 <PasswordInput
@@ -223,15 +223,15 @@ export function AccountModal({
             </FieldSet>
           </FieldGroup>
           {(error || savedNotice) && (
-            <div className="px-5 pb-4 sm:px-6">
+            <div className="px-5 pb-4 sm:px-7">
               <Alert variant={error ? 'destructive' : 'default'} role={error ? 'alert' : 'status'}>
                 {savedNotice && <Check className="text-success" />}
                 <AlertDescription>{error || savedNotice}</AlertDescription>
               </Alert>
             </div>
           )}
-          <DialogFooter className="m-0 shrink-0 flex-row justify-end">
-            <DialogClose render={<Button variant="outline" type="button" />}>关闭</DialogClose>
+          <DialogFooter className="m-0 shrink-0 flex-row justify-end px-5 py-4 sm:px-7 max-sm:[&_button]:min-h-11">
+            <DialogClose render={<Button variant="ghost" type="button" />}>取消</DialogClose>
             <Button type="submit" disabled={saving}>
               {saving ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
               保存更改

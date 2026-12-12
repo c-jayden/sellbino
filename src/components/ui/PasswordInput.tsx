@@ -2,6 +2,7 @@
 
 import { type ComponentProps, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './input-group';
 
 export interface PasswordInputProps extends Omit<ComponentProps<typeof InputGroupInput>, 'type'> {
@@ -12,6 +13,7 @@ export interface PasswordInputProps extends Omit<ComponentProps<typeof InputGrou
 
 export function PasswordInput({
   wrapperClassName,
+  className,
   visible,
   onToggleVisibility,
   ...props
@@ -20,12 +22,13 @@ export function PasswordInput({
   const show = visible ?? revealed;
 
   return (
-    <InputGroup className={wrapperClassName}>
-      <InputGroupInput {...props} type={show ? 'text' : 'password'} />
+    <InputGroup className={cn('h-11 sm:h-10', wrapperClassName)}>
+      <InputGroupInput {...props} className={cn('h-full', className)} type={show ? 'text' : 'password'} />
       <InputGroupAddon align="inline-end">
         <InputGroupButton
           type="button"
           size="icon-sm"
+          className="size-11 sm:size-9"
           disabled={props.disabled}
           aria-label={show ? '隐藏密码' : '显示密码'}
           aria-pressed={show}

@@ -9,17 +9,17 @@ import { runListingComplianceCheck } from '../listing-compliance';
 export const proposeListingUpdateTool: RegisteredTool = {
   name: 'propose_listing_update',
   description:
-    '向运营人员发起一条原创 Listing（标题 + 五点描述）优化审批提案。内置亚马逊 200 字符限制、违禁词与竞品商标侵权硬校验；不会直接发布，会在前端弹出 Diff 审批卡片供运营核对或编辑后再提交。',
+    '为明确的 SKU 提交 Listing 审批。提供已核实的原标题、商品属性和需避开的品牌。仅检查长度和已知敏感词，不能保证合规或销量提升。',
   riskLevel: 'require_approval',
   uiComponent: 'listing_updated_receipt',
   parameters: z.object({
-    sku: z.string().describe('目标商品 SKU'),
+    sku: z.string().trim().min(1).describe('目标商品 SKU'),
     asin: z.string().optional().describe('可选：目标商品 ASIN（已知时一并传入，便于后续归因复盘精准关联销量）'),
-    currentTitle: z.string().describe('商品当前原标题'),
-    newTitle: z.string().describe('优化后的原创英文标题（严格 ≤ 200 字符，不含促销违禁词和竞品品牌词）'),
-    bulletPoints: z.array(z.string()).min(3).max(5).describe('优化后的 3~5 条原创英文五点描述'),
+    currentTitle: z.string().trim().min(1).describe('商品当前原标题'),
+    newTitle: z.string().trim().min(1).describe('优化后的原创英文标题（严格 ≤ 200 字符，不含促销违禁词和竞品品牌词）'),
+    bulletPoints: z.array(z.string().trim().min(1)).min(3).max(5).describe('优化后的 3~5 条原创英文五点描述'),
     blockedBrands: z.array(z.string()).optional().describe('从竞品调研拿到的禁用竞品品牌列表'),
-    rationale: z.string().describe('本次优化的核心 SEO 思路与转化率提升点'),
+    rationale: z.string().trim().min(1).describe('本次优化的核心 SEO 思路与转化率提升点'),
   }),
   buildApprovalPreview: (rawArgs) => {
     const args = rawArgs as {
@@ -46,13 +46,13 @@ export const proposeListingUpdateTool: RegisteredTool = {
           field: '五点描述',
           before: '原有五点描述',
           after: `共 ${args.bulletPoints.length} 条原创卖点`,
-          impact: 'SEO + 转化优化',
+          impact: '核对商品事实和措辞',
         },
         {
           field: '合规与防侵权护栏',
           before: '待校验',
-          after: check.passed ? '通过（无违禁词/无竞品商标）' : `拦截警告：${check.violations.join('；')}`,
-          impact: check.passed ? '合规绿灯' : '高风险需修改',
+          after: check.passed ? '未命中已知禁用词' : `拦截警告：${check.violations.join('；')}`,
+          impact: check.passed ? '仍需人工核对' : '高风险需修改',
         },
       ],
     };
@@ -81,7 +81,7 @@ export const proposeListingUpdateTool: RegisteredTool = {
     });
     const isDryRun = connector.mode === 'mock' || updated.dryRun === true;
     const resolvedAsin = updated.asin || args.asin?.trim() || undefined;
-    const applied = isDryRun ? false : updated.applied !== false;
+    const applied = isDryRun ? false : updated.applied === true;
     const finalStatus = isDryRun
       ? 'DRY_RUN_VALIDATED'
       : !applied

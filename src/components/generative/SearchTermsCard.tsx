@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -58,15 +57,13 @@ export function SearchTermsCard({
   return (
     <Card className="@container">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
-          <Search aria-hidden className="size-4" />
+        <CardTitle className="flex min-w-0 flex-wrap items-center gap-2" title={durationMs === undefined ? undefined : `工具耗时 ${durationMs} ms`}>
+          <Search aria-hidden className="size-[18px] text-ink" />
           <span>广告搜索词诊断</span>
-          {durationMs !== undefined && <Badge variant="secondary">{durationMs} ms</Badge>}
-          {data.filteredBy && <Badge variant="outline" className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]">筛选 · {data.filteredBy}</Badge>}
         </CardTitle>
         <Button
           type="button" size="sm" variant="outline" disabled={!rows.length}
-          className="min-h-11 w-28 sm:min-h-8"
+          className="min-h-11 w-26 sm:min-h-9"
           onClick={handleCopyTerms}
           aria-live="polite"
         >
@@ -75,6 +72,7 @@ export function SearchTermsCard({
         </Button>
       </CardHeader>
       <CardContent>
+        {data.filteredBy && <p className="mb-2 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">筛选 · {data.filteredBy}</p>}
         <Tabs
           value={tab}
           onValueChange={(next) => {
@@ -84,12 +82,13 @@ export function SearchTermsCard({
             }
           }}
         >
-          <TabsList aria-label="按转化情况筛选" className="min-h-11 max-w-full sm:min-h-8">
+          <TabsList aria-label="按转化情况筛选" className="min-h-11 w-full sm:min-h-9 @min-[480px]:w-fit">
             <TabsTrigger value="wasted">高花费零出单 {wasted.length}</TabsTrigger>
             <TabsTrigger value="converting">高转化 {converting.length}</TabsTrigger>
           </TabsList>
+          {data.window && <span className="text-[13px] text-muted-foreground tabular-nums">{data.window}</span>}
           {(['wasted', 'converting'] as const).map((key) => (
-            <TabsContent key={key} value={key} className="min-w-0 divide-y">
+            <TabsContent key={key} value={key} className="min-w-0 divide-y divide-divider">
               {key === tab && !rows.length && (
                 <Empty className="p-3">
                   <EmptyDescription>
@@ -100,21 +99,21 @@ export function SearchTermsCard({
               {key === tab && rows.map((row, idx) => (
                 <div
                   key={`${row.campaignId}-${row.searchTerm}-${idx}`}
-                  className="flex flex-col gap-2 py-3 last:pb-0 @min-[580px]:flex-row @min-[580px]:items-center"
+                  className="flex flex-col gap-3 py-3 last:pb-0 @min-[580px]:flex-row @min-[580px]:items-center"
                 >
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <div className="font-medium">{row.searchTerm}</div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">{row.campaignName || row.campaignId}</div>
+                    <div className="mt-0.5 text-[13px] text-muted-foreground">{row.campaignName || row.campaignId}</div>
                   </div>
                   <dl className={cn(
-                    'grid gap-2 text-right tabular-nums [overflow-wrap:anywhere] [&_dt]:text-xs [&_dt]:text-muted-foreground',
-                    tab === 'wasted' ? 'grid-cols-2 @min-[580px]:w-44' : 'grid-cols-4 @min-[580px]:w-80'
+                    'grid gap-2 tabular-nums @min-[580px]:text-right [overflow-wrap:anywhere] [&_dt]:text-[13px] [&_dt]:text-muted-foreground',
+                    tab === 'wasted' ? 'grid-cols-2 @min-[580px]:w-44' : 'grid-cols-2 @min-[340px]:grid-cols-4 @min-[580px]:w-80'
                   )}>
-                    <div><dt>花费</dt><dd className={cn(tab === 'wasted' && 'text-destructive')}>${row.spend.toFixed(2)}</dd></div>
-                    <div><dt>点击</dt><dd>{row.clicks}</dd></div>
+                    <div><dt>花费</dt><dd className={cn(tab === 'wasted' && 'text-warning')}>${row.spend.toFixed(2)}</dd></div>
+                    <div><dt>点击</dt><dd>{row.clicks} 次</dd></div>
                     {tab === 'converting' && (
                       <>
-                        <div><dt>归因</dt><dd className="text-success">${row.sales.toFixed(2)}</dd></div>
+                        <div><dt>归因销售</dt><dd className="text-success">${row.sales.toFixed(2)}</dd></div>
                         <div><dt>ACOS</dt><dd>{formatAcos(row.acos, row.spend, row.sales)}</dd></div>
                       </>
                     )}

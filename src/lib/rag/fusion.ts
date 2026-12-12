@@ -1,4 +1,4 @@
-import type { KbDocType } from './types';
+import type { KbDocType, ScoredChunkCandidate } from './types';
 
 /**
  * 向量余弦相似度、RRF 倒数排名融合（Reciprocal Rank Fusion）与轻量时效加权
@@ -73,4 +73,12 @@ export function computeRecencyMultiplier(createdAt: number, docType: KbDocType, 
   const ageDays = Math.max(0, (now - createdAt) / (1000 * 60 * 60 * 24));
   // 0 天 -> 1.08，30 天 -> 1.01，90 天 -> 1.00
   return 1 + 0.08 * Math.exp(-ageDays / 21);
+}
+
+
+/** 两路同时入围并不代表匹配可靠。离线评估与线上使用相同的证据门槛。 */
+export function isWeakEvidence(top: ScoredChunkCandidate | undefined, reranked: boolean) {
+  if (!top) return true;
+  if (reranked) return (top.rerankScore ?? 0) < 0.45;
+  return (top.ftsScore ?? 0) < 2.8 && (top.vectorScore ?? 0) < 0.42;
 }

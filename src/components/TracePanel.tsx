@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import {
-  Activity, AlertTriangle, Brain, CheckCircle2, History, PauseCircle, RotateCcw, ShieldAlert, Wrench,
+  Activity, AlertTriangle, CheckCircle2, History, ListChecks, PauseCircle, RotateCcw, ShieldAlert, Wrench,
 } from 'lucide-react';
 import type { HarnessCheckpoint, TraceStep } from '@/lib/harness/protocol';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Spinner } from '@/components/ui/spinner';
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -35,7 +36,7 @@ const TOOL_CN_LABELS: Record<string, string> = {
 };
 
 const STEP_ICONS = {
-  thought: Brain, tool_call: Wrench, approval: PauseCircle, sandbox_error: AlertTriangle,
+  thought: ListChecks, tool_call: Wrench, approval: PauseCircle, sandbox_error: AlertTriangle,
   guardrail: ShieldAlert, final_answer: CheckCircle2,
 };
 
@@ -51,7 +52,7 @@ function parseTool(step: TraceStep) {
     name,
     title: name ? TOOL_CN_LABELS[name] ?? name : step.title,
     permission: risk === 'require_approval' ? '需审批' : risk === 'safe_read' ? '只读' : undefined,
-    duration,
+    duration: duration?.replace('ms', ' ms'),
     args: args && args !== '{}' ? args : undefined,
   };
 }
@@ -62,37 +63,53 @@ function ExecutionStep({ step, active }: { step: TraceStep; active: boolean }) {
   const tool = step.type === 'tool_call' ? parseTool(step) : null;
   const running = active && step.status === 'running';
   const error = step.status === 'error';
+  const halted = step.status === 'paused' || step.status === 'warning';
+  const title = tool?.title ?? step.title;
+  const planning = step.type === 'thought';
+  const clock = new Date(step.timestamp).toLocaleTimeString('zh-CN', { hour12: false });
   const line = (
-    <TraceLine status={error ? 'error' : running ? 'running' : undefined} className="w-full py-1.5">
+    <TraceLine status={error ? 'error' : running ? 'running' : undefined} className="w-full py-1">
       <TraceIcon className={cn(
-        (step.status === 'paused' || step.status === 'warning') && 'text-warning',
-        step.type === 'final_answer' && !error && 'text-success'
+        'size-6 rounded-full',
+        error ? 'bg-destructive/10 text-destructive'
+          : halted ? 'bg-warning/10 text-warning'
+          : step.type === 'final_answer' ? 'bg-success/10 text-success'
+          : planning || running ? 'bg-selected text-ink'
+          : 'bg-card text-muted-foreground'
       )}>
-        <Icon />
+        {running ? <Spinner /> : planning && step.stepIndex > 0 ? (
+          <span className="text-[13px] font-semibold tabular-nums">{step.stepIndex}</span>
+        ) : <Icon className="size-3.5" />}
       </TraceIcon>
-      <TraceTitle className="flex-1 whitespace-normal [overflow-wrap:anywhere]">
-        {tool?.title ?? step.title}
-        {running && <span className="sr-only">执行中</span>}
+      <TraceTitle className={cn(
+        'flex-1 whitespace-normal text-pretty [overflow-wrap:anywhere]',
+        planning || halted || step.type === 'final_answer' ? !error && 'font-medium text-foreground' : 'text-[13px]'
+      )}>
+        {planning && step.stepIndex > 0 && <span className="sr-only">第 {step.stepIndex} 步 </span>}
+        {title}
         {error && <span className="sr-only">执行失败</span>}
       </TraceTitle>
-      <TraceDescription>
-        <time className="text-xs text-muted-foreground">
-          {new Date(step.timestamp).toLocaleTimeString('zh-CN', { hour12: false })}
-        </time>
+      <TraceDescription className="text-xs text-subtle">
+        {running ? '执行中' : tool?.duration || <time>{clock}</time>}
       </TraceDescription>
     </TraceLine>
   );
   if (!step.detail && !tool?.name) return line;
   return (
-    <TraceCollapsible defaultOpen={error || step.status === 'paused'}>
-      <TraceCollapsibleTrigger className="w-full min-h-10">{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
+    <TraceCollapsible
+      defaultOpen={error}
+      className="relative before:absolute before:top-9 before:-bottom-2 before:left-4 before:w-px before:bg-border last:before:hidden sm:before:top-8"
+    >
+      <TraceCollapsibleTrigger className="relative min-h-11 w-full gap-1.5 px-1 hover:bg-muted/60 sm:min-h-10">
+        {line}
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="mt-0 mb-2 ml-4 border-l-0 pl-5">
         {tool ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
               {tool.name && <code className="break-all">{tool.name}</code>}
               {tool.permission && <Badge variant="secondary">{tool.permission}</Badge>}
-              {tool.duration && <span className="tabular-nums">{tool.duration}</span>}
+              {tool.duration && <time className="tabular-nums">{clock}</time>}
             </div>
             {tool.args && (
               <CodeBlock size="sm">
@@ -101,7 +118,7 @@ function ExecutionStep({ step, active }: { step: TraceStep; active: boolean }) {
             )}
           </div>
         ) : (
-          <p className="max-h-56 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{step.detail}</p>
+          <p className="max-h-56 overflow-y-auto whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{step.detail}</p>
         )}
       </TraceCollapsibleContent>
     </TraceCollapsible>
@@ -151,22 +168,22 @@ export function TraceTimeline({
   // shadcn AI Elements · Checkpoint  https://ui.shadcn.com/docs/ai-elements/base/checkpoint
   function checkpoint(cp: HarnessCheckpoint, index?: number) {
     return (
-      <Marker key={cp.id} variant={index === undefined ? 'separator' : 'border'}>
+      <Marker key={cp.id} variant={index === undefined ? 'separator' : 'border'} className="my-2">
         <MarkerContent className={cn(
-          'flex min-w-0 flex-1 items-center justify-between gap-2',
+          'flex min-w-0 flex-1 items-center justify-between gap-2 text-[13px]',
           index === undefined && 'max-w-[calc(100%-1.5rem)]'
         )}>
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {index !== undefined && <Badge variant="secondary" className="mr-1">#{index}</Badge>}
             {cp.label}
             {index !== undefined && (
-              <span className="mt-1 block text-xs tabular-nums">
+              <span className="mt-1 block text-[13px] tabular-nums">
                 {cp.messages.length} 条消息 · {cp.traces.length} 步 · {cp.totalTokens.toLocaleString()} Tokens
               </span>
             )}
           </span>
           {onRestoreCheckpoint && (
-            <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setRestore(cp)}>
+            <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setRestore(cp)}>
               <RotateCcw data-icon="inline-start" />{index === undefined ? '回滚到此' : '回滚'}
             </Button>
           )}
@@ -177,9 +194,9 @@ export function TraceTimeline({
 
   return (
     <Tabs className="h-full min-h-0 gap-0" value={filter} onValueChange={(value) => setFilter(String(value))}>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <span className="text-xs text-muted-foreground tabular-nums">{traces.length} 步 · {tools} 工具</span>
-        <TabsList aria-label="筛选执行轨迹" className="min-h-11 sm:min-h-8">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-divider px-3 py-2">
+        <span className="text-[13px] text-muted-foreground tabular-nums">{traces.length} 条记录 · {tools} 次调用</span>
+        <TabsList aria-label="筛选执行轨迹" className="min-h-11 sm:min-h-9">
           <TabsTrigger value="all">全部</TabsTrigger>
           <TabsTrigger value="key">关键</TabsTrigger>
           <TabsTrigger value="checkpoints">快照 {checkpoints.length}</TabsTrigger>
@@ -198,8 +215,8 @@ export function TraceTimeline({
           )}
         </TabsContent>
       ) : (
-        <TabsContent key={filter} value={filter} ref={scrollRef} className="min-h-0 overflow-y-auto p-4">
-          <Trace>
+        <TabsContent key={filter} value={filter} ref={scrollRef} className="min-h-0 overflow-y-auto px-3 py-2">
+          <Trace className="gap-0">
             {steps.map((step) => {
               const cp = snapshots.get(step.id);
               return (

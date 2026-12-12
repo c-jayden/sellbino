@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { AccountModal } from '@/components/AccountModal';
 import { AuthScreen } from '@/components/AuthScreen';
+import { sessionDisplayTitle } from '@/components/chat/slash-commands';
 import { ChatPanel } from '@/components/ChatPanel';
 import { HeaderBar } from '@/components/HeaderBar';
 import { SandboxPreview } from '@/components/SandboxPreview';
@@ -89,7 +90,7 @@ export default function SellBinoWorkspace() {
   const canApproveActions = auth.user.canApproveActions !== false;
   const canOpenSettings = isOwner || (!isDemo && canApproveActions);
   const activeSession = session.sessions.find((s) => s.id === session.activeSessionId);
-  const sessionTitle = activeSession?.title || '新运营会话';
+  const sessionTitle = activeSession ? sessionDisplayTitle(activeSession) : '新运营会话';
 
   const userMenu = {
     user: auth.user,
@@ -122,9 +123,9 @@ export default function SellBinoWorkspace() {
       onValueChange={(value) => {
         if (value === 'trace' || value === 'sandbox') setRightTab(value);
       }}
-      className="h-full min-h-0 gap-0"
+      className="h-full min-h-0 gap-0 bg-background"
     >
-      <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b px-3">
+      <div className="flex h-14 md:h-16 shrink-0 items-center justify-between gap-2 px-3">
         <TabsList aria-label="执行工具" className="min-w-0">
           <TabsTrigger value="trace" className="cursor-pointer">
             <Activity data-icon="inline-start" />
@@ -177,14 +178,14 @@ export default function SellBinoWorkspace() {
   );
 
   return (
-    <div className="flex h-dvh flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <h1 className="sr-only max-md:hidden">SellBino · 亚马逊店铺运营助手</h1>
       <HeaderBar
-        {...userMenu}
         onOpenMobileSidebar={() => setDrawer('sessions')}
         onCreateSession={session.createSession}
       />
 
-      <div className="flex min-h-0 flex-1 gap-2 sm:gap-3">
+      <div className="flex min-h-0 flex-1">
         <SessionSidebar
           userMenu={userMenu}
           sessions={session.sessions}
@@ -202,71 +203,70 @@ export default function SellBinoWorkspace() {
           onDelete={session.deleteSession}
         />
 
-        <ChatPanel
-          userId={auth.user.id}
-          sessionId={session.activeSessionId}
-          draftReady={session.hydrated}
-          sessions={session.sessions}
-          onOpenSession={session.switchSession}
-          sessionTitle={sessionTitle}
-          messages={session.messages}
-          pendingApprovalBatch={session.pendingApprovalBatch}
-          status={session.status}
-          isCompacting={session.isCompacting}
-          totalTokens={session.totalTokens}
-          models={session.modelRegistry.models}
-          activeModel={session.activeModel}
-          queuedPrompts={session.queuedPrompts}
-          onSelectModel={session.setActiveModelId}
-          onSend={session.sendPrompt}
-          onStop={session.stopCurrentRun}
-          onRetryMessage={session.retryMessage}
-          onRemoveQueued={session.removeQueuedPrompt}
-          onSteerQueued={session.steerQueuedPrompt}
-          onSubmitApprovalBatch={session.submitApprovalBatch}
-          onOpenSandbox={openSandbox}
-          onOpenSettings={() => userMenu.onOpenSettings?.()}
-          onCreateSession={session.createSession}
-          onOpenMobileInspector={() => setDrawer('inspector')}
-          hasInspectorActivity={session.traces.length > 0 || Boolean(session.artifact)}
-          canOpenSettings={canOpenSettings}
-          canApproveActions={canApproveActions}
-        />
+        <div className="flex min-w-0 flex-1 overflow-hidden bg-background text-foreground">
+          <ChatPanel
+            userId={auth.user.id}
+            sessionId={session.activeSessionId}
+            draftReady={session.hydrated}
+            sessions={session.sessions}
+            onOpenSession={session.switchSession}
+            sessionTitle={sessionTitle}
+            messages={session.messages}
+            pendingApprovalBatch={session.pendingApprovalBatch}
+            status={session.status}
+            isCompacting={session.isCompacting}
+            models={session.modelRegistry.models}
+            activeModel={session.activeModel}
+            queuedPrompts={session.queuedPrompts}
+            onSelectModel={session.setActiveModelId}
+            onSend={session.sendPrompt}
+            onStop={session.stopCurrentRun}
+            onRetryMessage={session.retryMessage}
+            onRemoveQueued={session.removeQueuedPrompt}
+            onSteerQueued={session.steerQueuedPrompt}
+            onSubmitApprovalBatch={session.submitApprovalBatch}
+            inspectorActions={rightCollapsed && (
+              <div className="hidden items-center gap-1 lg:flex">
+                <Button
+                  variant="navigation"
+                  size="sm"
+                  aria-label="查看执行轨迹"
+                  onClick={() => { setRightTab('trace'); setRightCollapsed(false); }}
+                >
+                  <Activity data-icon="inline-start" />
+                  执行轨迹
+                  {session.traces.length > 0 && <span className="tabular-nums text-ink">{session.traces.length}</span>}
+                </Button>
+                <Button variant="navigation" size="sm" onClick={openSandbox} aria-label="查看隔离沙盒">
+                  <Code2 data-icon="inline-start" />
+                  沙盒
+                  {session.artifact && <span className="size-1.5 rounded-full bg-ink" />}
+                </Button>
+                <Tooltip content="展开右侧面板" side="bottom">
+                  <Button
+                    variant="navigation" size="icon-sm"
+                    onClick={() => setRightCollapsed(false)} aria-label="展开右侧面板"
+                  >
+                    <PanelRightOpen />
+                  </Button>
+                </Tooltip>
+              </div>
+            )}
+            onOpenSandbox={openSandbox}
+            onOpenSettings={() => userMenu.onOpenSettings?.()}
+            onCreateSession={session.createSession}
+            onOpenMobileInspector={() => setDrawer('inspector')}
+            hasInspectorActivity={session.traces.length > 0 || Boolean(session.artifact)}
+            canOpenSettings={canOpenSettings}
+            canApproveActions={canApproveActions}
+          />
 
-        {rightCollapsed ? (
-          <aside className="border bg-card text-card-foreground shadow-xs dark:shadow-none hidden shrink-0 flex-col items-center gap-2 rounded-2xl px-2 py-3 lg:flex">
-            <Tooltip content="展开右侧面板" side="left">
-              <Button variant="ghost" size="icon" onClick={() => setRightCollapsed(false)} aria-label="展开右侧面板">
-                <PanelRightOpen />
-              </Button>
-            </Tooltip>
-            <Tooltip content="查看执行轨迹" side="left">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="relative"
-                onClick={() => {
-                  setRightTab('trace');
-                  setRightCollapsed(false);
-                }}
-                aria-label="查看执行轨迹"
-              >
-                <Activity />
-                {session.traces.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
-              </Button>
-            </Tooltip>
-            <Tooltip content="查看隔离沙盒" side="left">
-              <Button variant="ghost" size="icon" className="relative" onClick={openSandbox} aria-label="查看隔离沙盒">
-                <Code2 />
-                {session.artifact && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
-              </Button>
-            </Tooltip>
-          </aside>
-        ) : (
-          <aside className="border bg-card text-card-foreground shadow-xs dark:shadow-none hidden w-[36%] min-w-[330px] max-w-[520px] flex-col overflow-hidden rounded-2xl lg:flex">
-            {drawer !== 'inspector' && renderInspector(false)}
-          </aside>
-        )}
+          {!rightCollapsed && (
+            <aside className="hidden w-[36%] min-w-[340px] max-w-[520px] shrink-0 flex-col overflow-hidden border-l border-divider lg:flex">
+              {drawer !== 'inspector' && renderInspector(false)}
+            </aside>
+          )}
+        </div>
       </div>
 
       <Sheet open={drawer === 'inspector'} onOpenChange={(open) => { if (!open) setDrawer(null); }}>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Copy, MessageSquare, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
@@ -24,6 +24,7 @@ import { Tooltip } from '../Tooltip';
 interface SessionListItemProps {
   title: string;
   active: boolean;
+  pendingCount: number;
   isRunning: boolean;
   isUnread: boolean;
   mobile: boolean;
@@ -36,6 +37,7 @@ interface SessionListItemProps {
 export function SessionListItem({
   title,
   active,
+  pendingCount,
   isRunning,
   isUnread,
   mobile,
@@ -51,7 +53,7 @@ export function SessionListItem({
       <Input
         autoFocus
         aria-label="会话名称"
-        className="h-11 shrink-0 md:h-9"
+        className="h-11 shrink-0 md:h-10"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
@@ -88,12 +90,15 @@ export function SessionListItem({
   const row = (
     <Button
       size="sm"
-      variant={active ? 'secondary' : 'ghost'}
-      className="h-11 w-full min-w-0 justify-start pr-9 md:h-9"
+      variant="navigation"
+      title={title}
+      className="h-11 w-full min-w-0 justify-start gap-2 px-2 pr-9 md:h-10"
       aria-current={active ? 'page' : undefined}
       onClick={onSelect}
     >
+      <MessageSquare data-icon="inline-start" />
       <span className="truncate">{title}</span>
+      {pendingCount > 0 && <span className="ml-auto shrink-0 text-xs text-warning">{pendingCount} 项待审</span>}
     </Button>
   );
 

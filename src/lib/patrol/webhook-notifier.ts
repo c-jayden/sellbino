@@ -192,24 +192,15 @@ export async function sendPatrolWebhookNotification(
     signal: AbortSignal.timeout(10_000),
   });
 
-  const text = await res.text().catch(() => '');
-  if (!res.ok) {
-    throw new Error(`Webhook 返回 HTTP ${res.status}: ${text.slice(0, 180)}`);
-  }
+  if (!res.ok) throw new Error(`Webhook 返回 HTTP ${res.status}`);
 
-  // 企微/飞书/钉钉业务错误通常 HTTP 200 但 JSON 带 errcode / code != 0
-  try {
-    const parsed = JSON.parse(text) as { errcode?: number; errmsg?: string; code?: number; msg?: string };
-    if (typeof parsed.errcode === 'number' && parsed.errcode !== 0) {
-      throw new Error(`Webhook 推送失败 (${parsed.errcode}): ${parsed.errmsg || '未知错误'}`);
-    }
-    if (typeof parsed.code === 'number' && parsed.code !== 0) {
-      throw new Error(`Webhook 推送失败 (${parsed.code}): ${parsed.msg || '未知错误'}`);
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Webhook 推送失败')) {
-      throw err;
-    }
+  // HTTP 200 不等于群机器人已接收。缺失业务回执时保留未确认状态。
+  const receipt = await res.json().catch(() => null) as {
+    errcode?: unknown; code?: unknown; StatusCode?: unknown;
+  } | null;
+  const codes = [receipt?.errcode, receipt?.code, receipt?.StatusCode].filter((code) => code !== undefined);
+  if (!codes.length || codes.some((code) => code !== 0 && code !== '0')) {
+    throw new Error('群机器人未确认接收，请检查通知配置与通道状态');
   }
 }
 
@@ -223,7 +214,7 @@ export async function sendPatrolTestNotification(params: {
     channel: params.channel,
     webhookUrl: params.webhookUrl,
     webhookSecret: params.webhookSecret,
-    title: '🛰️ SellBino 主动巡检通道测试成功',
+    title: 'SellBino 巡检通知测试',
     summary:
       '这是一条来自 SellBino Agent Harness 的连通性测试消息。当店铺出现断货风险、ACOS 超标或烧钱搜索词时，系统将自动生成早报会话并推送到此群。',
     anomalies: [
@@ -232,7 +223,7 @@ export async function sendPatrolTestNotification(params: {
         severity: 'warning',
         category: 'inventory',
         title: '示例告警：通道已就绪',
-        detail: '后续真实异常将附带一键直达早报与人工审批卡片链接。',
+        detail: '后续真实异常将附带巡检早报链接。',
         metricValue: '测试通过',
         thresholdValue: '实时连通',
       },

@@ -8,10 +8,10 @@ import type { RegisteredTool } from './types';
 export const renameCurrentSessionTool: RegisteredTool = {
   name: 'rename_current_session',
   description:
-    '修改当前对话会话的标题（6~14字精炼业务短标题），当用户要求重命名会话，或在开启全新运营话题时使用。',
+    '仅在用户明确要求重命名当前会话时调用。给出 2–24 字的业务标题，不包含密钥和隐私。',
   riskLevel: 'safe_read',
   parameters: z.object({
-    title: z.string().min(2).max(24).describe('精炼的中文业务短标题，例如：主力款断货与广告排查'),
+    title: z.string().trim().min(2).max(24).describe('精炼的中文业务短标题，例如：主力款断货与广告排查'),
   }),
   execute: async (rawArgs) => {
     const { title } = rawArgs as { title: string };

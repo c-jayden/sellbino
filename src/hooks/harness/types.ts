@@ -1,3 +1,4 @@
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import type {
   HarnessCheckpoint,
   HarnessMessage,
@@ -17,6 +18,7 @@ export interface ModelProfile {
   hasApiKey: boolean;
   maxSteps: number;
   tokenBudget: number;
+  contextWindow?: number;
 }
 
 export interface ModelRegistryState {
@@ -68,6 +70,7 @@ export const BUILTIN_DEMO_MODEL: ModelProfile = {
   hasApiKey: false,
   maxSteps: 6,
   tokenBudget: 60000,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
 
 export const DEFAULT_REGISTRY: ModelRegistryState = {

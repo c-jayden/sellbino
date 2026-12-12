@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Spinner } from '../ui/spinner';
 import type { SkuStrategyProfile } from '@/lib/harness/store';
 import { StatusNotice } from '../ui/StatusNotice';
 import { OperationsStrategySection } from './OperationsStrategySection';
@@ -71,15 +71,15 @@ export function StrategySettingsTab() {
 
   if (loading) {
     return (
-      <div className="p-10 flex items-center justify-center gap-2 text-xs text-[var(--sb-text-muted)]">
-        <Loader2 className="w-4 h-4 animate-spin text-[var(--sb-accent)]" />
+      <div className="p-10 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Spinner />
         <span>正在读取工作区运营策略...</span>
       </div>
     );
   }
 
   return (
-    <div className="p-4 sm:p-5 space-y-3 text-xs">
+    <div className="flex flex-col gap-4 p-4 sm:p-6">
       <OperationsStrategySection
         key={`strategy-${skuProfiles.length}-${customSop.length}`}
         skuProfiles={skuProfiles}

@@ -1,9 +1,10 @@
 'use client';
 
-import { ArrowRight, Check, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ChevronsUpDown, FlaskConical, ShieldCheck, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Field, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item';
@@ -44,6 +45,27 @@ const AMOUNTS = [
   { field: '每日广告预算', key: 'newDailyBudget', min: MIN_DAILY_BUDGET, max: MAX_DAILY_BUDGET },
 ] as const;
 
+// 将后台返回的活动名与 ID 拆成可独立换行的字段，不从描述推断操作对象。
+function approvalHeading(item: PendingApproval) {
+  const prefix = '审批高危操作：';
+  const label = item.title.startsWith(prefix) ? item.title.slice(prefix.length) : item.title;
+  const id = item.toolName === 'mutate_ad_campaign' ? item.args.campaignId : item.args.sku;
+  if (typeof id !== 'string' || !id) return { label };
+  const target = ` (${id})`;
+  if (label.endsWith(target)) {
+    const text = label.slice(0, -target.length);
+    const split = text.lastIndexOf(' · ');
+    return split < 0
+      ? { label: text, id }
+      : { label: text.slice(0, split), name: text.slice(split + 3), id };
+  }
+  const suffix = ` · ${id}`;
+  return label.endsWith(suffix) ? { label: label.slice(0, -suffix.length), id } : { label };
+}
+
+// 金额与投放状态共用原值、方向和目标列。手机先看字段和风险，再核对改动。
+const changeColumns = '@min-[540px]/approval:grid-cols-[minmax(7rem,0.85fr)_5.5rem_1rem_7.5rem_minmax(0,1fr)]';
+
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
@@ -62,7 +84,10 @@ function prepareDecision(item: PendingApproval, draft: ItemDraft) {
   const amounts = AMOUNTS.filter(({ key }) => isBid && args[key] !== undefined).map((spec) => {
     const { key, field, min, max } = spec;
     const row = rows.find((r) => r.field === field);
-    const value = draft[key] ?? String(args[key]);
+    const proposed = args[key];
+    const initial = typeof proposed === 'number' && Number.isInteger(proposed * 10)
+      ? proposed.toFixed(2) : String(proposed);
+    const value = draft[key] ?? initial;
     const number = Number(value);
     const valid = /^\d+(?:\.\d{1,2})?$/.test(value) && number >= min && number <= max;
     const error = valid ? '' : `请输入 ${min}–${max} 美元，最多两位小数`;
@@ -108,14 +133,19 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
   // shadcn AI Elements · Confirmation  https://ui.shadcn.com/docs/ai-elements/base/confirmation
   // 单项选择只更新草稿，整个批次确认后才恢复执行。
   return (
-    <Card role="region" aria-label="待审批变更" className="@container gap-0">
-      <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b">
+    <Card role="region" aria-label="待审批变更" className="@container/approval gap-0 border-ink/20 pt-0 dark:border-ink/10">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 bg-selected/60 py-3">
         <CardTitle className="inline-flex items-center gap-2">
-          <ShieldCheck className="size-5 text-info" aria-hidden />
+          <ShieldCheck className="size-[18px] text-ink" aria-hidden />
           {items.length} 项{subject}待确认
         </CardTitle>
-        <CardDescription>
-          {rehearsal ? '仅演练，不修改真实店铺' : batch.executionMode === 'live' ? '已批准的变更将提交至亚马逊' : '请核对执行模式和变更内容'}
+        <CardDescription className={cn(
+          'inline-flex items-center gap-1.5 text-[13px]',
+          batch.executionMode === 'live' && 'font-medium text-warning'
+        )}>
+          {rehearsal ? (
+            <><FlaskConical className="size-3.5" aria-hidden />演练，不写入店铺</>
+          ) : batch.executionMode === 'live' ? '批准后将提交至亚马逊' : '请核对执行模式和变更内容'}
         </CardDescription>
       </CardHeader>
 
@@ -125,27 +155,44 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
             <AlertDescription>当前模型不可用，请在输入框下方选择已配置的模型后再批准。</AlertDescription>
           </Alert>
         )}
-        <ItemGroup className="gap-0 divide-y">
+        <ItemGroup className="gap-0">
           {items.map(({ item, draft, invalid, issue, amounts, otherRows, isListing, title, bullets, keywords, selected }) => {
             const update = (patch: Partial<ItemDraft>) =>
               onChange({ ...drafts, [item.callId]: { ...draft, ...patch } });
             const locked = disabled || Boolean(item.blockedReason);
-            const heading = item.title.replace(/^审批高危操作：/, '');
+            const heading = approvalHeading(item);
             const titleId = `title-${item.callId}`;
             return (
               <Item
                 key={item.callId}
                 role="listitem"
-                className="grid grid-cols-1 items-start gap-x-4 gap-y-3 px-0 py-4 [overflow-wrap:anywhere] @min-[560px]:grid-cols-[minmax(0,1fr)_auto]"
+                className="grid grid-cols-1 items-start gap-x-4 gap-y-3 rounded-none border-0 border-border px-0 py-4 not-first:border-t [overflow-wrap:anywhere] @min-[560px]/approval:grid-cols-[minmax(0,1fr)_auto]"
               >
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="line-clamp-none max-w-full">{heading}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">{item.description}</ItemDescription>
+                <ItemContent className="min-w-0 gap-1.5">
+                  <ItemTitle className="line-clamp-none max-w-full text-[15px] font-semibold">
+                    {heading.label}
+                  </ItemTitle>
+                  {heading.id && (
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] text-muted-foreground">
+                      <span className="font-medium text-ink tabular-nums">{heading.id}</span>
+                      {heading.name && <span>{heading.name}</span>}
+                    </div>
+                  )}
+                  <ItemDescription className="line-clamp-none text-[13px] leading-relaxed text-pretty">{item.description}</ItemDescription>
                 </ItemContent>
 
                 <div className="col-span-full flex min-w-0 flex-col gap-3">
                   {amounts.length > 0 && (
-                    <FieldGroup className="gap-0 divide-y rounded-lg bg-muted/50 px-3">
+                    <FieldGroup className="gap-2">
+                      <div aria-hidden className={cn(
+                        'hidden items-center gap-x-3 text-[13px] text-muted-foreground @min-[540px]/approval:grid',
+                        changeColumns
+                      )}>
+                        <span>变更项</span>
+                        <span className="text-right">当前金额</span>
+                        <span className="col-start-4">调整后（美元）</span>
+                        <span>调幅</span>
+                      </div>
                       {amounts.map(({ key, field, min, max, before, value, impact, error }) => {
                         const id = `${item.callId}-${key}`;
                         return (
@@ -154,13 +201,17 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                             orientation="horizontal"
                             data-invalid={Boolean(error)}
                             data-disabled={locked}
-                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 tabular-nums @min-[500px]:grid-cols-[120px_100px_120px_minmax(0,1fr)]"
+                            className={cn(
+                              'grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 tabular-nums',
+                              changeColumns
+                            )}
                           >
                             <FieldLabel htmlFor={id}>{field}</FieldLabel>
-                            <span className="col-start-1 row-start-2 inline-flex items-center justify-between gap-2 pr-2 text-muted-foreground @min-[500px]:col-auto @min-[500px]:row-auto">
-                              {before} <ArrowRight aria-label="调整为" className="size-4 shrink-0" />
+                            <span className="col-start-1 row-start-2 text-muted-foreground @min-[540px]/approval:col-start-2 @min-[540px]/approval:row-start-1 @min-[540px]/approval:text-right">
+                              {before}
                             </span>
-                            <InputGroup className="col-start-2 row-start-2 h-11 w-28 @min-[500px]:col-auto @min-[500px]:row-auto @min-[500px]:h-9">
+                            <ArrowRight aria-label="调整为" className="col-start-2 row-start-2 size-4 text-muted-foreground @min-[540px]/approval:col-start-3 @min-[540px]/approval:row-start-1" />
+                            <InputGroup className="col-start-3 row-start-2 h-11 @min-[540px]/approval:col-start-4 @min-[540px]/approval:row-start-1 @min-[540px]/approval:h-10">
                               <InputGroupInput
                                 id={id}
                                 aria-label={`目标${field}（美元）`}
@@ -174,13 +225,25 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                                 value={value}
                                 disabled={locked}
                                 onChange={(event) => update({ [key]: event.target.value })}
-                                className="h-full"
+                                className="h-full text-right font-semibold tabular-nums"
                               />
                               <InputGroupAddon>$</InputGroupAddon>
                             </InputGroup>
-                            <div id={`${id}-impact`} aria-live="polite" className="col-span-full @min-[500px]:col-auto">
+                            <div
+                              id={`${id}-impact`}
+                              aria-live="polite"
+                              className={cn(
+                                'text-right text-[13px] @min-[540px]/approval:col-start-5 @min-[540px]/approval:row-start-1 @min-[540px]/approval:text-left',
+                                error ? 'col-span-full' : 'col-span-full row-start-3 text-left @min-[320px]/approval:col-span-2 @min-[320px]/approval:col-start-2 @min-[320px]/approval:row-start-1 @min-[320px]/approval:text-right',
+                                '@min-[540px]/approval:col-span-1'
+                              )}
+                            >
                               {error ? <FieldError>{error}</FieldError> : (
-                                <span className={cn(impact.includes('超过') ? 'font-medium text-warning' : 'text-muted-foreground')}>
+                                <span className={cn(
+                                  'inline-flex items-center gap-x-1 font-medium',
+                                  impact.includes('超过') ? 'text-warning' : 'text-foreground'
+                                )}>
+                                  {impact.includes('超过') && <AlertTriangle aria-hidden className="size-3.5 shrink-0" />}
                                   {impact}
                                 </span>
                               )}
@@ -193,7 +256,16 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
 
                   {isListing && (
                     <>
-                      <p className="leading-relaxed text-muted-foreground">原标题 · {String(item.args.currentTitle ?? '')}</p>
+                      <Collapsible defaultOpen>
+                        <CollapsibleTrigger
+                          render={<Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" />}
+                        >
+                          <ChevronsUpDown data-icon="inline-start" />对照原标题
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <p className="py-2 leading-relaxed text-muted-foreground">{String(item.args.currentTitle ?? '')}</p>
+                        </CollapsibleContent>
+                      </Collapsible>
                       <Field data-invalid={Boolean(issue)} data-disabled={locked}>
                         <FieldLabel htmlFor={titleId} className="justify-between">
                           新标题 <span className="tabular-nums text-muted-foreground">{title.trim().length} / 200</span>
@@ -209,20 +281,26 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                         />
                       </Field>
                       <h4 className="font-medium">将替换全部卖点（{bullets.length} 条）</h4>
-                      <ol className="flex list-decimal flex-col gap-2 pl-5 leading-relaxed text-muted-foreground">
+                      <ol className="flex list-decimal flex-col gap-2 pl-5 leading-relaxed text-muted-foreground marker:font-medium marker:text-ink">
                         {bullets.map((bullet, i) => <li key={i}>{bullet}</li>)}
                       </ol>
-                      {!issue && <p className="text-success">已通过长度和禁用词检查</p>}
+                      {!issue && <p className="flex items-center gap-1 text-[13px] text-success"><Check className="size-4" aria-hidden />已通过长度和禁用词检查</p>}
                     </>
                   )}
 
                   {otherRows.map(({ field, before, after, impact }, i) => (
-                    <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2.5">
+                    <div
+                      key={i}
+                      className={cn(
+                        'flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm',
+                        field === '广告投放状态' && ['@min-[540px]/approval:grid', changeColumns]
+                      )}
+                    >
                       <span className="font-medium">{field}</span>
-                      <span className="text-muted-foreground">{before}</span>
-                      <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
+                      <span className="text-muted-foreground @min-[540px]/approval:text-right">{before}</span>
+                      <ArrowRight className="size-4 text-subtle" aria-hidden />
                       <span className="font-medium">{after}</span>
-                      <span className="text-muted-foreground">{impact}</span>
+                      <span className="text-[13px] text-muted-foreground">{impact}</span>
                     </div>
                   ))}
 
@@ -242,7 +320,7 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                           <ToggleGroupItem
                             key={keyword}
                             value={keyword}
-                            className="h-auto min-h-11 max-w-full whitespace-normal sm:min-h-9 aria-pressed:border-primary"
+                            className="h-auto min-h-11 max-w-full whitespace-normal sm:min-h-9 aria-pressed:border-ink"
                           >
                             <Check data-icon="inline-start" className={cn(!selected.includes(keyword) && 'invisible')} />
                             {keyword}
@@ -254,9 +332,9 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                   <FieldError>{item.blockedReason || issue}</FieldError>
                 </div>
 
-                <ItemActions className="@min-[560px]:col-start-2 @min-[560px]:row-start-1">
+                <ItemActions className="@min-[560px]/approval:col-start-2 @min-[560px]/approval:row-start-1">
                   <ToggleGroup
-                    aria-label={heading}
+                    aria-label={item.title}
                     variant="outline"
                     spacing={0}
                     disabled={disabled}
@@ -264,18 +342,18 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
                     onValueChange={([next]) => {
                       if (next) update({ approved: next === 'approve' });
                     }}
-                    className="w-full @min-[560px]:w-36"
+                    className="w-full @min-[560px]/approval:w-36"
                   >
                     <ToggleGroupItem
                       value="approve"
                       disabled={invalid || modelUnavailable}
-                      className="min-h-11 flex-1 aria-pressed:bg-success/10 aria-pressed:text-success @min-[560px]:min-h-9"
+                      className="min-h-11 flex-1 text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:inset-ring-transparent @min-[560px]/approval:min-h-9"
                     >
                       <Check data-icon="inline-start" />批准
                     </ToggleGroupItem>
                     <ToggleGroupItem
                       value="reject"
-                      className="min-h-11 flex-1 aria-pressed:bg-destructive/10 aria-pressed:text-destructive @min-[560px]:min-h-9"
+                      className="min-h-11 flex-1 text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground aria-pressed:inset-ring-current/15 @min-[560px]/approval:min-h-9"
                     >
                       <X data-icon="inline-start" />拒绝
                     </ToggleGroupItem>
@@ -287,9 +365,11 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
         </ItemGroup>
       </CardContent>
 
-      <CardFooter className="flex-col justify-between gap-3 @min-[460px]:flex-row">
+      <CardFooter className="flex-col justify-between gap-3 bg-transparent @min-[460px]/approval:flex-row">
         <span role="status" className="text-muted-foreground tabular-nums">
-          批准 {approvedCount} 项 · 拒绝 {items.length - approvedCount} 项
+          <span className={cn('font-medium', approvedCount > 0 && 'text-ink')}>批准 {approvedCount} 项</span>
+          <span aria-hidden className="mx-2">·</span>
+          拒绝 {items.length - approvedCount} 项
           {invalid && <span className="text-destructive"> · 请修正上方内容</span>}
         </span>
         <Button
@@ -298,7 +378,7 @@ export function ApprovalCard({ batch, disabled, modelUnavailable, drafts, onChan
           size="lg"
           disabled={disabled || invalid}
           onClick={() => onSubmitBatch(items.map(({ decision }) => decision))}
-          className="min-h-11 w-full @min-[460px]:w-36 @min-[520px]:min-h-10"
+          className="min-h-11 w-full @min-[460px]/approval:w-36 @min-[520px]/approval:min-h-10"
         >
           {action}{approvedCount > 0 && ` ${approvedCount} 项`}
         </Button>

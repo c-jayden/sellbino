@@ -4,7 +4,8 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 initOpenNextCloudflareForDev();
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Keep the collapsed account button and mobile composer accessible in development.
+  devIndicators: false,
   allowedDevOrigins: ["sellbino.jaydenlab.com", "*.jaydenlab.com"],
   reactCompiler: true,
   turbopack: {

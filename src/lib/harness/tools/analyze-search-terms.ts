@@ -5,7 +5,7 @@ import type { RegisteredTool } from './types';
 export const analyzeSearchTermsTool: RegisteredTool = {
   name: 'analyze_search_terms',
   description:
-    '分析亚马逊近 30 天广告搜索词报表（Search Term Report），精准定位「高花费但 0 出单的烧钱无效词」（建议否定）与「高转化出单核心词」（建议扩量）。不传 campaignFilter 返回全店 Top 烧钱词与高转化词；当需要针对某个高 ACOS SKU 对应的具体广告活动下钻排查烧钱词时，可传入该活动名/活动 ID 作为 campaignFilter 精准过滤。',
+    '查看近 30 天搜索词高花费及出单样本。过滤会模糊匹配活动 ID、活动名或搜索词，须核对行内 ID、销量、订单与相关性。零销售额不等于零订单，榜单里没有不代表不存在。',
   riskLevel: 'safe_read',
   uiComponent: 'search_terms_analysis',
   parameters: z.object({
@@ -58,6 +58,7 @@ export const analyzeSearchTermsTool: RegisteredTool = {
     return {
       connectorMode: connector.mode,
       status: 'ready',
+      isStale: res.isStale,
       window: `${r.startDate} ~ ${r.endDate}`,
       totalRows: r.totalRows,
       filteredBy: campaignFilter || undefined,

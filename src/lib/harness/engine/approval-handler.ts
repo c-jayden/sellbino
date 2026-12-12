@@ -15,15 +15,14 @@ import {
 import { getCurrentRagCredentials } from '@/lib/rag/context';
 import { ingestApprovalDecisionToKb } from '@/lib/rag/service';
 import type { HarnessGuardrails } from '../guardrails';
-import type { ApprovalDecisionItem, HarnessRequestPayload, ToolCallRecord } from '../protocol';
-import { consumeSuspendedRun, type SuspendedPendingApproval } from '../suspend-store';
+import type { HarnessRequestPayload, ToolCallRecord } from '../protocol';
+import { approvalBatchSchema, consumeSuspendedRun } from '../suspend-store';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
 import {
   buildExecutionNoticeForLlm,
-  buildValidatedExecutionArgs,
-  extractServerPendingMap,
   formatExistingExecutionLine,
   handleDemoApprovalBatch,
+  prepareApprovalDecisions,
 } from './approval-helpers';
 import { runRealLlmHarnessLoop } from './llm-loop';
 import { type EmitFn, sleep } from './types';
@@ -41,7 +40,12 @@ export async function handleApprovalBatchResume(
   guardrails: HarnessGuardrails,
   emit: EmitFn
 ) {
-  const batch = payload.approvalBatch!;
+  const parsed = approvalBatchSchema.safeParse(payload.approvalBatch);
+  if (!parsed.success) {
+    emit({ type: 'error', message: '审批数据不完整或存在重复项，请重新核对。' });
+    return;
+  }
+  const batch = parsed.data;
   const check = guardrails.beforeStep();
   if (!check.allowed) {
     emit({ type: 'guardrail_triggered', code: check.code!, reason: check.reason! });
@@ -49,19 +53,41 @@ export async function handleApprovalBatchResume(
   }
 
   const reqUser = getCurrentRequestUser();
+  if (reqUser && reqUser.role !== 'demo' && !reqUser.canApproveActions) {
+    emit({ type: 'error', message: '当前账号只能查看，不能批准或拒绝变更。' });
+    return;
+  }
   // 演示剧本没有服务端断点。真实提案不能因为原模型下线就被当成演练。
-  if (!reqUser || reqUser.role === 'demo' || batch.resumeToken.startsWith('demo-')) {
+  if (batch.resumeToken.startsWith('demo-')) {
     await handleDemoApprovalBatch(batch.decisions, guardrails, emit);
     return;
   }
+  if (!reqUser || reqUser.role === 'demo') {
+    emit({ type: 'error', message: '请使用提案所属工作区的审批账号。' });
+    return;
+  }
 
-  if (payload.config.mode === 'demo' && batch.decisions.some((d) => d.approved)) {
-    emit({ type: 'error', message: '原模型不可用，未执行任何变更。请选用可用的模型并重新发起审批。' });
+  if ((payload.config.mode !== 'llm' || !payload.config.apiKey) && batch.decisions.some((d) => d.approved)) {
+    emit({ type: 'error', message: '原模型不可用，未执行任何变更。请先选择可用模型。', approvalPending: true });
     return;
   }
 
   const workspaceUserId = reqUser.workspaceUserId;
-  const suspended = await consumeSuspendedRun(batch.resumeToken, workspaceUserId);
+  let validPairs: ReturnType<typeof prepareApprovalDecisions> = [];
+  let validationError = '';
+  const suspended = await consumeSuspendedRun(batch.resumeToken, workspaceUserId, (state) => {
+    try {
+      validPairs = prepareApprovalDecisions(state, batch.decisions);
+      return true;
+    } catch (err) {
+      validationError = err instanceof Error ? err.message : '请核对审批参数。';
+      return false;
+    }
+  });
+  if (validationError) {
+    emit({ type: 'error', message: `整批未执行。${validationError}`, approvalPending: true });
+    return;
+  }
 
   if (!suspended?.approvalScope) {
     const existingExecs = await listApprovalExecutionsByToken(workspaceUserId, batch.resumeToken);
@@ -92,31 +118,13 @@ export async function handleApprovalBatchResume(
   }
 
   const { approvalScope } = suspended;
-  const serverPendingMap = extractServerPendingMap(suspended);
+  guardrails.restoreProgress(suspended);
+  if (suspended.totalTokens !== undefined) {
+    const { totalTokens, tokenBudget } = guardrails.getStats();
+    // 只同步断点进度，首次推理的用量已经入账。
+    emit({ type: 'token_usage', tokens: 0, totalTokens, tokenBudget });
+  }
   const stepIndex = (suspended.stepIndex ?? 0) + 1;
-
-  const validPairs: Array<{ decision: ApprovalDecisionItem; serverItem: SuspendedPendingApproval }> =
-    [];
-  const rejectedMismatchLines: string[] = [];
-
-  for (const decision of batch.decisions) {
-    const serverItem = serverPendingMap.get(decision.callId);
-    if (!serverItem || serverItem.toolName !== decision.toolName) {
-      rejectedMismatchLines.push(
-        `- ⚠️ **已拦截非法项** \`${decision.toolName}\`（\`${decision.callId}\` 与服务端挂起记录不匹配）`
-      );
-      continue;
-    }
-    validPairs.push({ decision, serverItem });
-  }
-
-  if (validPairs.length === 0) {
-    emit({
-      type: 'error',
-      message: '提交的审批项均与服务端待审批清单不匹配，已拦截全部写操作。',
-    });
-    return;
-  }
 
   const approvedCount = validPairs.filter((p) => p.decision.approved).length;
   const rejectedCount = validPairs.length - approvedCount;
@@ -152,15 +160,17 @@ export async function handleApprovalBatchResume(
     output: { type: 'text'; value: string };
   }> = [];
 
-  const summaryLines: string[] = [...rejectedMismatchLines];
+  const summaryLines: string[] = [];
   let appliedRealCount = 0;
+  let partialCount = 0;
+  let acceptedCount = 0;
+  let skippedCount = 0;
   let dryRunCount = 0;
   let notAppliedCount = 0;
   let unverifiedCount = 0;
 
-  for (const { decision, serverItem } of validPairs) {
+  for (const { decision, serverItem, safeArgs } of validPairs) {
     const toolDef = TOOL_REGISTRY[serverItem.toolName];
-    const safeArgs = buildValidatedExecutionArgs(serverItem, decision.modifiedArgs);
     const targetKey = extractApprovalTargetKey(serverItem.toolName, safeArgs);
 
     const claim = await claimApprovalCallExecution({
@@ -175,7 +185,9 @@ export async function handleApprovalBatchResume(
     });
 
     if (!claim.claimed) {
-      const existing = claim.existing;
+      skippedCount += 1;
+      // 模型可能在另一批次复用 callId，不能将其结果串到当前提案。
+      const existing = claim.existing?.resumeToken === batch.resumeToken ? claim.existing : null;
       batchToolResults.push({
         type: 'tool-result',
         toolCallId: serverItem.callId,
@@ -184,9 +196,9 @@ export async function handleApprovalBatchResume(
           type: 'text',
           value: JSON.stringify(
             existing?.result ?? {
-              status: existing?.executionStatus ?? 'ALREADY_CLAIMED',
+              status: existing?.executionStatus ?? 'SKIPPED_CALL_ID_CONFLICT',
               deduplicated: true,
-              message: '该审批调用此前已被领取处理，未重复执行写操作。',
+              message: '调用编号已被占用，本次未执行。请核对原始记录，不要推断本项已生效。',
             }
           ),
         },
@@ -194,7 +206,7 @@ export async function handleApprovalBatchResume(
       summaryLines.push(
         existing
           ? formatExistingExecutionLine(existing)
-          : `- ⏳ **重复提交已拦截** \`${serverItem.toolName}\`（callId: \`${serverItem.callId}\`）`
+          : `- **未执行** · ${targetKey}（调用编号冲突，请核对原始记录）`
       );
       continue;
     }
@@ -240,7 +252,9 @@ export async function handleApprovalBatchResume(
       uiComponent = execRes.uiComponent;
     } catch (err) {
       unverifiedCount += 1;
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = err instanceof Error && err.message.startsWith('店铺、授权或演练模式已变更')
+        ? err.message
+        : '未取得完整回执，请核对平台记录后再决定是否重试。';
       await finalizeApprovalCallExecution({
         callId: serverItem.callId,
         workspaceUserId,
@@ -268,6 +282,8 @@ export async function handleApprovalBatchResume(
     const classification = classifyToolExecutionResult(serverItem.toolName, result);
     if (classification.isDryRun) dryRunCount += 1;
     else if (classification.isNotApplied) notAppliedCount += 1;
+    else if (classification.isApplied && classification.executionStatus === 'PARTIALLY_APPLIED') partialCount += 1;
+    else if (classification.isApplied && classification.executionStatus === 'ACCEPTED_BY_SP_API') acceptedCount += 1;
     else if (classification.isApplied) appliedRealCount += 1;
     else unverifiedCount += 1;
 
@@ -279,8 +295,6 @@ export async function handleApprovalBatchResume(
       result,
     });
 
-    const total = guardrails.recordTokens(160);
-    emit({ type: 'token_usage', tokens: 160, totalTokens: total });
     emit({
       type: 'tool_result',
       stepIndex,
@@ -350,22 +364,51 @@ export async function handleApprovalBatchResume(
     summaryLines.push(`- **${classification.summaryPrefix}** · ${targetKey}`);
   }
 
-  if (suspended.mode === 'llm' && payload.config.apiKey) {
+  const { currentStep, maxSteps, totalTokens, tokenBudget } = guardrails.getStats();
+  let summaryNotice = '';
+  if (suspended.mode === 'llm' && suspended.totalTokens !== undefined && payload.config.apiKey && currentStep < maxSteps && totalTokens < tokenBudget) {
+    const submitted = new Map(validPairs.map(({ serverItem, safeArgs }) => [serverItem.callId, safeArgs]));
     const nextMessages = [
       ...suspended.messages,
-      { role: 'assistant' as const, content: suspended.pendingAssistantParts },
+      {
+        role: 'assistant' as const,
+        content: suspended.pendingAssistantParts.map((part) =>
+          part.type === 'tool-call' && submitted.has(part.toolCallId)
+            ? { ...part, input: submitted.get(part.toolCallId)! }
+            : part
+        ),
+      },
       {
         role: 'tool' as const,
         content: [...suspended.completedToolResults, ...batchToolResults],
       },
     ];
 
-    await runRealLlmHarnessLoop(payload, guardrails, emit, nextMessages, suspended.stepIndex);
-    return;
+    // 变更已经执行。仅汇总模型失败时，不能让用户误以为提交失败而再次操作。
+    let reported = false;
+    try {
+      await runRealLlmHarnessLoop(payload, guardrails, (event) => {
+        if (event.type === 'error') return;
+        if (event.type === 'guardrail_triggered') {
+          summaryNotice = '已达到推理限制，以下为系统执行回执。';
+          return;
+        }
+        if (event.type === 'run_completed' && !event.finalMessage.trim()) return;
+        if (event.type === 'run_completed' || event.type === 'approvals_required') reported = true;
+        emit(event);
+      }, nextMessages, suspended.stepIndex);
+    } catch {
+      // 不透传上游请求异常；以下直接使用逐项回执。
+    }
+    if (reported) return;
+    summaryNotice ||= '模型未能生成总结，以下为系统执行回执。请先核对状态，避免重复操作。';
   }
 
   const summaryNotes: string[] = [];
   if (appliedRealCount > 0) summaryNotes.push(`实际提交 ${appliedRealCount} 项`);
+  if (partialCount > 0) summaryNotes.push(`部分提交 ${partialCount} 项，请逐项核对`);
+  if (acceptedCount > 0) summaryNotes.push(`异步受理 ${acceptedCount} 项，生效待核实`);
+  if (skippedCount > 0) summaryNotes.push(`已跳过 ${skippedCount} 项`);
   if (notAppliedCount > 0) summaryNotes.push(`未执行/上游失败 ${notAppliedCount} 项`);
   if (dryRunCount > 0) summaryNotes.push(`仅演练校验 ${dryRunCount} 项（未写入亚马逊）`);
   if (unverifiedCount > 0) summaryNotes.push(`状态待确认 ${unverifiedCount} 项`);
@@ -374,7 +417,7 @@ export async function handleApprovalBatchResume(
       ? `本次审批处理完成：${summaryNotes.join('，')}。`
       : '本次审批队列已全部拒绝，未对任何广告或商品做修改。';
 
-  const finalMessage = `### 审批结果\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
+  const finalMessage = ['### 审批结果', summaryNotice, summaryLines.join('\n'), footerNote].filter(Boolean).join('\n\n');
   emit({ type: 'text_delta', delta: finalMessage });
   emit({
     type: 'run_completed',

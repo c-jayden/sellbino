@@ -8,7 +8,7 @@ import { getWorkspaceFeedbackSummary, type WorkspaceFeedbackSummary } from './fe
  * - 数据 100% 留存在当前实例的私有 D1 数据库中，仅主账号可见。
  */
 
-export type UsageEventType = 'chat_turn' | 'tool_call' | 'approval_approved' | 'approval_rejected';
+export type UsageEventType = 'chat_turn' | 'model_tokens' | 'tool_call' | 'approval_approved' | 'approval_rejected';
 export type UsageRange = '7d' | '30d' | 'all';
 
 export interface UsageFeatureRankItem {
@@ -235,6 +235,9 @@ export async function getWorkspaceUsageOverview(
       chatTurns += 1;
       totalTokens += Number(ev.value_num ?? 0);
       if (member) member.chatTurns += 1;
+    } else if (ev.event_type === 'model_tokens') {
+      // 旧 chat_turn 已含用量。审批续跑等仅增加 Token，不增加对话轮数。
+      totalTokens += Number(ev.value_num ?? 0);
     } else if (ev.event_type === 'tool_call') {
       toolCallsCount += 1;
       if (member) member.toolCalls += 1;

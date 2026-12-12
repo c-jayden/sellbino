@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertOctagon, CheckCircle2, Code, Eye } from 'lucide-react';
+import { AlertOctagon, Code, Eye } from 'lucide-react';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { CodeBlock, CodeBlockContent } from './ui/code-block';
@@ -15,29 +15,29 @@ const SANDBOX_DESIGN_TOKENS_CSS = `<style id="sellbino-host-tokens">
   :root, [data-theme="light"] {
     color-scheme: light;
     --sb-bg: #f5f6f8;
-    --sb-text: #17191f;
-    --sb-text-muted: #525866;
-    --sb-text-subtle: #6e7687;
-    --sb-accent: #3B66D4;
+    --sb-text: #121623;
+    --sb-text-muted: #50596b;
+    --sb-text-subtle: #626c80;
+    --sb-accent: #264ee5;
     --sb-accent-soft: rgba(59, 102, 212, 0.09);
     --sb-card-bg: #ffffff;
     --sb-card-border: rgba(23, 25, 31, 0.08);
     --sb-divider: rgba(23, 25, 31, 0.07);
-    --sb-danger: #bf3f49;
-    --sb-warn: #9c6b1e;
-    --sb-success: #2c7a5b;
+    --sb-danger: #b12f40;
+    --sb-warn: #8a5a14;
+    --sb-success: #206e51;
   }
   [data-theme="dark"] {
     color-scheme: dark;
-    --sb-bg: #0f0f10;
-    --sb-text: #ededed;
-    --sb-text-muted: #a1a1a6;
-    --sb-text-subtle: #82828a;
-    --sb-accent: #5B86F0;
-    --sb-accent-soft: rgba(91, 134, 240, 0.14);
-    --sb-card-bg: #1b1b1e;
-    --sb-card-border: rgba(237, 237, 237, 0.08);
-    --sb-divider: rgba(237, 237, 237, 0.07);
+    --sb-bg: #0b0c0e;
+    --sb-text: #d9dce2;
+    --sb-text-muted: #a1a7b1;
+    --sb-text-subtle: #9097a3;
+    --sb-accent: #8da7fc;
+    --sb-accent-soft: rgba(116, 150, 250, 0.12);
+    --sb-card-bg: #191b1f;
+    --sb-card-border: rgba(222, 226, 236, 0.06);
+    --sb-divider: rgba(222, 226, 236, 0.055);
     --sb-danger: #d97a82;
     --sb-warn: #d4a962;
     --sb-success: #5fb88f;
@@ -89,7 +89,8 @@ export function SandboxPreview({
 
   const instrumentedSrcDoc = useMemo(() => {
     if (!artifact) return '';
-    const probeScript = `${SANDBOX_DESIGN_TOKENS_CSS}<script>
+    const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`;
+    const probeScript = `${policy}${SANDBOX_DESIGN_TOKENS_CSS}<script>
       (function() {
         document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)});
         window.addEventListener('message', function(ev) {
@@ -114,20 +115,23 @@ export function SandboxPreview({
       })();
     </script>`;
 
-    if (artifact.code.includes('<head>')) {
-      return artifact.code.replace('<head>', `<head>${probeScript}`);
-    }
-    return `${probeScript}${artifact.code}`;
+    // 保留标准文档模式，并在任何模型生成的资源之前安装策略与探针。
+    const source = artifact.code.replace(/^\s*<!doctype\s+html>\s*/i, '');
+    const head = /^<html\b[^>]*>\s*<head\b[^>]*>/i;
+    return '<!doctype html>' + (head.test(source)
+      ? source.replace(head, (start) => start + probeScript)
+      : probeScript + source);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact]);
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
-      if (!artifact) return;
+      if (!artifact || !iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const data = event.data;
       if (
         data &&
         data.type === 'SELLBINO_SANDBOX_ERROR' &&
+        typeof data.error === 'string' && data.error.trim() &&
         data.artifactId === artifact.id &&
         data.version === artifact.version
       ) {
@@ -157,15 +161,12 @@ export function SandboxPreview({
 
   return (
     <Tabs defaultValue="preview" className="h-full min-h-0 gap-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+        <div className="flex min-w-0 flex-1 basis-44 items-center gap-1.5">
           <span className="truncate text-sm font-medium" title={artifact.title}>{artifact.title}</span>
-          <Badge variant="secondary">v{artifact.version}</Badge>
-          {artifact.healAttempts > 0 && (
-            <Badge variant="outline">
-              <CheckCircle2 data-icon="inline-start" />已修复 {artifact.healAttempts} 次
-            </Badge>
-          )}
+          <Badge variant="secondary" title={artifact.healAttempts ? `已尝试修复 ${artifact.healAttempts} 次` : undefined}>
+            v{artifact.version}
+          </Badge>
         </div>
         <TabsList aria-label="沙盒视图">
           <TabsTrigger value="preview"><Eye data-icon="inline-start" />预览</TabsTrigger>

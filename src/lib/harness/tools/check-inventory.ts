@@ -9,12 +9,12 @@ export const checkInventoryRiskTool: RegisteredTool = {
   riskLevel: 'safe_read',
   uiComponent: 'inventory_alert',
   parameters: z.object({
-    warningThresholdDays: z.number().default(14).describe('断货预警天数阈值，默认 14 天'),
+    warningThresholdDays: z.number().int().min(1).max(180).default(14).describe('断货预警天数阈值，默认 14 天'),
   }),
   execute: async (rawArgs) => {
     const { warningThresholdDays = 14 } = rawArgs as { warningThresholdDays?: number };
     const connector = await getAmazonConnector();
-    const { records, inventoryNotes } = await connector.fetchSkuSnapshot();
+    const { records, inventoryNotes, salesStale } = await connector.fetchSkuSnapshot();
     const all = records.map(computeSkuMetrics);
     const risky = all
       .filter((item) => item.lifecycleStage !== 'clearance' && item.daysOfSupply <= warningThresholdDays + 7)
@@ -34,6 +34,8 @@ export const checkInventoryRiskTool: RegisteredTool = {
       }));
 
     return {
+      connectorMode: connector.mode,
+      salesStale,
       coverageNotes: inventoryNotes,
       thresholdDays: warningThresholdDays,
       atRiskCount: risky.length,

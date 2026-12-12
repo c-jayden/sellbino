@@ -1,15 +1,16 @@
 'use client';
 
 import React from 'react';
+import type { HarnessSessionRecord } from '@/hooks/useHarnessSession';
 import {
+  Calculator,
+  FilePenLine,
   FilePlus2,
+  Megaphone,
   Minimize2,
-  Package,
   Search,
   TrendingUp,
   Truck,
-  Wand2,
-  Zap,
 } from 'lucide-react';
 
 export interface QuickPromptItem {
@@ -37,73 +38,73 @@ export interface SlashCommandItem {
 export const SLASH_COMMANDS: SlashCommandItem[] = [
   {
     command: '/check',
-    label: '店铺每日早检',
-    desc: '盘点近 30 天销量、断货风险与广告健康度',
+    label: '店铺早检',
+    desc: '看近 30 天的销售、广告花费和断货风险',
     keywords: ['check', '早检', '巡检', '大盘', '库存', '销量'],
     kind: 'prompt',
     prompt:
-      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
+      '做一次店铺早检。近 30 天销售怎么样？哪些商品有断货风险？哪些广告搜索词值得调整？',
     icon: <TrendingUp className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/search-terms',
     label: '广告搜索词诊断',
-    desc: '定位烧钱 0 出单否定词与高转化核心词',
+    desc: '找出花钱没出单的词和转化率高的词',
     keywords: ['search', 'terms', '搜索词', '否定词', '烧钱', '广告词'],
     kind: 'prompt',
-    prompt: '帮我分析一下近 30 天哪些广告搜索词在烧钱不出单，哪些词转化最好。',
+    prompt: '近 30 天，哪些广告搜索词花了钱没出单？哪些词转化最好？',
     icon: <Search className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/inbound',
     label: '在途货件追踪',
-    desc: '查询 FBA 在途货件物流节点、预计送达窗与接收件数',
+    desc: '查预计送达时间和已接收件数',
     keywords: ['inbound', '货件', '在途', '入仓', '物流', '补货'],
     kind: 'prompt',
-    prompt: '帮我查一下目前全部在途货件的入仓进度。',
+    prompt: '查一下所有在途货件的入仓进度。',
     icon: <Truck className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/ads',
     label: '在投广告排查',
-    desc: '查看在投广告绑定的 ASIN/SKU 与预算健康度',
+    desc: '核对推广商品和预算分配',
     keywords: ['ads', '广告', '活动', '预算', 'acos'],
     kind: 'prompt',
     prompt:
-      '帮我查一下目前正在投放中（ENABLED）的广告活动分别绑了哪些商品（ASIN/SKU），哪些活动值得加预算、哪些需要温和控速或优化。',
-    icon: <Package className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
+      '在投广告活动分别关联了哪些商品（ASIN/SKU）？哪些活动可以加预算，哪些该减少投放或优化？',
+    icon: <Megaphone className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/listing',
-    label: '原创 Listing 优化',
-    desc: '调研类目高频词根，避开竞品商标生成合规文案',
+    label: 'Listing 优化',
+    desc: '参考类目高频词，改写标题和卖点',
     keywords: ['listing', '文案', '词根', '标题', '五点'],
     kind: 'prompt',
     prompt:
-      '帮我调研类目高频词，避开竞品品牌词，为核心 SKU 撰写 Listing 标题和卖点并提交审批。',
-    icon: <Wand2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
+      '请先和我确认要优化的 SKU 和商品卖点，再参考类目高频词改写 Listing 标题和卖点，避开竞品品牌词，提交审批。',
+    icon: <FilePenLine className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/sim',
     label: '调价利润推演',
-    desc: '在隔离沙盒中实时模拟 CPC 竞价与转化率对利润的影响',
+    desc: '试算竞价和转化率变化后的利润',
     keywords: ['sim', '模拟', '沙盒', '利润', '调价', '推演'],
     kind: 'prompt',
-    prompt: '请帮我生成一个交互式的广告调价利润模拟器，在隔离沙盒里实时推演。',
-    icon: <Zap className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
+    prompt: '在沙盒里生成广告调价模拟器，让我试算不同竞价和转化率下的利润。',
+    icon: <Calculator className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/compact',
     label: '优化上下文',
-    desc: '提炼历史对话核心锚点，释放 Token 预算',
+    desc: '保留对话要点，为后续提问腾出空间',
     keywords: ['compact', '优化', '压缩', '上下文', 'token'],
     kind: 'compact',
     icon: <Minimize2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
     command: '/new',
-    label: '新建空白会话',
-    desc: '开启一段全新的运营对话',
+    label: '新建会话',
+    desc: '另起一段对话',
     keywords: ['new', '新建', '新对话', '清空'],
     kind: 'new_session',
     icon: <FilePlus2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
@@ -133,26 +134,33 @@ function shortcut(command: string, label: string, desc: string, icon: typeof Sea
   return { label, desc, prompt, icon };
 }
 
-const storeCheck = shortcut('/check', '开始店铺早检', '查看近 30 天销售、广告花费和库存风险', TrendingUp);
-const search = shortcut('/search-terms', '广告搜索词', '找出高花费零出单词和高转化词', Search);
-const inbound = shortcut('/inbound', 'FBA 在途货件', '核对预计送达时间和入仓数量', Truck);
-const listing = shortcut('/listing', 'Listing 优化', '参考同类商品，优化标题和卖点', Wand2);
-const simulator = shortcut('/sim', '调价利润推演', '调整竞价和转化率，估算利润变化', Zap);
+const storeCheck = shortcut('/check', '开始店铺早检', '回顾近 30 天的销售，排查低效广告和断货风险。', TrendingUp);
+const search = shortcut('/search-terms', '广告搜索词', '找出花费高却没出单的词，筛选高转化词', Search);
+const inbound = shortcut('/inbound', '在途货件', '查看 FBA 货件的预计送达时间和入仓进度', Truck);
+const listing = shortcut('/listing', 'Listing 优化', '参考同类商品，优化标题和卖点', FilePenLine);
+const simulator = shortcut('/sim', '利润试算', '估算广告调价后的利润变化', Calculator);
 
 export const LIVE_QUICK_PROMPTS: QuickPromptItem[] = [
   storeCheck, search, inbound,
-  shortcut('/ads', '在投广告', '核对广告活动关联的商品和预算分配', Package),
+  shortcut('/ads', '在投广告', '核对广告活动关联的商品和预算分配', Megaphone),
   listing, simulator,
 ];
 
 export const DEMO_QUICK_PROMPTS: QuickPromptItem[] = [
   storeCheck, search, inbound, listing,
-  { ...simulator, label: '沙盒自动修复', desc: '观察利润模拟器如何从运行错误中恢复', technical: true },
+  { ...simulator, label: '沙盒自动修复', desc: '查看利润模拟器出错后的修复过程', technical: true },
   {
-    label: '循环拦截',
+    label: '拦截重复调用',
     desc: '查看重复调用如何被及时中止',
-    prompt: '请演示当大模型陷入重复调用死循环时，Harness Guardrail 护栏如何触发熔断。',
+    prompt: '请演示如何识别并中止工具调用死循环。',
     icon: Minimize2,
     technical: true,
   },
 ];
+
+// 已知快捷任务显示短标题。仅匹配系统自动截取的首问，不覆盖自定义名称。
+export function sessionDisplayTitle(session: HarnessSessionRecord): string {
+  const first = session.messages[0];
+  if (first?.role !== 'user' || session.title !== first.content.slice(0, 18)) return session.title;
+  return SLASH_COMMANDS.find((item) => item.prompt === first.content)?.label ?? session.title;
+}

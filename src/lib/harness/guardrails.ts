@@ -23,8 +23,8 @@ export interface GuardrailCheckResult {
 }
 
 export class HarnessGuardrails {
-  private readonly maxSteps: number;
-  private readonly tokenBudget: number;
+  private maxSteps: number;
+  private tokenBudget: number;
   private readonly maxRepeatedCalls: number;
 
   private currentStep = 0;
@@ -62,7 +62,12 @@ export class HarnessGuardrails {
 
   /** 调用工具前的重复死循环检测（基于 toolName + 规范化 args 签名） */
   beforeToolCall(toolName: string, args: Record<string, unknown>): GuardrailCheckResult {
-    const signature = `${toolName}:${JSON.stringify(args, Object.keys(args).sort())}`;
+    // 递归排列对象键，保留数组顺序和嵌套参数。
+    const signature = `${toolName}:${JSON.stringify(args, (_, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+        : value
+    )}`;
     const nextCount = (this.callSignatureCounts.get(signature) ?? 0) + 1;
     this.callSignatureCounts.set(signature, nextCount);
 
@@ -70,7 +75,7 @@ export class HarnessGuardrails {
       return {
         allowed: false,
         code: 'LOOP_DETECTED',
-        reason: `检测到重复调用死循环：工具 "${toolName}" 使用相同参数已被连续调用 ${nextCount} 次，Harness 已自动熔断。`,
+        reason: `检测到重复调用死循环：工具 "${toolName}" 使用相同参数在本次任务中已调用 ${nextCount} 次，Harness 已自动熔断。`,
       };
     }
 
@@ -83,15 +88,16 @@ export class HarnessGuardrails {
     return this.totalTokens;
   }
 
-  /** 判断当前单轮累计 Token 是否接近或达到预算阈值（默认 85%），用于触发运行中途自动上下文压缩 */
-  isTokenBudgetNearFull(ratio = 0.85): boolean {
-    return this.totalTokens >= Math.floor(this.tokenBudget * ratio);
+  /** 续跑不补发预算。审批期间即使改了模型，也取两次配置中更严格的限制。 */
+  restoreProgress(state: { stepIndex: number; totalTokens?: number; tokenBudget?: number; maxSteps?: number }) {
+    if (state.maxSteps !== undefined) this.maxSteps = Math.min(this.maxSteps, state.maxSteps);
+    if (state.tokenBudget !== undefined) this.tokenBudget = Math.min(this.tokenBudget, state.tokenBudget);
+    this.currentStep = Math.max(this.currentStep, state.stepIndex);
+    this.totalTokens = Math.max(this.totalTokens, state.totalTokens ?? 0);
   }
 
-  /** 中途自动语义压缩完成后，将预算水位重置为压缩后的紧凑上下文估算值 */
-  resetTokens(nextTokens: number): number {
-    this.totalTokens = Math.max(0, Math.round(nextTokens));
-    return this.totalTokens;
+  get remainingTokens() {
+    return Math.max(0, this.tokenBudget - this.totalTokens);
   }
 
   getStats() {

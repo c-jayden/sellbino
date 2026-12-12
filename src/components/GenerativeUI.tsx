@@ -17,19 +17,19 @@ import { NegativeKeywordsCard, NegativeKeywordsResult } from './generative/Negat
 import { SearchTermsCard, SearchTermsResult } from './generative/SearchTermsCard';
 
 const TOOL_LOADING_LABELS: Record<string, string> = {
-  diagnose_store_metrics: '正在诊断全店销量、转化率与广告归因...',
-  check_inventory_risk: '正在排查 FBA 库存与断货风险...',
-  check_inbound_shipments: '正在查询 FBA 在途货件与预计送达时间...',
-  analyze_search_terms: '正在分析近 30 天广告搜索词与烧钱词...',
-  list_ad_campaigns: '正在拉取广告活动列表与日预算...',
-  list_campaign_product_ads: '正在查询在投广告绑定的商品 (ASIN/SKU)...',
-  research_competitor_keywords: '正在调研类目竞品词根与商标合规...',
-  search_knowledge: '正在混合检索运营 SOP 与历史复盘知识库...',
-  mutate_ad_campaign: '正在提交广告调整方案...',
-  add_negative_keywords: '正在提交广告否定词方案...',
-  propose_listing_update: '正在校验并生成原创 Listing 方案...',
-  render_custom_dashboard: '正在生成交互式数据看板...',
-  rename_current_session: '正在更新会话标题...',
+  diagnose_store_metrics: '正在诊断全店销量、转化率与广告归因…',
+  check_inventory_risk: '正在排查 FBA 库存与断货风险…',
+  check_inbound_shipments: '正在查询 FBA 在途货件与预计送达时间…',
+  analyze_search_terms: '正在分析近 30 天广告搜索词的花费与转化…',
+  list_ad_campaigns: '正在拉取广告活动列表与日预算…',
+  list_campaign_product_ads: '正在核对在投广告关联的商品（ASIN / SKU）…',
+  research_competitor_keywords: '正在调研类目竞品词根与商标合规…',
+  search_knowledge: '正在混合检索运营 SOP 与历史复盘知识库…',
+  mutate_ad_campaign: '正在提交广告调整方案…',
+  add_negative_keywords: '正在提交广告否定词方案…',
+  propose_listing_update: '正在校验并生成原创 Listing 方案…',
+  render_custom_dashboard: '正在生成交互式数据看板…',
+  rename_current_session: '正在更新会话标题…',
 };
 
 interface GenerativeUIRendererProps {
@@ -54,9 +54,9 @@ export function GenerativeUIRenderer({
         </TraceLine>
         {!failed && call.uiComponent && (
           <div className="hidden grid-cols-3 gap-2 sm:grid" aria-hidden>
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
+            <Skeleton className="h-8" />
+            <Skeleton className="h-8" />
+            <Skeleton className="h-8" />
           </div>
         )}
       </Trace>
@@ -105,7 +105,7 @@ export function GenerativeUIRenderer({
         </ItemContent>
         {onOpenSandbox && (
           <ItemActions>
-            <Button type="button" onClick={onOpenSandbox} className="min-h-11 sm:min-h-8">查看沙盒</Button>
+            <Button type="button" onClick={onOpenSandbox} className="min-h-11 sm:min-h-9">查看沙盒</Button>
           </ItemActions>
         )}
       </Item>

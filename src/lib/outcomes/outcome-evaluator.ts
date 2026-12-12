@@ -91,11 +91,12 @@ export async function recordApprovalDecisionOutcome(params: {
       ? (resObj.before as { bid?: number; dailyBudget?: number; status?: string; adGroupIds?: string[] })
       : undefined;
 
-  let baseline: DecisionMetricSnapshot | null = null;
+  // 演练、失败、待核实同样会进入历史检索。只记录所属站点，不构造可比指标。
+  const settings = await getEffectiveAmazonSettings(params.workspaceUserId, 'user');
+  const scope = amazonReportScope(verifiedAmazonConfig(settings));
+  const sameSite = !params.approvalScope || params.approvalScope === amazonApprovalScope(settings);
+  let baseline: DecisionMetricSnapshot = { capturedAt: Date.now(), metricScope: 'unmatched' };
   if (classification.isApplied) {
-    const settings = await getEffectiveAmazonSettings(params.workspaceUserId, 'user');
-    const scope = amazonReportScope(verifiedAmazonConfig(settings));
-    const sameSite = !params.approvalScope || params.approvalScope === amazonApprovalScope(settings);
     const [adsEntry, spEntry] = await Promise.all([
       sameSite ? getAdsMetricsCacheEntry(params.workspaceUserId, scope) : null,
       sameSite ? getSpSalesTrafficCacheEntry(params.workspaceUserId, scope) : null,
@@ -112,12 +113,12 @@ export async function recordApprovalDecisionOutcome(params: {
       asin: resolvedAsin,
       beforeMeta: beforeObj,
     });
-    if (sameSite) baseline.reportScope = scope;
   }
+  if (sameSite) baseline.reportScope = scope;
 
   const now = Date.now();
   const hasMatchedBaseline =
-    baseline?.metricScope === 'campaign' || baseline?.metricScope === 'sku';
+    baseline.metricScope === 'campaign' || baseline.metricScope === 'sku';
 
   const outcomeStatus: DecisionOutcomeStatus = classification.isApplied
     ? hasMatchedBaseline

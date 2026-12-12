@@ -15,8 +15,8 @@ export async function runSearchTermsDemo(guardrails: HarnessGuardrails, emit: Em
   emit({
     type: 'thought',
     stepIndex: 1,
-    title: 'Step 1/1 · 读取近 30 天广告搜索词报表并聚合烧钱无效词',
-    content: '调用 analyze_search_terms 从 SWR 缓存读取近 30 天 Search Term Report，识别高花费 0 出单词与高转化核心词。',
+    title: '分析广告搜索词',
+    content: '从 30 天报表中筛选花费高却未出单的词，以及转化表现好的词。',
   });
   await sleep(300);
 
@@ -39,9 +39,8 @@ export async function runSearchTermsDemo(guardrails: HarnessGuardrails, emit: Em
   emit({ type: 'tool_result', stepIndex: 1, callId, result, durationMs, uiComponent });
 
   const msg =
-    `### 近 30 天广告搜索词诊断结论\n\n` +
-    `- **高花费 0 出单烧钱词（建议精准否定）**：\`gaming mouse wireless rgb\`（花费 **$86.40** / 48 点击 / 0 单）与 \`cheap usb mouse\`（花费 **$54.20** / 36 点击 / 0 单），合计浪费 **$140.60** 预算，可直接点击上方卡片右上角「复制否定词」批量添加至否定列表。\n` +
-    `- **高转化核心词（建议单独扩量）**：\`ergonomic vertical mouse silent\` 带来 **$680.00** 归因销售额（17 单，ACOS 仅 **17.7%**），建议单独拆分精准匹配广告组重点投放。`;
+    `**两个搜索词合计花费 $140.60，未带来订单。** 先核对搜索意图，再决定是否加入精准否定词列表。点击“复制否定词”仅复制词表。\n\n` +
+    `**值得单独测试** · \`ergonomic vertical mouse silent\` 带来 17 单，归因销售额 $680.00，ACOS 为 17.7%。`;
 
   emit({ type: 'text_delta', delta: msg });
   emit({
@@ -49,9 +48,9 @@ export async function runSearchTermsDemo(guardrails: HarnessGuardrails, emit: Em
     finalMessage: msg,
     totalTokens: total,
     followups: [
-      '帮我查一下目前全部在途货件的入仓进度',
-      '帮我做今天的店铺早检',
-      '请帮我生成一个交互式的广告调价利润模拟器',
+      '查看在途货件',
+      '运行店铺早检',
+      '打开调价利润模拟器',
     ],
   });
 }
@@ -67,8 +66,8 @@ export async function runInboundShipmentsDemo(guardrails: HarnessGuardrails, emi
   emit({
     type: 'thought',
     stepIndex: 1,
-    title: 'Step 1/1 · 并行拉取 SP-API 在途货件明细与 v2024 预计送达时间窗',
-    content: '调用 check_inbound_shipments 获取全部活跃 FBA 货件的物流节点、目的仓、预计送达日期及 SKU 接收进度。',
+    title: '核对在途货件',
+    content: '查看 FBA 货件的当前状态、目的仓、预计送达日期和接收进度。',
   });
   await sleep(320);
 
@@ -91,10 +90,8 @@ export async function runInboundShipmentsDemo(guardrails: HarnessGuardrails, emi
   emit({ type: 'tool_result', stepIndex: 1, callId, result, durationMs, uiComponent });
 
   const msg =
-    `### FBA 在途货件入仓跟进摘要\n\n` +
-    `- **\`FBA18MOCK001\`（目的仓 ONT8 · 正在拆箱接收上架）**：\`SB-ERG-MOUSE-01\` 已接收 **240 / 600 件**（40%），预计 \`11/25~11/29\` 完成全部入仓，断货风险可控。\n` +
-    `- **\`FBA18MOCK002\`（目的仓 LAX9 · 运输中）**：\`SB-DESK-MAT-03\` 在途 **300 件**，预计送达时间窗 \`12/05~12/11\`。\n` +
-    `- **特别提醒**：当前高危断货 SKU \`SB-USB-HUB-02\` **无任何在途货件**，建议立即安排空运补货并控制广告预算。`;
+    `**优先核对扩展坞的补货计划。** \`SB-USB-HUB-02\` 有断货风险，但未查到在途货件。\n\n` +
+    `鼠标已接收 240 / 600 件（40%），另有 300 件桌垫正在运往 LAX9。`;
 
   emit({ type: 'text_delta', delta: msg });
   emit({
@@ -102,9 +99,9 @@ export async function runInboundShipmentsDemo(guardrails: HarnessGuardrails, emi
     finalMessage: msg,
     totalTokens: total,
     followups: [
-      '帮我分析一下近 30 天哪些广告搜索词在烧钱不出单',
-      '帮我做今天的店铺早检',
-      '帮我调研竞品高频词根并生成原创 Listing 优化提案',
+      '排查高花费零出单的搜索词',
+      '运行店铺早检',
+      '优化 Listing 标题和卖点',
     ],
   });
 }
@@ -122,21 +119,21 @@ export async function runLoopGuardrailDemo(guardrails: HarnessGuardrails, emit: 
     });
     if (!loopCheck.allowed) {
       emit({ type: 'guardrail_triggered', code: loopCheck.code!, reason: loopCheck.reason! });
-      const msg = `🛡️ **Harness 安全护栏已介入熔断**\n\n${loopCheck.reason}`;
+      const msg = `**已停止重复调用**\n\n${loopCheck.reason}`;
       emit({ type: 'text_delta', delta: msg });
       emit({
         type: 'run_completed',
         finalMessage: msg,
         totalTokens: guardrails.getStats().totalTokens,
-        followups: ['帮我做今天的店铺早检', '帮我生成一个交互式的广告调价利润模拟器'],
+        followups: ['运行店铺早检', '打开调价利润模拟器'],
       });
       return;
     }
     emit({
       type: 'thought',
       stepIndex: i,
-      title: `第 ${i} 次尝试拉取相同指标（模拟模型未收敛）`,
-      content: '正在以完全相同的参数调用 diagnose_store_metrics...',
+      title: `第 ${i} 次读取相同指标`,
+      content: '使用相同参数再次调用店铺经营诊断工具。',
     });
     const callId = `loop-${i}-${Date.now()}`;
     emit({
@@ -172,8 +169,8 @@ export async function runAdProductMappingDemo(guardrails: HarnessGuardrails, emi
   emit({
     type: 'thought',
     stepIndex: 1,
-    title: 'Step 1/1 · 批量拉取在投广告活动与商品 ASIN/SKU 映射',
-    content: '一次批量调用 list_ad_campaigns 与 list_campaign_product_ads，杜绝 N+1 逐条循环查询。',
+    title: '核对广告关联的商品',
+    content: '同时查询在投广告活动和投放商品，核对活动对应的 SKU 与 ASIN。',
   });
   await sleep(280);
 
@@ -226,16 +223,16 @@ export async function runAdProductMappingDemo(guardrails: HarnessGuardrails, emi
     .map((m) => `| ${m.campaignName} | \`${m.campaignId}\` | \`${m.sku}\` | \`${m.asin}\` | ${m.state} |`)
     .join('\n');
 
-  const msg = `### 在投广告活动与商品映射排查\n\n| 广告活动 | 活动 ID | 关联 SKU | ASIN | 状态 |\n| --- | --- | --- | --- | --- |\n${rows}\n\n建议优先复核高预算活动的 ACOS 表现，对临近断货的 SKU 及时控量。`;
+  const msg = `### 在投广告与关联商品\n\n| 广告活动 | 活动 ID | 关联 SKU | ASIN | 状态 |\n| --- | --- | --- | --- | --- |\n${rows}\n\n先核对高预算活动的 ACOS，再检查对应商品是否有足够库存。`;
   emit({ type: 'text_delta', delta: msg });
   emit({
     type: 'run_completed',
     finalMessage: msg,
     totalTokens: total,
     followups: [
-      '帮我做今天的店铺早检并生成批量调价与暂停审批提案',
-      '帮我生成一个交互式的广告调价利润模拟器',
-      '帮我调研竞品词根并优化 Listing',
+      '运行店铺早检',
+      '打开调价利润模拟器',
+      '优化 Listing 标题和卖点',
     ],
   });
 }

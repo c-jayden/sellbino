@@ -7,6 +7,9 @@
  * 3. Checkpoint 快照机制，支持任意步骤的时间旅行（Time-Travel）状态回滚。
  */
 
+// 旧配置缺少独立窗口时的保守默认值，不能由单次任务的用量上限推断。
+export const DEFAULT_CONTEXT_WINDOW = 60_000;
+
 export type ToolRiskLevel = 'safe_read' | 'require_approval';
 
 export type HarnessRunStatus =
@@ -60,6 +63,8 @@ export interface HarnessMessage {
   content: string;
   createdAt: number;
   toolCalls?: ToolCallRecord[];
+  /** 本次任务的服务端累计用量与原始上限。旧消息不从会话累计值推算。 */
+  runUsage?: { used: number; budget: number };
   /** 标记该条消息是否为沙盒报错触发的自愈消息 */
   isSelfHeal?: boolean;
   /** 标记该条用户消息是否为忙碌期间触发的合并引导消息 */
@@ -142,7 +147,7 @@ export type HarnessStreamEvent =
   | { type: 'text_delta'; delta: string }
   | { type: 'sandbox_artifact'; artifact: SandboxArtifact }
   | { type: 'session_renamed'; title: string }
-  | { type: 'token_usage'; tokens: number; totalTokens: number }
+  | { type: 'token_usage'; tokens: number; totalTokens: number; tokenBudget?: number }
   | {
       type: 'context_compacted';
       stepIndex: number;
@@ -150,9 +155,9 @@ export type HarnessStreamEvent =
       beforeTokens: number;
       afterTokens: number;
     }
-  | { type: 'guardrail_triggered'; reason: string; code: 'MAX_STEPS' | 'LOOP_DETECTED' | 'TOKEN_BUDGET' }
+  | { type: 'guardrail_triggered'; reason: string; code: 'MAX_STEPS' | 'LOOP_DETECTED' | 'TOKEN_BUDGET' | 'CONTEXT_WINDOW' }
   | { type: 'run_completed'; finalMessage: string; totalTokens: number; followups?: string[] }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; approvalPending?: boolean };
 
 /** 前端发往 /api/harness 的请求体 */
 export interface HarnessRequestPayload {
@@ -170,6 +175,7 @@ export interface HarnessRequestPayload {
   /** 沙盒运行时异常自愈上报 */
   sandboxErrorReport?: {
     artifactId: string;
+    title?: string;
     code: string;
     errorMessage: string;
     healAttempts: number;
@@ -180,6 +186,7 @@ export interface HarnessRequestPayload {
     mode: 'demo' | 'llm';
     maxSteps: number;
     tokenBudget: number;
+    contextWindow?: number;
     apiKey?: string;
     baseUrl?: string;
     model?: string;

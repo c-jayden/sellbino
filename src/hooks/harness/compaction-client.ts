@@ -60,13 +60,14 @@ export async function runSessionContextCompaction(params: RunSessionContextCompa
       ok?: boolean;
       summary?: string;
       compactedTokens?: number;
+      usageTokens?: number;
       error?: string;
     };
-    if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
-
-    const latestSess = getSession() ?? currentSess;
-    const afterTokens =
-      json.compactedTokens ?? Math.max(300, Math.round(latestSess.totalTokens * 0.2));
+    if (json.usageTokens) {
+      const used = json.usageTokens;
+      updateSession((s) => ({ ...s, totalTokens: s.totalTokens + used }));
+    }
+    if (!res.ok || !json.ok || !json.summary) throw new Error(json.error || `HTTP ${res.status}`);
     const boundaryMsg: HarnessMessage = {
       id: `cmp-${Date.now()}`,
       role: 'assistant',
@@ -79,7 +80,6 @@ export async function runSessionContextCompaction(params: RunSessionContextCompa
       (s) => ({
         ...s,
         messages: [...s.messages, boundaryMsg],
-        totalTokens: afterTokens,
         traces: [
           ...s.traces,
           {
@@ -88,9 +88,9 @@ export async function runSessionContextCompaction(params: RunSessionContextCompa
             type: 'thought',
             title:
               mode === 'auto'
-                ? '上下文达预算阈值，已自动语义压缩'
+                ? '上下文接近窗口上限，已自动精简'
                 : '手动触发上下文语义优化',
-            detail: `Token 水位已回落至 ${afterTokens.toLocaleString()}，后续对话基于精简锚点继续。`,
+            detail: `摘要约 ${json.compactedTokens?.toLocaleString() ?? "未知"} Tokens，后续对话将基于摘要继续。`,
             timestamp: Date.now(),
             status: 'success',
           },

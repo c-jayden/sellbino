@@ -41,12 +41,12 @@ export function StatusNotice({
   return (
     <Alert variant={type === 'err' ? 'destructive' : 'default'} role={type === 'err' ? 'alert' : 'status'} className={className}>
       {type === 'ok' ? <CheckCircle2 className="text-success" /> : type === 'err' ? <AlertTriangle /> : <Info />}
-      <AlertDescription className="min-w-0 break-words">
+      <AlertDescription className="min-w-0 wrap-anywhere">
         {text}
         {action && <div className="mt-2">{action}</div>}
       </AlertDescription>
-      <AlertAction>
-        <Button type="button" variant="ghost" size="icon-xs" onClick={onClose} aria-label="关闭提示">
+      <AlertAction className="max-sm:top-0 max-sm:right-0">
+        <Button type="button" variant="ghost" size="icon-xs" className="size-11 sm:size-7" onClick={onClose} aria-label="关闭提示">
           <X />
         </Button>
       </AlertAction>

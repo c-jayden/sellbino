@@ -3,9 +3,9 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'SellBino · 亚马逊智能运营工作台',
+  title: 'SellBino · 亚马逊店铺运营助手',
   description:
-    '直连亚马逊店铺库存、在途货件与广告数据的 AI 智能运营工作台，支持异常巡检、搜索词诊断、原创 Listing 优化与高危变更人工审批。',
+    '查看亚马逊店铺销售、广告和库存，追踪 FBA 货件，审核广告和 Listing 变更。',
 };
 
 /** 首屏防闪烁内联脚本：同步读取主题偏好，并在非本机公网域名下隐藏 Next.js 开发态左下角浮标 */
@@ -21,7 +21,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="antialiased sellbino-ambient selection:bg-[#3B66D4]/20">
+      <body className="antialiased sellbino-ambient selection:bg-ink/20">
         <TooltipProvider delay={350}>{children}</TooltipProvider>
       </body>
     </html>

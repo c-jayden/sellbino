@@ -117,10 +117,11 @@ export class LiveAmazonConnector implements AmazonConnector {
   }
 
   async fetchStoreAdsSummary30d() {
-    const { status, report } = await this.getCachedOrTriggerAdsMetrics30d();
+    const { status, report, isStale } = await this.getCachedOrTriggerAdsMetrics30d();
     if (status === 'ready' && report) {
       return {
         status: 'ready' as const,
+        isStale,
         totalAdSpend30d: report.totalAdSpend30d,
         totalAdSales30d: report.totalAdSales30d,
         totalAdSpend7d: report.totalAdSpend7d,
@@ -263,7 +264,7 @@ export class LiveAmazonConnector implements AmazonConnector {
     }
 
     if (!records.length) inventoryNotes.push('没有可核对的库存与销量记录');
-    return { records, inventoryNotes, adsNote };
+    return { records, inventoryNotes, adsNote, salesStale: traffic?.isStale, adsStale: ads.isStale };
   }
 
   async fetchSkuRecords(skuFilter?: string): Promise<AmazonSkuRecord[]> {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
+import type { SearchTermRow } from '../../db/reports-cache-db';
 import type { NegativeKeywordMatchType } from '../../amazon/types';
 import type { RegisteredTool } from './types';
 
@@ -12,11 +13,11 @@ import type { RegisteredTool } from './types';
 export const addNegativeKeywordsTool: RegisteredTool = {
   name: 'add_negative_keywords',
   description:
-    '向运营人员发起一条亚马逊 Sponsored Products 广告活动添加否定词的审批提案（用于封堵烧钱 0 出单的不相关废词）。默认使用精准否定（NEGATIVE_EXACT），单次最多 20 个词；严禁将高相关核心大词或已有出单的词加入否定列表。不会直接生效，会在前端弹出审批卡片等待运营勾选确认。',
+    '向运营人员发起一条亚马逊 Sponsored Products 广告活动添加否定词的审批提案（用于封堵烧钱 0 出单的不相关废词）。先调用 analyze_search_terms 取得同一广告活动的有效搜索词报表。默认使用精准否定（NEGATIVE_EXACT），单次最多 20 个词；严禁将高相关核心大词或已有出单的词加入否定列表。不会直接生效，会在前端弹出审批卡片等待运营勾选确认。',
   riskLevel: 'require_approval',
   uiComponent: 'negative_keywords_receipt',
   parameters: z.object({
-    campaignId: z.string().min(1).describe('目标广告活动 ID'),
+    campaignId: z.string().trim().min(1).describe('目标广告活动 ID'),
     campaignName: z.string().optional().describe('目标广告活动名称（便于运营核对）'),
     matchType: z
       .enum(['NEGATIVE_EXACT', 'NEGATIVE_PHRASE'])
@@ -27,7 +28,7 @@ export const addNegativeKeywordsTool: RegisteredTool = {
       .min(1)
       .max(20)
       .describe('待添加的否定关键词列表（1~20 个，严禁放入已有出单的高转化词）'),
-    reason: z.string().describe('否定依据（如近 30 天点击数、花费及 0 出单表现）'),
+    reason: z.string().trim().min(1).describe('否定依据（如近 30 天点击数、花费及 0 出单表现）'),
   }),
   buildApprovalPreview: (rawArgs) => {
     const args = rawArgs as {
@@ -62,7 +63,7 @@ export const addNegativeKeywordsTool: RegisteredTool = {
         },
         {
           field: '拟否定词清单',
-          before: '当前未否定',
+          before: '未核对已有否定词',
           after: previewWords,
           impact: '可在下方审批区取消勾选任意单个词后再批准',
         },
@@ -97,3 +98,38 @@ export const addNegativeKeywordsTool: RegisteredTool = {
     };
   },
 };
+
+export interface SearchTermEvidence {
+  status: string;
+  isStale?: boolean;
+  wastedSpendTop15?: SearchTermRow[];
+  topConvertingTop15?: SearchTermRow[];
+  campaignTopSpendTerms?: SearchTermRow[];
+}
+
+/** 模糊检索会混入其他活动；合并同一轮不同查询的证据，避免晚到的部分结果掩盖已有订单。 */
+export function negativeKeywordEvidence(
+  args: Record<string, unknown>,
+  reports: SearchTermEvidence[]
+) {
+  const fresh = reports.filter((r) => r.status === 'ready' && !r.isStale);
+  if (!fresh.length) return '需先查询该活动的有效搜索词报表。';
+  const rows = fresh.flatMap((r) => [
+    ...(r.wastedSpendTop15 ?? []),
+    ...(r.topConvertingTop15 ?? []),
+    ...(r.campaignTopSpendTerms ?? []),
+  ]).filter((row) => row.campaignId === args.campaignId);
+  if (!rows.length) return '未取得该活动的搜索词数据，请按准确活动 ID 查询。';
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const term of args.keywords as string[]) {
+    const key = normalize(term);
+    const matches = rows.filter((row) => {
+      const value = normalize(row.searchTerm);
+      return value === key || (args.matchType === 'NEGATIVE_PHRASE' && (' ' + value + ' ').includes(' ' + key + ' '));
+    });
+    if (matches.some((row) => row.orders > 0 || row.sales > 0)) return '候选词命中已有订单或销售的搜索词，请先移除。';
+    if (!matches.some((row) => row.clicks >= 15 && row.orders === 0 && row.sales === 0 && row.spend > 0)) {
+      return '缺少同一活动下至少 15 次点击且零订单的有效证据，不能提交该词。';
+    }
+  }
+}

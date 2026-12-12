@@ -26,10 +26,10 @@ export function AmazonHelpModal({
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(90vw,740px)]">
-        <DialogHeader className="border-b px-5 py-4">
+        <DialogHeader className="min-h-14 justify-center border-b pr-14 pl-5">
           <DialogTitle className="flex items-center gap-2">
             <HelpCircle className="size-4 text-muted-foreground" />
-            {type === 'sp' ? 'SP-API 配置指南' : 'Amazon Ads API 配置指南'}
+            {type === 'sp' ? 'SP-API 配置指南' : 'Ads API 配置指南'}
           </DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5 text-sm leading-relaxed text-muted-foreground">
@@ -37,7 +37,7 @@ export function AmazonHelpModal({
             <>
               <StepCard num={1} title="创建 SP-API 私有应用">
                 <p>
-                  登录 Seller Central → <strong className="text-[var(--sb-text)]">Apps &amp; Services → Develop Apps → Add new app client</strong>，类型选 <strong className="text-[var(--sb-text)]">SP API</strong>，勾选以下权限后保存：
+                  登录 Seller Central → <strong className="text-foreground">Apps &amp; Services → Develop Apps → Add new app client</strong>，类型选 <strong className="text-foreground">SP API</strong>，勾选以下权限后保存：
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {[
@@ -48,26 +48,22 @@ export function AmazonHelpModal({
                   ].map((role) => (
                     <span
                       key={role.en}
-                      style={{
-                        background: 'var(--sb-pill-bg)',
-                        border: '0.5px solid var(--sb-card-border)',
-                      }}
-                      className="px-2 py-0.5 rounded-md text-xs text-[var(--sb-text)]"
+                      className="rounded-md border bg-muted px-2 py-1 text-[13px] leading-5 text-foreground"
                     >
                       <span className="font-mono">{role.en}</span>
-                      <span className="text-[var(--sb-text-muted)] ml-1">({role.zh})</span>
+                      <span className="text-muted-foreground ml-1">({role.zh})</span>
                     </span>
                   ))}
                 </div>
               </StepCard>
               <StepCard num={2} title="复制 Client ID 与 Client Secret">
                 <p>
-                  在应用列表点击 <strong className="text-[var(--sb-text)]">View</strong>（LWA credentials），复制 Client ID 和 Client Secret 填入表单。
+                  在应用列表点击 <strong className="text-foreground">View</strong>（LWA credentials），复制 Client ID 和 Client Secret 填入表单。
                 </p>
               </StepCard>
               <StepCard num={3} title="复制 Refresh Token">
                 <p>
-                  点击应用右侧 <strong className="text-[var(--sb-text)]">Authorize → Authorize app</strong>，复制生成的 <code className="font-mono text-[11px] text-[var(--sb-text)]">Atzr|...</code> 填入表单并点击「保存并验证」。
+                  点击应用右侧 <strong className="text-foreground">Authorize → Authorize app</strong>，复制生成的 <code className="font-mono text-[13px] text-foreground">Atzr|...</code> 填入表单并点击「保存并验证」。
                 </p>
               </StepCard>
             </>
@@ -75,7 +71,7 @@ export function AmazonHelpModal({
             <>
               <StepCard num={1} title="在 LWA 控制台添加回调地址">
                 <p>
-                  打开 <strong className="text-[var(--sb-text)]">Login with Amazon 控制台</strong> → 你的广告 Security Profile → <strong className="text-[var(--sb-text)]">Web Settings → Allowed Return URLs</strong>，填入以下地址并保存：
+                  打开 <strong className="text-foreground">Login with Amazon 控制台</strong> → 你的广告 Security Profile → <strong className="text-foreground">Web Settings → Allowed Return URLs</strong>，填入以下地址并保存：
                 </p>
                 <CopyBlock
                   text={callbackUrl}
@@ -86,7 +82,7 @@ export function AmazonHelpModal({
 
               <StepCard num={2} title="在店铺浏览器中打开授权链接">
                 <p>
-                  先在设置页填好 <strong className="text-[var(--sb-text)]">Client ID</strong> 与 <strong className="text-[var(--sb-text)]">Client Secret</strong>，再复制下方链接到登录了亚马逊广告后台的浏览器中打开，点击 <strong className="text-[var(--sb-text)]">允许 (Allow)</strong>：
+                  先在设置页填好 <strong className="text-foreground">Client ID</strong> 与 <strong className="text-foreground">Client Secret</strong>，再复制下方链接到登录了亚马逊广告后台的浏览器中打开，点击 <strong className="text-foreground">允许 (Allow)</strong>：
                 </p>
                 <CopyBlock
                   text={adsAuthUrl}
@@ -97,14 +93,14 @@ export function AmazonHelpModal({
 
               <StepCard num={3} title="复制跳转后的地址栏链接并保存">
                 <p>
-                  点允许后会跳转到回调页（显示 404 不影响），直接复制浏览器地址栏的<strong className="text-[var(--sb-text)]">整条链接</strong>（5 分钟内有效），粘贴回「授权码 / Refresh Token」输入框后点击「保存并验证」。
+                  点允许后会跳转到回调页（显示 404 不影响），直接复制浏览器地址栏的<strong className="text-foreground">整条链接</strong>（5 分钟内有效），粘贴回「授权码或 Refresh Token」输入框后点击「保存并验证」。
                 </p>
               </StepCard>
             </>
           )}
         </div>
 
-        <DialogFooter className="m-0 shrink-0">
+        <DialogFooter className="m-0 shrink-0 max-sm:[&_button]:min-h-11">
           <DialogClose render={<Button />}>我知道了</DialogClose>
         </DialogFooter>
       </DialogContent>
@@ -122,22 +118,13 @@ function StepCard({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      style={{
-        background: 'var(--sb-card-bg)',
-        border: '0.5px solid var(--sb-card-border)',
-      }}
-      className="rounded-xl p-3.5 flex gap-3"
-    >
-      <div
-        style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-        className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5"
-      >
+    <div className="flex gap-3 pb-4 last:pb-0">
+      <div className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-sm font-medium">
         {num}
       </div>
-      <div className="min-w-0 flex-1 space-y-1 text-sm">
-        <div className="font-semibold text-[var(--sb-text)]">{title}</div>
-        <div className="text-[var(--sb-text-muted)]">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm wrap-anywhere">
+        <div className="font-semibold text-foreground">{title}</div>
+        <div className="text-muted-foreground">{children}</div>
       </div>
     </div>
   );
@@ -153,17 +140,11 @@ function CopyBlock({
   onCopy: () => void;
 }) {
   return (
-    <div
-      style={{
-        background: 'var(--sb-pill-bg)',
-        border: '0.5px solid var(--sb-card-border)',
-      }}
-      className="mt-1.5 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2"
-    >
-      <pre className="font-mono text-xs leading-relaxed text-[var(--sb-text)] whitespace-pre-wrap break-all flex-1 m-0">
+    <div className="mt-2 flex flex-col items-end gap-2 rounded-lg border bg-muted/50 p-3 sm:flex-row sm:items-center">
+      <pre className="m-0 min-w-0 flex-1 font-mono text-[13px] leading-5 break-all whitespace-pre-wrap">
         {text}
       </pre>
-      <Button type="button" variant="outline" size="sm" onClick={onCopy} className="min-w-20">
+      <Button type="button" variant="outline" size="sm" onClick={onCopy} className="min-w-20 max-sm:min-h-11">
         {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
         {copied ? '已复制' : '复制'}
       </Button>

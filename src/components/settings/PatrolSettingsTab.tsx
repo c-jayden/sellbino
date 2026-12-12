@@ -1,8 +1,6 @@
 'use client';
 
 import { Alert, AlertDescription } from '../ui/alert';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../ui/item';
 
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -12,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { Spinner } from '../ui/spinner';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowUpRight, Bell, Play, Radar, Send } from 'lucide-react';
+import { ArrowUpRight, Play, Send } from 'lucide-react';
 import type { ModelProfile } from '@/hooks/useHarnessSession';
 import type { MaskedPatrolConfig, PatrolRunRecord, WebhookChannelType } from '@/lib/patrol/types';
 import { PasswordInput } from '../ui/PasswordInput';
@@ -252,7 +250,7 @@ export function PatrolSettingsTab({
   }
   if (loading || !config) {
     return (
-      <div className="p-8 flex items-center justify-center gap-2 text-xs text-[var(--sb-text-muted)]">
+      <div className="p-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
         <Spinner />
         <span>正在加载巡检配置...</span>
       </div>
@@ -264,44 +262,48 @@ export function PatrolSettingsTab({
   const llmModels = models.filter((m) => m.mode !== 'demo');
 
   return (
-    <div className="@container flex flex-col gap-4 p-4 sm:p-5">
-      <Item variant="outline" className="p-4">
-        <ItemMedia variant="icon"><Radar /></ItemMedia>
-        <ItemContent className="min-w-0">
-          <ItemTitle>
+    <div className="@container flex flex-col px-5 pb-6 md:px-7">
+      <header className="flex min-h-16 items-center justify-between gap-3 md:sticky md:top-0 md:z-10 md:-mx-7 md:min-h-20 md:bg-popover md:pr-16 md:pl-7">
+        <h3 className="text-lg font-semibold md:text-xl">店铺巡检</h3>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={running}
+          onClick={() => void handleRunNow()}
+          className="min-h-11 min-w-28 sm:min-h-9"
+        >
+          {running ? <Spinner /> : <Play data-icon="inline-start" />}
+          {running ? '巡检中…' : '立即巡检'}
+        </Button>
+      </header>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4 dark:bg-control/65">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
             <Label htmlFor="patrol-enabled">每日自动巡检</Label>
             <Switch
               id="patrol-enabled"
               checked={config.enabled}
               onCheckedChange={(enabled) => setConfig({ ...config, enabled })}
             />
-          </ItemTitle>
-          <ItemDescription className="line-clamp-none">
-            规则检查不消耗 Token，发现异常时才调用 AI 生成早报与审批建议。
-          </ItemDescription>
-        </ItemContent>
-        <ItemActions className="w-full @min-[550px]:w-auto">
+          </div>
+          <p className="mt-1 text-[13px] leading-5 text-muted-foreground">发现异常时，AI 会生成早报和处理建议。</p>
+        </div>
+        <div className="flex w-full items-center justify-between gap-3 @min-[490px]:w-auto">
+          <Label htmlFor="patrol-time" className="shrink-0 text-[13px] text-muted-foreground">巡检时间</Label>
           <Input
+            id="patrol-time"
             type="time"
-            className="flex-1 @min-[550px]:w-auto"
+            className="h-11 w-32 sm:h-10"
             aria-label="每日巡检时间"
             value={config.scheduleTime}
             onChange={(e) => setConfig({ ...config, scheduleTime: e.target.value || '09:00' })}
           />
-          <Button
-            type="button"
-            disabled={running}
-            onClick={() => void handleRunNow()}
-            className="min-w-28"
-          >
-            {running ? <Spinner /> : <Play data-icon="inline-start" />}
-            <span>{running ? '巡检中...' : '立即巡检'}</span>
-          </Button>
-        </ItemActions>
-      </Item>
+        </div>
+      </div>
 
       {statusMsg && (
         <StatusNotice
+          className="mt-4"
           type={statusMsg.type}
           text={statusMsg.text}
           onClose={() => setStatusMsg(null)}
@@ -312,8 +314,9 @@ export function PatrolSettingsTab({
                 onClick={() => onOpenPatrolSession(statusMsg.sessionId!)}
                 variant="secondary"
                 size="sm"
+                className="max-sm:min-h-11"
               >
-                <span>直达早报</span>
+                <span>查看早报</span>
                 <ArrowUpRight data-icon="inline-end" />
               </Button>
             ) : undefined
@@ -321,14 +324,11 @@ export function PatrolSettingsTab({
         />
       )}
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle className="flex items-center gap-2">
-            <Bell className="size-4" />
-            异常推送渠道
-          </CardTitle>
+      <section className="flex flex-col gap-3 pt-5 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="text-[15px] font-semibold">异常通知</h4>
           <ToggleGroup
-            variant="outline" spacing={0} size="sm" aria-label="异常推送渠道"
+            variant="segmented" size="sm" aria-label="异常推送渠道"
             value={[config.webhookChannel]}
             onValueChange={([id]) => {
               const channel = CHANNEL_OPTIONS.find((item) => item.id === id);
@@ -337,29 +337,26 @@ export function PatrolSettingsTab({
             className="w-full @min-[500px]:w-auto"
           >
             {CHANNEL_OPTIONS.map((ch) => (
-              <ToggleGroupItem key={ch.id} value={ch.id} className="min-h-11 min-w-0 flex-1 @min-[500px]:min-h-8 @min-[500px]:flex-none">
+              <ToggleGroupItem key={ch.id} value={ch.id} className="min-h-11 min-w-0 flex-1 @min-[500px]:min-h-8 @min-[500px]:min-w-20">
                 {ch.label}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        </div>
+        <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2 @min-[500px]:flex-row @min-[500px]:items-center">
             <PasswordInput
-              wrapperClassName="flex-1 min-w-0"
+              wrapperClassName="min-w-0 @min-[500px]:flex-1"
               autoComplete="off"
               spellCheck={false}
               aria-label="Webhook 地址"
               value={webhookUrlInput}
               onChange={(e) => setWebhookUrlInput(e.target.value)}
-              placeholder={
-                config.hasWebhookUrl
-                  ? `已加密保存（${config.webhookUrlPreview}），留空保持不变`
-                  : activeChannel.placeholder
-              }
+              placeholder={config.hasWebhookUrl ? '已保存，留空保持不变' : activeChannel.placeholder}
             />
             <Button
               type="button"
+              className="h-11 min-w-28 sm:h-10"
               disabled={testing || (!config.hasWebhookUrl && !webhookUrlInput.trim())}
               onClick={() => void handleTestWebhook()}
               variant="outline"
@@ -369,6 +366,9 @@ export function PatrolSettingsTab({
             </Button>
           </div>
 
+          {config.hasWebhookUrl && config.webhookUrlPreview && (
+            <p className="text-[13px] wrap-anywhere text-muted-foreground">当前地址 · {config.webhookUrlPreview}</p>
+          )}
           {activeChannel.needsSecret && (
             <PasswordInput
               autoComplete="off"
@@ -379,12 +379,12 @@ export function PatrolSettingsTab({
               placeholder={
                 config.hasWebhookSecret
                   ? '加签密钥已保存（留空保持不变）'
-                  : '加签密钥 Secret（可选，未开启加签可留空）'
+                  : '加签密钥（未开启加签可留空）'
               }
             />
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {/* 3. 折叠的规则与高级选项 */}
       <PatrolAdvancedRules
@@ -400,15 +400,15 @@ export function PatrolSettingsTab({
       />
 
       {/* 统一底部保存栏 */}
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end pt-4 pb-6">
         <Button
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="w-full sm:w-auto"
+          className="h-11 w-full min-w-32 sm:h-9 sm:w-auto"
         >
           {saving && <Spinner />}
-          <span>保存巡检配置</span>
+          <span>保存巡检设置</span>
         </Button>
       </div>
 

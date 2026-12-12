@@ -147,7 +147,7 @@ export function MessageItem({
     <Message align={user ? 'end' : 'start'}>
       <MessageContent>
         {user && msg.isSteer && (
-          <MessageHeader className="gap-1"><CornerDownRight className="size-3.5" />合并引导</MessageHeader>
+          <MessageHeader className="gap-1"><CornerDownRight className="size-3.5" />已补充到当前任务</MessageHeader>
         )}
         {msg.isSelfHeal && (
           <Badge variant="secondary"><Zap data-icon="inline-start" />{isStreamingThis ? '正在修复沙盒' : '沙盒修复记录'}</Badge>
@@ -167,10 +167,10 @@ export function MessageItem({
 
         {msg.content && (user ? (
           <Bubble align="end" variant="default" className="max-w-[90%] sm:max-w-[82%]">
-            <BubbleContent className="whitespace-pre-wrap">{msg.content}</BubbleContent>
+            <BubbleContent className="whitespace-pre-wrap px-4 py-2.5 text-[15px] leading-6">{msg.content}</BubbleContent>
           </Bubble>
         ) : (
-          <div className="sb-markdown min-w-0 text-sm leading-relaxed">
+          <div className="sb-markdown min-w-0 text-[15px] leading-7">
             <ReactMarkdown
               remarkPlugins={[remarkGfm, remarkCjkStrong]}
               components={{
@@ -195,7 +195,7 @@ export function MessageItem({
         )}
 
         {showFooter && (
-          <MessageFooter className="flex-wrap gap-1 px-0">
+          <MessageFooter className="flex-wrap gap-0.5 px-0 text-subtle">
             {msg.content && copies.map(({ key, label, Icon }) => {
               const action = `${msg.id}:${key}`;
               const copied = copiedActionKey === action;
@@ -206,7 +206,7 @@ export function MessageItem({
                     type="button"
                     size="icon-sm"
                     variant="ghost"
-                    className="max-sm:size-10"
+                    className="max-sm:size-11"
                     aria-label={title}
                     onClick={() => onCopy(action, assistant && key === 'plain'
                       ? stripMarkdownToPlainText(msg.content) : msg.content)}
@@ -234,14 +234,14 @@ export function MessageItem({
               >
                 {feedbackOptions.map(({ rating, label, tip, Icon }) => (
                   <Tooltip key={rating} content={tip}>
-                    <ToggleGroupItem value={rating} aria-label={tip} className="max-sm:size-10">
+                    <ToggleGroupItem value={rating} aria-label={tip} className="max-sm:size-11">
                       <Icon data-icon="inline-start" /><span className="hidden sm:inline">{label}</span>
                     </ToggleGroupItem>
                   </Tooltip>
                 ))}
               </ToggleGroup>
             )}
-            {timeText && <time className="px-1 tabular-nums">{timeText}</time>}
+            {timeText && <time className="px-1 font-normal tabular-nums">{timeText}</time>}
           </MessageFooter>
         )}
 
@@ -280,7 +280,7 @@ export function MessageItem({
         {assistant && isLatest && !busy && !hasPendingApproval && Boolean(msg.followups?.length) && (
           <div className="flex flex-wrap gap-2 py-1">
             {msg.followups?.map((suggestion) => (
-              <Button key={suggestion} variant="outline" size="sm" className="h-auto min-h-8 max-w-full justify-start py-1.5 text-left whitespace-normal max-sm:min-h-10"
+              <Button key={suggestion} variant="outline" size="sm" className="h-auto min-h-8 max-w-full justify-start py-1.5 text-left whitespace-normal max-sm:min-h-11"
                 onClick={() => onSelectFollowup(suggestion)}>
                 {suggestion}
               </Button>

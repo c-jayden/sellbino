@@ -12,10 +12,10 @@ const STOP_WORDS = new Set([
 export const researchCompetitorKeywordsTool: RegisteredTool = {
   name: 'research_competitor_keywords',
   description:
-    '检索亚马逊类目排名前列的竞品（含 BSR 畅销榜排名、标题与五点卖点），同时融合自家店铺近 30 天真实出单高转化搜索词，提炼通用高频词根、爆款核心卖点与必须避开的竞品品牌黑名单，防止商标侵权和照抄封店。',
+    '查询类目商品样本及其高频词、需避开的品牌，附全店广告出单词。缺失 BSR 或卖点时不可编造。竞品描述不能用来证明自家商品属性。',
   riskLevel: 'safe_read',
   parameters: z.object({
-    keywords: z.string().describe('核心英文类目关键词，例如 ergonomic wireless mouse'),
+    keywords: z.string().trim().min(1).describe('核心英文类目关键词，例如 ergonomic wireless mouse'),
     ownBrand: z.string().optional().describe('自有品牌名（用于从品牌黑名单中排除），例如 SellBino'),
   }),
   execute: async (rawArgs) => {
@@ -56,16 +56,17 @@ export const researchCompetitorKeywordsTool: RegisteredTool = {
       .slice(0, 16)
       .map(([word, count]) => ({ word, count }));
 
-    // 提取 BSR 排名最靠前的 4 个头部竞品核心卖点结构（去品牌、精简长度省 Token）
+    // 仅展示前四个样本，部分数据源不包含 BSR。
     const topCompetitorHighlights = competitors.slice(0, 4).map((c) => ({
       asin: c.asin,
       ...(c.bsrRank !== undefined ? { bsrRank: c.bsrRank, bsrCategory: c.bsrCategory } : {}),
       bullets: (c.bulletPoints ?? []).slice(0, 3),
     }));
 
-    // 融合自家店铺近 30 天真实出单高转化词（真金白银验证过转化的黄金埋词）
+    // 全店转化词只提供选词线索，不代表当前目标商品自身的转化。
+    const searchTermsStale = 'isStale' in searchTermsRes && searchTermsRes.isStale === true;
     const ownStoreConvertingTerms =
-      searchTermsRes.status === 'ready' && 'report' in searchTermsRes && searchTermsRes.report
+      !searchTermsStale && searchTermsRes.status === 'ready' && 'report' in searchTermsRes && searchTermsRes.report
         ? searchTermsRes.report.topConvertingTerms.slice(0, 10).map((t) => ({
             term: t.searchTerm,
             orders: t.orders,
@@ -77,12 +78,11 @@ export const researchCompetitorKeywordsTool: RegisteredTool = {
       connectorMode: connector.mode,
       searchedKeywords: keywords,
       competitorSampleCount: competitors.length,
+      blockedBrands,
+      searchTermsStatus: searchTermsStale ? 'stale' : searchTermsRes.status,
       ownStoreConvertingTerms,
       topKeywords,
       topCompetitorHighlights,
-      blockedBrands,
-      antiPlagiarismRule:
-        '严禁照抄竞品整句标题或五点描述，严禁在文案中出现 blockedBrands 中的任何竞品品牌名；优先把 ownStoreConvertingTerms 中自家已验证出单的高转化词自然埋入标题前 80 字符和五点开头，再结合 topKeywords 与头部卖点差异化 100% 原创撰写。',
     };
   },
 };

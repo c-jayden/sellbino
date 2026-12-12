@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity } from 'lucide-react';
+import { estimateHistoryTokens } from '@/lib/harness/engine/context-manager';
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import type { DiagnosticFeedbackRating } from '@/lib/db/feedback-db';
 import {
   ApprovalDecisionItem,
@@ -12,7 +14,7 @@ import {
 import type { HarnessSessionRecord, ModelProfile } from '@/hooks/useHarnessSession';
 import { ApprovalCard, type ApprovalDrafts } from './ApprovalCard';
 import { ChatComposer } from './chat/ChatComposer';
-import { ChatWelcomeScreen } from './chat/ChatWelcomeScreen';
+import { ChatShortcuts, ChatWelcomeScreen } from './chat/ChatWelcomeScreen';
 import { MessageItem } from './chat/MessageItem';
 import {
   formatMessageTime,
@@ -45,7 +47,6 @@ interface ChatPanelProps {
   pendingApprovalBatch: PendingApprovalBatch | null;
   status: HarnessRunStatus;
   isCompacting?: boolean;
-  totalTokens: number;
   models: ModelProfile[];
   activeModel: ModelProfile;
   queuedPrompts: string[];
@@ -59,6 +60,7 @@ interface ChatPanelProps {
   onOpenSandbox: () => void;
   onOpenSettings: () => void;
   onCreateSession?: () => void;
+  inspectorActions?: React.ReactNode;
   onOpenMobileInspector?: () => void;
   hasInspectorActivity?: boolean;
   canOpenSettings?: boolean;
@@ -77,7 +79,6 @@ export function ChatPanel({
   pendingApprovalBatch,
   status,
   isCompacting = false,
-  totalTokens,
   models,
   activeModel,
   queuedPrompts,
@@ -91,6 +92,7 @@ export function ChatPanel({
   onOpenSandbox,
   onOpenSettings,
   onCreateSession,
+  inspectorActions,
   onOpenMobileInspector,
   hasInspectorActivity = false,
   canOpenSettings = true,
@@ -202,8 +204,10 @@ export function ChatPanel({
     return () => cancelAnimationFrame(frame);
   }, [pendingToken]);
 
-  const tokenBudget = Math.max(1, activeModel.tokenBudget);
-  const tokenPct = Math.min(100, Math.round((totalTokens / tokenBudget) * 100));
+  // 从当前快照的有效历史重算，兼容没有分轮统计的旧会话。
+  const contextTokens = useMemo(() => estimateHistoryTokens(messages), [messages]);
+  const contextWindow = activeModel.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+  const runUsage = messages.at(-1)?.runUsage;
 
   const submitPrompt = (text: string, steerNow = false) => {
     const val = text.trim();
@@ -231,10 +235,18 @@ export function ChatPanel({
   };
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 border bg-card text-card-foreground shadow-xs dark:shadow-none rounded-2xl overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-5">
+    <main className="@container/chat flex min-w-0 flex-1 flex-col overflow-hidden [--chat-inset:1rem] sm:[--chat-inset:1.5rem]">
+      <header
+        data-empty={isEmpty}
+        className="flex h-16 shrink-0 items-center justify-between gap-2 px-4 max-md:h-12 max-md:data-[empty=true]:hidden sm:pl-6"
+      >
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-sm font-medium">{sessionTitle}</h1>
+          <h2 className="truncate text-[15px] font-semibold" title={isEmpty ? undefined : sessionTitle}>
+            {isEmpty ? '运营工作台' : sessionTitle}
+          </h2>
+          {isEmpty && activeModel.mode === 'demo' && (
+            <span className="ml-2 text-[13px] text-subtle">模拟数据，不会修改店铺</span>
+          )}
           {busy && (
             <span role="status" className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               <Spinner aria-hidden />
@@ -248,11 +260,13 @@ export function ChatPanel({
               type="button"
               variant="ghost"
               size="sm"
+              className="max-sm:min-h-11"
               onClick={() => approvalRef.current?.scrollIntoView({ block: 'start' })}
             >
               <span className="text-warning">待审批 {pendingApprovalBatch.approvals.length} 项</span>
             </Button>
           )}
+          {inspectorActions}
           {!isEmpty && onOpenMobileInspector && (
             <Button
               type="button"
@@ -273,17 +287,7 @@ export function ChatPanel({
         </div>
       </header>
 
-      {/* shadcn AI Elements / Chat：空态从顶部开始，消息滚动由 MessageScroller 管理。 */}
-      {isEmpty ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 pt-5 pb-4 sm:px-6 sm:pt-8 sm:pb-12 [@media(max-height:500px)]:pt-2">
-          <ChatWelcomeScreen
-            quickPrompts={quickPrompts}
-            sessions={sessions}
-            onOpenSession={onOpenSession}
-            onSelectPrompt={submitPrompt}
-          />
-        </div>
-      ) : (
+      {!isEmpty && (
         <MessageScrollerProvider
           key={sessionId}
           autoScroll={!pendingApprovalBatch}
@@ -292,10 +296,11 @@ export function ChatPanel({
         >
           <MessageScroller className="flex-1">
             <MessageScrollerViewport aria-label="运营会话">
+              {/* 按主栏宽度计算边距，避免常驻滚动条把对话内容推离输入框中线。 */}
               <MessageScrollerContent
                 aria-busy={busy}
                 data-approval={pendingApprovalBatch ? 'pending' : undefined}
-                className="mx-auto max-w-[51rem] gap-4 px-3.5 py-5 sm:px-6 data-[approval=pending]:*:[content-visibility:visible]"
+                className="mx-auto w-[calc(100cqi-2*var(--chat-inset))] max-w-3xl gap-5 py-5 data-[approval=pending]:*:[content-visibility:visible]"
               >
                 {messages.map((msg, idx) => {
                   const prev = messages[idx - 1];
@@ -367,32 +372,53 @@ export function ChatPanel({
         </MessageScrollerProvider>
       )}
 
-      <ChatComposer
-        userId={userId}
-        sessionId={sessionId}
-        draftReady={draftReady}
-        busy={busy}
-        hasPendingApproval={Boolean(pendingApprovalBatch)}
-        isCompacting={isCompacting}
-        canCompact={!pendingApprovalBatch && tokenPct >= 50 && !busy && !isCompacting && messages.length > 2}
-        totalTokens={totalTokens}
-        tokenBudget={tokenBudget}
-        tokenPct={tokenPct}
-        models={models}
-        activeModel={activeModel}
-        queuedPrompts={queuedPrompts}
-        promptHistoryList={promptHistoryList}
-        historyResetKey={`${userId ?? ''}:${sessionTitle}:${isEmpty}`}
-        canOpenSettings={canOpenSettings}
-        onSelectModel={onSelectModel}
-        onSubmitPrompt={submitPrompt}
-        onStop={onStop}
-        onExecuteCompact={(steerNow) => onSend('/compact', { steerNow })}
-        onCreateSession={onCreateSession}
-        onRemoveQueued={onRemoveQueued}
-        onSteerQueued={onSteerQueued}
-        onOpenSettings={onOpenSettings}
-      />
+      {/* 欢迎页与会话共用同一个编辑器，发送后保留光标、输入历史和排队状态。 */}
+      <div className={isEmpty
+        ? 'flex min-h-0 flex-1 flex-col overflow-y-auto px-(--chat-inset) pt-3 pb-[clamp(1.5rem,10svh,7rem)] [@media(max-height:640px)]:pb-4'
+        : 'shrink-0 px-(--chat-inset) pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5'}
+      >
+        <div className={isEmpty ? '@container mx-auto my-auto w-full max-w-3xl shrink-0 animate-sb-enter' : ''}>
+          {isEmpty && (
+            <ChatWelcomeScreen
+              primary={quickPrompts[0]}
+              sessions={sessions}
+              onOpenSession={onOpenSession}
+              onSelectPrompt={submitPrompt}
+            />
+          )}
+          <ChatComposer
+            userId={userId}
+            sessionId={sessionId}
+            draftReady={draftReady}
+            busy={busy}
+            hasPendingApproval={Boolean(pendingApprovalBatch)}
+            isCompacting={isCompacting}
+            canCompact={!pendingApprovalBatch && contextTokens >= contextWindow / 2 && !busy && !isCompacting && messages.length > 2}
+            contextTokens={contextTokens}
+            runUsage={runUsage}
+            models={models}
+            activeModel={activeModel}
+            queuedPrompts={queuedPrompts}
+            promptHistoryList={promptHistoryList}
+            historyResetKey={`${userId ?? ''}:${sessionTitle}:${isEmpty}`}
+            canOpenSettings={canOpenSettings}
+            onSelectModel={onSelectModel}
+            onSubmitPrompt={submitPrompt}
+            onStop={onStop}
+            onExecuteCompact={(steerNow) => onSend('/compact', { steerNow })}
+            onCreateSession={onCreateSession}
+            onRemoveQueued={onRemoveQueued}
+            onSteerQueued={onSteerQueued}
+            onOpenSettings={onOpenSettings}
+          />
+          {isEmpty && (
+            <ChatShortcuts shortcuts={quickPrompts.slice(1)} onSelectPrompt={submitPrompt} />
+          )}
+          {isEmpty && activeModel.mode === 'demo' && (
+            <p className="mt-5 text-center text-xs text-subtle md:hidden">模拟数据，不会修改店铺</p>
+          )}
+        </div>
+      </div>
     </main>
   );
 }

@@ -1,14 +1,12 @@
 'use client';
 
 import {
-  ChevronDown,
   ChevronUp,
   LogOut,
   Monitor,
   Moon,
   SlidersHorizontal,
   Sun,
-  User,
   UserCog,
   Users,
 } from 'lucide-react';
@@ -44,7 +42,7 @@ export interface UserMenuProps {
   onLogout: () => void;
 }
 
-/** 顶栏与移动会话抽屉共用的账户菜单。可用操作由工作台按权限传入。 */
+/** 侧栏与移动会话抽屉共用的账户菜单。可用操作由工作台按权限传入。 */
 export function UserMenu({
   user,
   themePreference,
@@ -53,12 +51,12 @@ export function UserMenu({
   onOpenAccount,
   onOpenTeam,
   onLogout,
-  mobile = false,
-}: UserMenuProps & { mobile?: boolean }) {
+  compact = false,
+}: UserMenuProps & { compact?: boolean }) {
   const role = user.role === 'demo' ? '演示' : user.isOwner === false ? '子账号' : '主账号';
-  const Chevron = mobile ? ChevronUp : ChevronDown;
+  const name = user.displayName || user.username;
   const actions = [
-    { label: user.isOwner === false ? '运营策略' : '系统设置', icon: SlidersHorizontal, run: mobile ? onOpenSettings : undefined },
+    { label: user.isOwner === false ? '运营策略' : '系统设置', icon: SlidersHorizontal, run: compact ? onOpenSettings : undefined },
     { label: '个人账户', icon: UserCog, run: onOpenAccount },
     { label: '团队管理', icon: Users, run: onOpenTeam },
   ];
@@ -66,18 +64,20 @@ export function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant={mobile ? 'ghost' : 'outline'} size="sm" className={mobile ? 'h-12 w-full justify-start' : 'h-8'} />}
+        aria-label={name}
+        render={<Button variant="ghost" className={compact ? 'size-11 p-0' : 'h-12 w-full justify-start gap-2.5 px-2.5'} />}
       >
-        <User data-icon="inline-start" />
-        <span className="truncate max-w-32">{user.displayName || user.username}</span>
-        {(mobile || user.role === 'demo') && <Badge variant="secondary">{role}</Badge>}
-        <Chevron data-icon="inline-end" className="ml-auto" />
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-selected text-sm font-semibold text-ink uppercase">
+          {Array.from(name)[0]}
+        </span>
+        {!compact && (
+          <>
+            <span className="truncate">{name}</span>
+            <ChevronUp data-icon="inline-end" className="ml-auto text-subtle" />
+          </>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side={mobile ? 'top' : 'bottom'}
-        align={mobile ? 'start' : 'end'}
-        className="min-w-56"
-      >
+      <DropdownMenuContent side="top" align="start" className="min-w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="flex items-center gap-2 py-2">
             <span className="min-w-0 flex-1">

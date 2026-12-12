@@ -1,3 +1,4 @@
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import { decryptSecret, encryptSecret } from '@/lib/security/crypto';
 import type { UserRole } from './auth-db';
 import { getD1 } from './d1';
@@ -15,6 +16,7 @@ export interface StoredModelProfile {
   apiKey: string;
   maxSteps: number;
   tokenBudget: number;
+  contextWindow?: number;
 }
 
 export interface MaskedModelProfile {
@@ -26,6 +28,7 @@ export interface MaskedModelProfile {
   hasApiKey: boolean;
   maxSteps: number;
   tokenBudget: number;
+  contextWindow?: number;
 }
 
 export interface StoredModelRegistry {
@@ -56,7 +59,14 @@ export const BUILTIN_DEMO_MODEL: StoredModelProfile = {
   apiKey: '',
   maxSteps: 6,
   tokenBudget: 60000,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
+
+export class ModelRegistryInputError extends Error {}
+
+function isValidWindow(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
 
 function toMasked(registry: StoredModelRegistry): MaskedModelRegistry {
   return {
@@ -70,6 +80,7 @@ function toMasked(registry: StoredModelRegistry): MaskedModelRegistry {
       hasApiKey: Boolean(m.apiKey?.trim()),
       maxSteps: m.maxSteps,
       tokenBudget: m.tokenBudget,
+      contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     })),
   };
 }
@@ -92,6 +103,7 @@ async function getStoredModelRegistry(userId: string): Promise<StoredModelRegist
     const parsed = JSON.parse(row.payload_json) as Partial<StoredModelRegistry>;
     const rawModels = (Array.isArray(parsed.models) ? parsed.models : []).map((m) => ({
       ...m,
+      contextWindow: isValidWindow(m.contextWindow) ? m.contextWindow : DEFAULT_CONTEXT_WINDOW,
       apiKey: m.apiKey ? decryptSecret(m.apiKey) : '',
     }));
     const hasBuiltin = rawModels.some((m) => m.id === BUILTIN_DEMO_MODEL.id);
@@ -128,10 +140,16 @@ export async function saveModelRegistry(
   userId: string,
   input: ModelRegistrySaveInput
 ): Promise<MaskedModelRegistry> {
+  if (!Array.isArray(input?.models) || input.models.some((m) => !m || typeof m.id !== 'string')) {
+    throw new ModelRegistryInputError('请提供有效的模型列表');
+  }
+  if (input.models.some((m) => m.contextWindow !== undefined && !isValidWindow(m.contextWindow))) {
+    throw new ModelRegistryInputError('上下文窗口必须是正整数');
+  }
   const existing = await getStoredModelRegistry(userId);
   const existingMap = new Map(existing.models.map((m) => [m.id, m]));
 
-  const mergedModels: StoredModelProfile[] = (input.models || []).map((m) => {
+  const mergedModels: StoredModelProfile[] = input.models.map((m) => {
     const prev = existingMap.get(m.id);
     const isDemo = m.id === BUILTIN_DEMO_MODEL.id || m.mode === 'demo';
     return {
@@ -143,6 +161,8 @@ export async function saveModelRegistry(
       apiKey: isDemo ? '' : m.apiKey?.trim() ? m.apiKey.trim() : prev?.apiKey || '',
       maxSteps: Math.max(2, Math.min(20, Number(m.maxSteps) || 6)),
       tokenBudget: Math.max(1000, Math.min(200000, Number(m.tokenBudget) || 60000)),
+      // 旧客户端保存其他字段时不应覆盖已配置的模型窗口。
+      contextWindow: m.contextWindow ?? prev?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     };
   });
 

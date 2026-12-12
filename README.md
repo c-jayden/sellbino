@@ -17,7 +17,7 @@ flowchart TB
     end
 
     subgraph Harness["服务端 Agent Harness 运行时 (/api/harness SSE)"]
-        Loop["ReAct 多步控制环 (llm-loop.ts)<br/>标准 ModelMessage 协议 + 85% 预算中途语义压缩"]
+        Loop["ReAct 多步控制环 (llm-loop.ts)<br/>标准 ModelMessage 协议 + 输入预估与自动精简"]
         Guard["Guardrails 运行态护栏<br/>(MaxSteps / TokenBudget / LoopDetection)"]
         Suspend["SuspendStore 断点挂起仓库<br/>(D1 持久化上下文快照 + resumeToken 恢复)"]
         Gateway["Tool Gateway 工具权限网关<br/>(Zod 强校验 / safe_read vs require_approval)"]
@@ -61,7 +61,7 @@ flowchart TB
 3. **Agentic RAG 混合检索与离线消融评测（D1 FTS5 + 向量 + RRF + 重排）**
    - 基于 Cloudflare D1（**FTS5 自研中英 2-gram 分词**）与 512d **向量检索**构建运营 SOP、历史早检与审批复盘知识库，结合 **RRF (`k=60`) 融合 + 3 级重排**，解决纯向量检索容易混淆精确 SKU 编码（如 `KRAFT-BAG-02` vs `KRAFT-BAG-01`）的问题。
    - 针对不同模型服务商（OpenAI / DeepSeek / Kimi / Claude / 兼容网关）的接口差异内置 **4 级自动降级**（无 Embedding 接口自动 0ms 跳过退化至 FTS5、不支持 `dimensions` 参数自动剥离重试、重排支持原生 Rerank API / 轻量模型 Listwise / RRF 兜底）。
-   - 内置可复现离线/在线评测脚本（`pnpm eval:rag`，22 条涵盖 SOP、历史复盘与无依据拒答的评测集），实测消融结果如下：
+   - `pnpm eval:rag` 包含 18 道有依据题与 4 道无依据题。下表为历史评测，不作为当前线上表现。当前脚本还报告有依据题中的低置信率；未配置 API Key 时使用模拟向量，不评估真实重排与生成。
 
    | 检索策略 | Top-1 命中率 | Recall@3 | Recall@5 | MRR | 无依据拒答率 |
    | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -71,8 +71,10 @@ flowchart TB
    | 4. **混合 + RRF + Rerank** | **94.4%** | **100.0%** | **100.0%** | **0.963** | **100.0%** |
 
 4. **渐进式上下文治理与 0-Token 规则早检**
-   - 定时早检先跑纯代码 `RuleScanner`（**0 Token 消耗**），仅对触发库存/ACOS/ROAS 红线的异常店铺唤醒大模型深挖，并推送企业微信通知。
-   - 结合工具输出裁剪（`tool-compactors.ts`，砍掉 60%–70% 冗余 JSON 字段）、请求前 Level 1/2 历史剪枝（`context-manager.ts`），以及单次推理逼近 **85% Token 预算**时的中途语义压缩（保留精确 SKU/ASIN/活动 ID 锚点），防止长上下文超限并压低成本。
+   - 定时早检先执行规则扫描。过期数据不参与对应维度的预警。巡检只读，模型缺失或失败时生成规则报告。模拟店铺不自动向群机器人发送早报，也不写入真实店铺历史。
+   - 模型的上下文窗口与单次任务预算可分别配置。窗口限制一次请求的输入与输出，旧配置默认按 60,000 Tokens 估算。任务预算累计多次调用和摘要消耗，审批续跑继承原进度，压缩不返还预算。
+   - 请求前估算系统提示、工具定义和对话用量，结合上一步实际输入校正。预计输入接近可用空间的 85% 时，优先压缩历史，必要时精简本步报表副本；剩余预算或步数紧张时只汇总已取得的证据。明确的模型超窗错误最多再试一次，不自动追加任务预算。
+   - 输入框按保留的会话内容估算占用，不含系统提示和工具定义。实际用量以服务商返回为准，估算误差可能使单次调用超出预期。
 5. **Generative UI 动态组件注册表（Component Registry）**
    - 摒弃不安全的 `dangerouslySetInnerHTML`，通过 Tool Calling 约束结构化 JSON 契约，前端按 `uiComponent` 渐进式渲染交互式 ACOS 归因大盘、FBA 断货风险雷达、知识库引用与变更回执（执行中自动呈现 Skeleton 骨架屏）。
 6. **隔离代码沙盒与运行时报错自愈（Sandbox & Self-Healing）**
@@ -130,6 +132,18 @@ src/
 | Tool、Checkpoint | [TracePanel](src/components/TracePanel.tsx) | Trace、CodeBlock、Marker、AlertDialog |
 | Confirmation | [ApprovalCard](src/components/ApprovalCard.tsx) | Item、ToggleGroup、Field、InputGroup、Button |
 
+## Agent 运行边界
+
+| 场景 | 服务端约束 |
+| --- | --- |
+| [业务对话](src/lib/harness/engine/llm-loop.ts) | 系统规则和店铺资料分开传入。只读账号不开放变更提案，工具调用须通过本步白名单和参数校验。 |
+| [审批](src/lib/harness/engine/approval-handler.ts) | 先校验工作区、站点、授权与整批决策，再领取断点。复盘阶段不再开放工具。模型总结失败时返回逐项回执。 |
+| [巡检](src/lib/patrol/patrol-briefing.ts) | 禁用提案、会话改名及看板工具。缺少有效数据时说明检查范围。 |
+| [检索](src/lib/rag/kb-search-repo.ts) | 审批和巡检资料按站点与连接指纹筛选。没有可核对来源的旧档案仍保存在数据库，但不作为当前站点证据。手册、SOP 和成员反馈按工作区共享。 |
+| [看板修复](src/lib/harness/engine/self-heal-handler.ts) | 最多两次自动修复。模型未生成完整文档时保留原看板，演示代码只用于演示流程。 |
+
+离线运行 `pnpm eval:outcomes` 可检查模型协议、审批、巡检与跨站点边界。请勿将模拟回执当作真实店铺验证。
+
 ## 快速开始
 
 ```bash
@@ -143,7 +157,9 @@ pnpm dev
 pnpm eval:rag
 ```
 
+`pnpm dev` 使用 Node 内置环境代理（Node 24.5+ 或 22.21+），对外 HTTP 和 HTTPS 请求默认经过 `http://127.0.0.1:7890`，本机回环地址直连。请先启动本地代理；生产启动和部署不受影响。
+
 打开 `http://localhost:3000`：
-- **免 Key 体验**：选择「一键体验演示账号」，点击「开始店铺早检」体验批量审批。「技术演示」内可查看沙盒自愈和循环拦截。
+- **免 Key 体验**：选择「进入演示店铺」，点击「开始店铺早检」体验批量审批。「技术演示」内可查看沙盒自愈和循环拦截。
 - **真实大模型模式**：登录主账号，在系统设置中配置模型，然后从输入框下方的模型菜单切换。
 - **接入真实亚马逊店铺**：复制 `.env.example` 为 `.env.local`，填入 SP-API 与 Ads API 的 LWA 凭证，将 `AMAZON_CONNECTOR_MODE=live`（首次联调请保持 `AMAZON_DRY_RUN=true`）。

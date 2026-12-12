@@ -13,6 +13,8 @@ import {
   createEmptySession,
   finalizeSteeredMessages,
 } from './recovery';
+import { estimateHistoryTokens } from '@/lib/harness/engine/context-manager';
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import { saveLastSessionFirstModelId, syncSessionIdToUrl } from './storage';
 import type { HarnessSessionRecord, ModelProfile } from './types';
 
@@ -41,7 +43,7 @@ export interface DispatchHarnessPromptParams {
 }
 
 /**
- * 编排一次用户指令派发：建会话/查会话 → Steering 合并 → 85% 预算自动压缩 → 追加消息与轨迹 → 触发执行流。
+ * 编排一次用户指令派发：建会话/查会话 → Steering 合并 → 演示会话窗口检查 → 追加消息与轨迹 → 触发执行流。
  */
 export async function dispatchHarnessPrompt({
   userId,
@@ -60,7 +62,6 @@ export async function dispatchHarnessPrompt({
 }: DispatchHarnessPromptParams): Promise<void> {
   let sessionId = targetSessionId;
   let currentMessages: HarnessMessage[] = [];
-  let currentTotalTokens = 0;
 
   if (!sessionId) {
     saveLastSessionFirstModelId(userId, activeModelId);
@@ -77,7 +78,6 @@ export async function dispatchHarnessPrompt({
     currentMessages = isSteer
       ? finalizeSteeredMessages(existing.messages, abortedAssistantMsgId)
       : existing.messages;
-    currentTotalTokens = existing.totalTokens;
   }
 
   const unfinishedPrompts = isSteer ? collectUnfinishedUserPrompts(currentMessages) : [];
@@ -85,9 +85,9 @@ export async function dispatchHarnessPrompt({
   let effectiveHistory = buildEffectiveLlmHistory(currentMessages);
 
   const modelForSession = resolveModelForSession(sessionId);
-  const budget = Math.max(1, modelForSession.tokenBudget);
-  const shouldAutoCompact =
-    !isSteer && currentTotalTokens >= budget * 0.85 && effectiveHistory.length > 2;
+  // 真实模型的自动摘要统一在服务端计入当前任务，避免在发问前另付一次压缩费用。
+  const shouldAutoCompact = modelForSession.mode === 'demo' && !isSteer && effectiveHistory.length > 2 &&
+    estimateHistoryTokens(effectiveHistory) >= (modelForSession.contextWindow ?? DEFAULT_CONTEXT_WINDOW) * 0.85;
 
   if (shouldAutoCompact) {
     const compacted = await runAutoCompaction(sessionId);
@@ -124,12 +124,12 @@ export async function dispatchHarnessPrompt({
                 type: 'thought',
                 title:
                   unfinishedPrompts.length > 0
-                    ? `用户触发合并引导（保留 ${unfinishedPrompts.length} 条未完成请求）`
-                    : '用户触发即时引导（Steering）',
+                    ? `已合并 ${unfinishedPrompts.length} 条未完成的请求`
+                    : '优先处理新问题',
                 detail:
                   unfinishedPrompts.length > 0
-                    ? `已合并未完成请求「${unfinishedPrompts.join(' / ')}」与新引导：${trimmed}`
-                    : `已中止上轮等待并立即切入新指令：${trimmed}`,
+                    ? `原问题「${unfinishedPrompts.join(' / ')}」，补充内容「${trimmed}」`
+                    : `已暂停等待，开始处理「${trimmed}」`,
                 timestamp: Date.now(),
                 status: 'warning',
               },
@@ -165,8 +165,8 @@ export function buildSandboxSelfHealArtifacts(
       id: `tr-sbxerr-${Date.now()}`,
       stepIndex: existingTraceCount + 1,
       type: 'sandbox_error',
-      title: '沙盒探针捕获 Runtime Error',
-      detail: `${errorMessage} -> 自动回传 Harness 触发 Self-Healing`,
+      title: '沙盒运行出错',
+      detail: `${errorMessage}`,
       timestamp: Date.now(),
       status: 'warning',
     },
@@ -174,12 +174,13 @@ export function buildSandboxSelfHealArtifacts(
       history: currentMessages,
       sandboxErrorReport: {
         artifactId: brokenArtifact.id,
+        title: brokenArtifact.title,
         code: brokenArtifact.code,
         errorMessage,
         healAttempts: brokenArtifact.healAttempts + 1,
       },
       config,
     },
-    checkpointLabel: `沙盒自愈 v${brokenArtifact.version + 1}`,
+    checkpointLabel: `沙盒修复 v${brokenArtifact.version + 1}`,
   };
 }

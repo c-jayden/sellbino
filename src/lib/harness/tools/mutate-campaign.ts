@@ -17,10 +17,10 @@ const campaignParameters = z.object({
     .describe('调价/调预算、暂停或启用广告活动。仅调价/调预算动作可带金额。'),
   campaignId: z.string().trim().min(1).describe('目标广告活动 ID'),
   newBid: z.number().min(MIN_CAMPAIGN_BID).max(MAX_CAMPAIGN_BID).multipleOf(0.01)
-    .optional().describe('启用广告组的目标默认竞价（美元）'),
+    .optional().describe('启用广告组的目标默认竞价（当前广告账户币种）'),
   newDailyBudget: z.number().min(MIN_DAILY_BUDGET).max(MAX_DAILY_BUDGET).multipleOf(0.01)
-    .optional().describe('目标每日预算（美元）'),
-  reason: z.string().describe('经营或库存依据，金额与调幅由系统计算'),
+    .optional().describe('目标每日预算（当前广告账户币种）'),
+  reason: z.string().trim().min(1).describe('经营或库存依据，金额与调幅由系统计算'),
 });
 
 type CampaignArgs = z.infer<typeof campaignParameters>;

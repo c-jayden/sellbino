@@ -1,4 +1,5 @@
-import { generateText, type ModelMessage, tool as aiTool } from 'ai';
+import { z } from 'zod';
+import { APICallError, generateText, type LanguageModelUsage, type ModelMessage, tool as aiTool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import { runWithApprovalScope } from '@/lib/amazon';
@@ -6,16 +7,17 @@ import type { CampaignBaseline } from '@/lib/amazon/types';
 import { amazonApprovalScope, amazonExecutionMode, getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { extractApprovalTargetKey } from '@/lib/db/approval-executions-db';
 import type { HarnessGuardrails } from '../guardrails';
-import type { HarnessRequestPayload, PendingApproval } from '../protocol';
+import { DEFAULT_CONTEXT_WINDOW, type HarnessRequestPayload, type PendingApproval } from '../protocol';
 import { saveSuspendedRun } from '../suspend-store';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
+import { negativeKeywordEvidence, type SearchTermEvidence } from '../tools/add-negative-keywords';
 import { prepareCampaignApproval } from '../tools/mutate-campaign';
-import { buildLlmContextMessages } from './context-manager';
+import { buildLlmContextMessages, estimateMessageTokens, estimateTextTokens, fitModelMessages, SEMANTIC_COMPACTION_PROMPT } from './context-manager';
 import {
   buildApprovalHistoryDiffItems,
   buildWorkspaceMemoryBrief,
 } from './memory-injector';
-import { buildSystemPrompt, extractFollowups } from './prompts';
+import { buildSystemPrompt, extractFollowups, workspaceReference } from './prompts';
 import { compactToolResultForLlm } from './tool-compactors';
 import type { EmitFn } from './types';
 
@@ -29,7 +31,8 @@ export async function runRealLlmHarnessLoop(
   emit: EmitFn,
   resumedMessages?: ModelMessage[],
   initialStep = 0,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  task: 'chat' | 'patrol' = 'chat'
 ) {
   const openai = createOpenAI({
     apiKey: payload.config.apiKey,
@@ -46,146 +49,227 @@ export async function runRealLlmHarnessLoop(
   });
 
   let step = initialStep;
-  let midLoopCompactions = 0;
-  const MAX_MID_LOOP_COMPACTIONS = 2;
-  const usedToolsInRun: string[] = [];
+  let windowSize = payload.config.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+  let retriedWindow = false;
+  const ANSWER_RESERVE = 512;
+  let triedSummary = false;
+  let lastInputTokens = 0;
+  let lastMessageTokens = 0;
+  const callIds = new Set<string>();
+  const searchReports: SearchTermEvidence[] = [];
+  const blockedBrands = new Set<string>();
 
-  /** 运行中途语义压缩：当多步推理尚未结束但 Token 逼近预算上限时自动浓缩早期上下文 */
-  const tryMidLoopCompact = async (currentStep: number): Promise<boolean> => {
-    if (midLoopCompactions >= MAX_MID_LOOP_COMPACTIONS || messages.length <= 2) {
-      return false;
-    }
-    const beforeTokens = guardrails.getStats().totalTokens;
-    emit({
-      type: 'thought',
-      stepIndex: currentStep,
-      title: 'Token 接近预算上限，正在中途自动优化上下文...',
-      content: `当前已消耗 ${beforeTokens.toLocaleString()} Tokens，正在提炼前序推理与工具结论以释放空间并无缝继续执行。`,
+  const charge = (usage: LanguageModelUsage, input: number, text: string) => {
+    const tokens = usage.totalTokens ??
+      (usage.inputTokens ?? input) + (usage.outputTokens ?? estimateTextTokens(text));
+    const total = guardrails.recordTokens(tokens);
+    emit({ type: 'token_usage', tokens, totalTokens: total, tokenBudget: guardrails.getStats().tokenBudget });
+    return total;
+  };
+
+  // 只压缩当前提问之前的历史。进行中的工具调用和结果必须成对保留。
+  const tryMidLoopCompact = async (currentStep: number, fixedTokens: number) => {
+    const cut = messages.findLastIndex((m) => m.role === 'user');
+    if (triedSummary || cut <= 0 || resumedMessages) return;
+    triedSummary = true;
+    const prefix = messages.slice(0, cut);
+    const tail = messages.slice(cut);
+    const beforeTokens = estimateMessageTokens(messages);
+    const prefixTokens = beforeTokens - estimateMessageTokens(tail);
+    const transcript = prefix.map(({ role, content }) => {
+      const text = typeof content === 'string' ? content : JSON.stringify(content);
+      return { role, content: text.slice(0, 1200), truncated: text.length > 1200 };
     });
-
-    const keepTailCount = Math.min(2, messages.length - 1);
-    const toCompact = messages.slice(0, messages.length - keepTailCount);
-    const tail = messages.slice(messages.length - keepTailCount);
-
-    const transcript = toCompact
-      .map((m) => {
-        const text =
-          typeof m.content === 'string'
-            ? m.content.slice(0, 800)
-            : JSON.stringify(m.content).slice(0, 800);
-        return `[${m.role}]: ${text}`;
-      })
-      .join('\n\n');
-
+    const prompt = JSON.stringify(transcript);
+    const input = estimateMessageTokens([
+      { role: 'system', content: SEMANTIC_COMPACTION_PROMPT }, { role: 'user', content: prompt },
+    ]);
+    // 不能为了压缩用完回答问题的预算。压缩调用和紧接着的推理都需要预留输入、输出。
+    const keep = fixedTokens + estimateMessageTokens(tail) + ANSWER_RESERVE;
+    const maxOutputTokens = Math.min(
+      800, Math.floor(prefixTokens / 2), windowSize - input, windowSize - keep,
+      Math.floor((guardrails.remainingTokens - input - keep) / 2)
+    );
+    if (maxOutputTokens < 128) return;
+    emit({
+      type: 'thought', stepIndex: currentStep, title: '正在精简历史上下文',
+      content: '保留当前问题和本轮工具证据，摘要完成后自动继续。',
+    });
     try {
-      const compactRes = await generateText({
-        model,
-        system:
-          '你是 Agent Harness 中途上下文压缩器。请将以下前序推理与工具结果浓缩为 300 字以内的结构化锚点，必须保留所有精确 SKU、ASIN、广告活动 ID、关键数据结论与当前用户目标；剔除冗长过程。',
-        prompt: transcript,
-        abortSignal,
+      const compact = await generateText({
+        model, system: SEMANTIC_COMPACTION_PROMPT, prompt, maxOutputTokens, abortSignal,
       });
-      const summary = compactRes.text.trim() || '已浓缩前序工具查询结果与推理上下文。';
-      const afterTokens = Math.max(
-        400,
-        compactRes.usage?.outputTokens ?? Math.round(summary.length * 1.2)
-      );
-
-      messages = [
-        { role: 'assistant', content: `[运行中途自动优化上下文锚点]\n${summary}` },
-        ...tail,
-      ];
-      guardrails.resetTokens(afterTokens);
-      midLoopCompactions += 1;
-
-      emit({
-        type: 'context_compacted',
-        stepIndex: currentStep,
-        summary,
-        beforeTokens,
-        afterTokens,
-      });
-      return true;
+      charge(compact.usage, input, compact.text);
+      const summary = compact.text.trim();
+      if (abortSignal?.aborted || !summary || compact.finishReason !== 'stop') return;
+      const next: ModelMessage[] = [{ role: 'assistant', content: `[历史摘要，仅供参考]\n${summary}` }, ...tail];
+      const afterTokens = estimateMessageTokens(next);
+      if (afterTokens >= beforeTokens) return;
+      messages = next;
+      emit({ type: 'context_compacted', stepIndex: currentStep, summary, beforeTokens, afterTokens });
     } catch {
-      return false;
+      // 压缩不可用时保留原历史，由下方的本地裁剪和请求前预算检查兜底。
     }
   };
 
   const reqUser = getCurrentRequestUser();
-  const canApproveActions = reqUser?.canApproveActions !== false;
+  const purpose = resumedMessages ? 'receipt' : task;
+  const canPropose = purpose === 'chat' && reqUser?.role !== 'demo' && reqUser?.canApproveActions === true;
   const workspaceId = reqUser ? (reqUser.workspaceUserId ?? reqUser.id) : null;
   const [userSettings, memoryBrief] = await Promise.all([
     reqUser && workspaceId ? getEffectiveAmazonSettings(workspaceId, reqUser.role) : null,
-    reqUser && reqUser.role !== 'demo' && workspaceId
+    purpose === 'chat' && reqUser && reqUser.role !== 'demo' && workspaceId
       ? buildWorkspaceMemoryBrief(workspaceId)
       : Promise.resolve(''),
   ]);
-  const customSop = userSettings?.customSop;
+  const system = buildSystemPrompt({
+    task: purpose,
+    canPropose,
+    mode: amazonExecutionMode(userSettings),
+    marketplaceId: userSettings?.marketplaceId,
+  });
+  const reference = purpose === 'receipt' ? '' : workspaceReference(userSettings?.customSop, memoryBrief);
+  // 权限表由服务端任务类型和当前登录身份决定，展示给模型与执行时共用同一份。
+  const allowed = Object.entries(TOOL_REGISTRY).filter(([name, def]) => {
+    if (purpose === 'receipt') return false;
+    if (def.riskLevel === 'require_approval') return canPropose;
+    return purpose === 'chat' || (name !== 'render_custom_dashboard' && name !== 'rename_current_session');
+  });
+  const tools = Object.fromEntries(allowed.map(([name, def]) => [
+    name, aiTool({ description: def.description, inputSchema: def.parameters }),
+  ]));
+  const baseTokens = estimateMessageTokens([
+    { role: 'system', content: system },
+    ...(reference ? [{ role: 'assistant' as const, content: reference }] : []),
+  ]);
+  const toolTokens = allowed.length ? estimateTextTokens(JSON.stringify(
+    allowed.map(([name, def]) => ({
+      name, description: def.description, parameters: z.toJSONSchema(def.parameters, { io: 'input' }),
+    }))
+  )) : 0;
+  const fixedTokens = baseTokens + toolTokens;
+  const FINAL_INSTRUCTION = '\n本步只用已有证据总结，不能再调用工具或发起审批。明确未查到的维度及下一步。';
   const approvalScope = userSettings ? amazonApprovalScope(userSettings) : undefined;
 
   // 【Harness 核心控制环：Plan -> Act -> Observe】
-  // 每轮循环依次完成：断连检查 → 85% 预算中途压缩自救 → 护栏步数检查 → 动态按权限裁剪工具 → LLM 推理 → 工具执行或 HITL 挂起
+  // 先检查剩余步数和预算，再执行推理、工具预检与审批挂起。
   while (true) {
     if (abortSignal?.aborted) return;
     step += 1;
 
-    // 1. 中途 Token 预算自救：逼近 85% 上限时自动语义压缩前序上下文，避免多步推理中途爆窗
-    if (guardrails.isTokenBudgetNearFull(0.85)) {
-      await tryMidLoopCompact(step);
-      if (abortSignal?.aborted) return;
-    }
-
-    // 2. 步数与总预算硬护栏：超限时主动熔断，防止失控消耗 Token
     const stepCheck = guardrails.beforeStep();
     if (!stepCheck.allowed) {
       emit({ type: 'guardrail_triggered', code: stepCheck.code!, reason: stepCheck.reason! });
       return;
     }
+    // 上一步实测输入可纠正固定开销的低估，工具结果则按本步新增的消息计算。
+    const fullOverhead = Math.max(fixedTokens, lastInputTokens - lastMessageTokens);
+    const pressure = Math.min(guardrails.remainingTokens, windowSize) * 0.85;
+    if (fullOverhead + estimateMessageTokens(messages) >= pressure) {
+      await tryMidLoopCompact(step, fullOverhead);
+      if (abortSignal?.aborted) return;
+    }
 
+    const limit = Math.min(guardrails.remainingTokens, windowSize);
+    const messageSize = estimateMessageTokens(messages);
+    const hasEvidence = messages.some(m => m.role === 'tool');
+    // 最终汇总不传工具定义，按实际保留的证据和轻量提示预留费用，不按两次完整请求计。
+    const finalOverhead = baseTokens + estimateTextTokens(FINAL_INSTRUCTION);
+    const reserve = finalOverhead + messageSize + ANSWER_RESERVE;
+    const finishNow = purpose !== 'receipt' && hasEvidence &&
+      (retriedWindow || step >= guardrails.getStats().maxSteps ||
+        fullOverhead + messageSize + reserve + ANSWER_RESERVE > guardrails.remainingTokens);
+    const activeSystem = finishNow ? system + FINAL_INSTRUCTION : system;
+    const overhead = finishNow ? finalOverhead : fullOverhead;
+    const target = Math.min(
+      Math.floor(limit * 0.85) - overhead, limit - ANSWER_RESERVE - overhead,
+      retriedWindow ? Math.floor(messageSize / 2) : messageSize
+    );
+    // 审批回执不允许裁切；放不下时由审批处理器输出确定性回执。
+    const prepared = purpose === 'receipt' ? messages : fitModelMessages(messages, target);
+    const saved = messageSize - estimateMessageTokens(prepared);
+    if (saved > 0) {
+      emit({
+        type: 'thought', stepIndex: step, title: '已自动精简上下文',
+        content: `本步少发送约 ${saved.toLocaleString()} Tokens，原始数据保留在会话卡片中。`,
+      });
+    }
+    const messageTokens = estimateMessageTokens(prepared);
+    const input = overhead + messageTokens;
+    const keepForAnswer = purpose !== 'receipt' && !finishNow && step < guardrails.getStats().maxSteps
+      ? Math.min(reserve, Math.max(0, guardrails.remainingTokens - input - ANSWER_RESERVE))
+      : 0;
+    const maxOutputTokens = Math.min(windowSize, guardrails.remainingTokens - keepForAnswer) - input;
+    if (maxOutputTokens < 1) {
+      const exhausted = guardrails.remainingTokens <= windowSize;
+      emit({
+        type: 'guardrail_triggered', code: exhausted ? 'TOKEN_BUDGET' : 'CONTEXT_WINDOW',
+        reason: exhausted
+          ? `本轮剩余 ${guardrails.remainingTokens.toLocaleString()} Tokens，放不下下一次请求。已保留已查数据，未发起新调用。`
+          : '精简后仍超出模型上下文窗口，请缩小查询范围或改用更大窗口的模型。',
+      });
+      return;
+    }
     emit({
       type: 'thought',
       stepIndex: step,
-      title: `Step ${step} · 大模型自主规划中 (${payload.config.model || 'gpt-6.1-terra'})`,
-      content:
-        resumedMessages && step === initialStep + 1
-          ? '已收到人类批量审批执行结果，正在综合最终运营复盘结论...'
-          : '正在结合店铺上下文与可用工具列表进行决策...',
+      title: finishNow ? '根据已有数据汇总结果' : `Step ${step} · 大模型自主规划中 (${payload.config.model || 'gpt-6.1-terra'})`,
+      content: finishNow
+        ? '剩余预算或步数有限，本步只总结已取得的证据，不再调用工具。'
+        : `预计输入 ${input.toLocaleString()} Tokens，本轮剩余 ${guardrails.remainingTokens.toLocaleString()} Tokens。`,
     });
 
-    // 3. 动态工具白名单：仅查看权限子账号彻底剔除 require_approval 高危写工具，让模型根本看不到写工具签名
-    const dynamicTools = Object.fromEntries(
-      Object.entries(TOOL_REGISTRY)
-        .filter(([, def]) => canApproveActions || def.riskLevel !== 'require_approval')
-        .map(([name, def]) => [
-          name,
-          aiTool({
-            description: def.description,
-            inputSchema: def.parameters,
-          }),
-        ])
-    );
-
-    const response = await generateText({
-      model,
-      system: buildSystemPrompt(canApproveActions, customSop, memoryBrief),
-      messages,
-      tools: dynamicTools,
-      abortSignal,
-    });
+    let response;
+    try {
+      response = await generateText({
+        model, system: activeSystem,
+        messages: reference ? [{ role: 'assistant', content: reference }, ...prepared] : prepared,
+        tools: finishNow ? undefined : tools,
+        maxOutputTokens,
+        abortSignal,
+      });
+    } catch (err) {
+      // 仅处理模型明确拒收的超窗请求，不重放已完成的工具，不重置步数或已付用量。
+      if (!APICallError.isInstance(err) || err.statusCode !== 400 ||
+          (err.data as { error?: { code?: string } } | undefined)?.error?.code !== 'context_length_exceeded') {
+        throw err;
+      }
+      if (retriedWindow || resumedMessages || step >= guardrails.getStats().maxSteps) {
+        emit({ type: 'guardrail_triggered', code: 'CONTEXT_WINDOW', reason: '模型拒收超长上下文，请核对窗口配置或缩小查询范围。' });
+        return;
+      }
+      retriedWindow = true;
+      windowSize = Math.min(windowSize, input + Math.min(2048, Math.floor(maxOutputTokens / 2)));
+      emit({ type: 'thought', stepIndex: step, title: '模型报告上下文过长', content: '收紧输入和输出长度后重试一次，已完成的查询不会重复执行。' });
+      continue;
+    }
+    const total = charge(response.usage, input, response.text || JSON.stringify(response.toolCalls));
     if (abortSignal?.aborted) return;
+    lastInputTokens = response.usage.inputTokens ?? input;
+    lastMessageTokens = messageTokens;
 
-    const used = response.usage?.totalTokens ?? 300;
-    const total = guardrails.recordTokens(used);
-    emit({ type: 'token_usage', tokens: used, totalTokens: total });
-
-    // 4. 模型不再调用工具 -> 提取 <followups> 追问建议，推送正文并收敛退出循环
+    // 无工具调用时，仅完整输出才作为正式结论。
     if (!response.toolCalls || response.toolCalls.length === 0) {
-      const { cleanText, followups } = extractFollowups(
-        response.text || '已完成分析。',
-        usedToolsInRun
-      );
+      const { cleanText, followups } = extractFollowups(response.text);
+      if (!cleanText || response.finishReason !== 'stop') {
+        emit({ type: 'error', message: '模型未返回完整结论，请缩小范围或重试。' });
+        return;
+      }
       emit({ type: 'text_delta', delta: cleanText });
-      emit({ type: 'run_completed', finalMessage: cleanText, totalTokens: total, followups });
+      emit({ type: 'run_completed', finalMessage: cleanText, totalTokens: total, followups: purpose === 'chat' ? followups : [] });
+      return;
+    }
+
+    if (response.finishReason === 'length' || response.finishReason === 'content-filter' || response.finishReason === 'error') {
+      emit({ type: 'error', message: '模型返回的工具调用不完整，已停止本步。' });
+      return;
+    }
+    if (!guardrails.remainingTokens) {
+      emit({
+        type: 'guardrail_triggered',
+        code: 'TOKEN_BUDGET',
+        reason: `本轮累计消耗 ${total.toLocaleString()} / ${guardrails.getStats().tokenBudget.toLocaleString()} Tokens。已停止新调用，压缩历史不会返还已用额度。`,
+      });
       return;
     }
 
@@ -209,12 +293,22 @@ export async function runRealLlmHarnessLoop(
       args: Record<string, unknown>;
     }> = [];
 
-    // 5. 逐条校验模型发出的 toolCalls：死循环检测 → 高危工具收集挂起 / 只读工具登记并发执行
+    // 整步预检，未知工具、参数错误和重复 ID 均不得进入执行或审批。
+    const calls = [];
     for (const tc of response.toolCalls) {
       if (abortSignal?.aborted) return;
-      usedToolsInRun.push(tc.toolName);
+      if (finishNow || !Object.hasOwn(tools, tc.toolName) || !tc.toolCallId?.trim() || callIds.has(tc.toolCallId)) {
+        emit({ type: 'error', message: '工具不可用或调用编号重复，本步未执行。' });
+        return;
+      }
+      callIds.add(tc.toolCallId);
       const toolDef = TOOL_REGISTRY[tc.toolName];
-      const args = (tc.input ?? {}) as Record<string, unknown>;
+      const parsed = toolDef.parameters.safeParse(tc.input);
+      if (tc.invalid || !parsed.success) {
+        emit({ type: 'error', message: `工具 ${tc.toolName} 的参数不完整或超出范围，本步未执行。` });
+        return;
+      }
+      const args = parsed.data as Record<string, unknown>;
 
       const loopCheck = guardrails.beforeToolCall(tc.toolName, args);
       if (!loopCheck.allowed) {
@@ -222,6 +316,11 @@ export async function runRealLlmHarnessLoop(
         return;
       }
 
+      calls.push({ tc, toolDef, args });
+    }
+
+    for (const { tc, toolDef, args } of calls) {
+      if (abortSignal?.aborted) return;
       assistantParts.push({
         type: 'tool-call',
         toolCallId: tc.toolCallId,
@@ -230,7 +329,21 @@ export async function runRealLlmHarnessLoop(
       });
 
       // 高危操作：收集进批量审批队列，绝不直接执行；同时强制挂载同对象近期决策/冷却期提示
-      if (toolDef?.riskLevel === 'require_approval') {
+      if (toolDef.riskLevel === 'require_approval') {
+        if (tc.toolName === 'add_negative_keywords') {
+          const issue = negativeKeywordEvidence(args, searchReports);
+          if (issue) {
+            emit({ type: 'thought', stepIndex: step, title: '否定词提案未提交', content: issue });
+            toolResultParts.push({
+              type: 'tool-result', toolCallId: tc.toolCallId, toolName: tc.toolName,
+              output: { type: 'text', value: JSON.stringify({ status: 'NOT_SUBMITTED', reason: issue }) },
+            });
+            continue;
+          }
+        }
+        if (tc.toolName === 'propose_listing_update' && blockedBrands.size) {
+          args.blockedBrands = [...new Set([...blockedBrands, ...((args.blockedBrands as string[]) ?? [])])];
+        }
         const campaign = tc.toolName === 'mutate_ad_campaign' && approvalScope
           ? await runWithApprovalScope(approvalScope, () => prepareCampaignApproval(args))
           : null;
@@ -259,10 +372,10 @@ export async function runRealLlmHarnessLoop(
         call: {
           callId: tc.toolCallId,
           toolName: tc.toolName,
-          riskLevel: toolDef?.riskLevel ?? 'safe_read',
+          riskLevel: toolDef.riskLevel,
           args,
           status: 'pending',
-          uiComponent: toolDef?.uiComponent,
+          uiComponent: toolDef.uiComponent,
         },
       });
 
@@ -273,7 +386,14 @@ export async function runRealLlmHarnessLoop(
     if (safeReadCalls.length > 0) {
       const settledResults = await Promise.all(
         safeReadCalls.map(async ({ toolCallId, toolName, args }) => {
-          const { result, durationMs, uiComponent } = await executeToolViaGateway(toolName, args);
+          const runTool = () => executeToolViaGateway(toolName, args);
+          const { result, durationMs, uiComponent } = await (approvalScope
+            ? runWithApprovalScope(approvalScope, runTool)
+            : runTool());
+          if (toolName === 'analyze_search_terms') searchReports.push(result as SearchTermEvidence);
+          if (toolName === 'research_competitor_keywords') {
+            for (const brand of (result as { blockedBrands: string[] }).blockedBrands) blockedBrands.add(brand);
+          }
           if (!abortSignal?.aborted) {
             emit({
               type: 'tool_result',
@@ -318,15 +438,20 @@ export async function runRealLlmHarnessLoop(
 
     // 存在高危工具时保存断点快照并挂起等待人工批量审批（含工作区隔离键与服务端权威待审批清单）
     if (pendingApprovals.length > 0) {
-      const resumeToken = `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (abortSignal?.aborted) return;
+      const resumeToken = `res-${crypto.randomUUID()}`;
       await saveSuspendedRun({
         resumeToken,
         approvalScope,
         workspaceUserId: reqUser?.workspaceUserId ?? reqUser?.id ?? undefined,
         mode: 'llm',
         stepIndex: step,
+        totalTokens: total,
+        tokenBudget: guardrails.getStats().tokenBudget,
+        maxSteps: guardrails.getStats().maxSteps,
         messages,
-        pendingAssistantParts: assistantParts,
+        // 不保存与审批调用同轮生成的未核实结论，防止它干扰后续回执汇总。
+        pendingAssistantParts: assistantParts.filter((part) => part.type === 'tool-call'),
         pendingApprovals: pendingApprovals.map((ap) => ({
           callId: ap.callId,
           toolName: ap.toolName,
@@ -344,13 +469,12 @@ export async function runRealLlmHarnessLoop(
         batch: { resumeToken, executionMode: amazonExecutionMode(userSettings), approvals: pendingApprovals },
       });
 
-      if (response.text) {
-        emit({ type: 'text_delta', delta: response.text });
-      }
+      // 提案阶段还没有任何执行回执，不转发模型可能提前声称生效的文字。
+      emit({ type: 'text_delta', delta: `已生成 ${pendingApprovals.length} 项变更提案，请逐项核对。尚未执行。` });
       return;
     }
 
-    // 6. 全部为 safe_read 工具时，将本轮 tool_calls 与压缩后的 tool_results 拼回对话历史，进入下一步推理
+    // 将只读结果和未能提交的提案原因送回模型。
     messages = [
       ...messages,
       { role: 'assistant', content: assistantParts },

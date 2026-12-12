@@ -72,6 +72,7 @@ export async function runHarnessStreamRequest(ctx: HarnessStreamRequestContext):
           toolCalls: [],
           streaming: true,
           isSelfHeal: Boolean(reqBody.sandboxErrorReport),
+          runUsage: { used: 0, budget: reqBody.config.tokenBudget },
         },
       ],
     }),
@@ -99,7 +100,10 @@ export async function runHarnessStreamRequest(ctx: HarnessStreamRequestContext):
       return;
     }
 
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok || !res.body) {
+      const failure = await res.json().catch(() => null) as { error?: unknown } | null;
+      throw new Error(typeof failure?.error === 'string' ? failure.error : `HTTP ${res.status}`);
+    }
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -125,6 +129,12 @@ export async function runHarnessStreamRequest(ctx: HarnessStreamRequestContext):
         ) {
           terminalEventReceived = true;
         }
+        if (event.type === 'error' && reqBody.approvalBatch && !event.approvalPending) {
+          updateSession((s) => s.pendingApprovalBatch?.resumeToken === reqBody.approvalBatch?.resumeToken
+            ? { ...s, pendingApprovalBatch: null }
+            : s);
+        }
+        if (event.type === 'token_usage') event.tokenBudget ??= reqBody.config.tokenBudget;
         dispatchStreamEvent(event, {
           sessionId,
           assistantMsgId,

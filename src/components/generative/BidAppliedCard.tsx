@@ -2,7 +2,6 @@
 
 import { AlertTriangle, CheckCircle2, FlaskConical, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { CampaignMutationResult } from '@/lib/amazon/types';
 
@@ -54,23 +53,23 @@ export function BidAppliedCard({ data }: { data: BidAppliedResult }) {
           <Icon className={cn("size-4 shrink-0", tone)} aria-hidden />
           {title}
         </CardTitle>
-        <Badge variant="outline" className="h-auto max-w-full whitespace-normal break-all">{data.campaignId}</Badge>
+        <span className="text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{data.campaignId}</span>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 [overflow-wrap:anywhere]">
         {rows.length > 0 && (
-          <dl className="flex flex-col gap-2 border-t pt-3">
+          <dl className="flex flex-col gap-2">
             {rows.map(([label, from, to]) => (
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" key={label}>
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="tabular-nums">
-                  <span className="text-muted-foreground">{from} → </span>
+                  <span className="text-muted-foreground">{from}</span> <span aria-hidden className="mx-1 text-subtle">→</span>
                   <strong className="font-semibold">{to}</strong>
                 </dd>
               </div>
             ))}
           </dl>
         )}
-        {data.sku && <p className="text-xs text-muted-foreground">SKU · {data.sku}</p>}
+        {data.sku && <p className="text-[13px] text-muted-foreground">SKU · {data.sku}</p>}
         {data.note && !complete && !dryRun && <p className="leading-relaxed text-muted-foreground">{data.note}</p>}
         {!!data.unverifiedTargetIds?.length && <p className="text-warning">待核实目标 · {data.unverifiedTargetIds.join('、')}</p>}
         {!!data.failedTargets?.length && (

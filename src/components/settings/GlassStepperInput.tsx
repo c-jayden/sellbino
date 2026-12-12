@@ -36,9 +36,9 @@ export function GlassStepperInput({
   };
 
   return (
-    <InputGroup>
+    <InputGroup className="h-11 sm:h-10">
       <InputGroupAddon align="inline-start">
-        <InputGroupButton size="icon-xs" aria-label="减少" disabled={value <= min} onClick={() => commit(String(value - step))}>
+        <InputGroupButton size="icon-xs" className="size-11 sm:size-8" aria-label="减少" disabled={value <= min} onClick={() => commit(String(value - step))}>
           <Minus />
         </InputGroupButton>
       </InputGroupAddon>
@@ -54,10 +54,10 @@ export function GlassStepperInput({
             e.currentTarget.blur();
           }
         }}
-        className="min-w-0 px-0 text-center tabular-nums"
+        className="h-full min-w-0 px-0 text-center tabular-nums"
       />
       <InputGroupAddon align="inline-end">
-        <InputGroupButton size="icon-xs" aria-label="增加" disabled={value >= max} onClick={() => commit(String(value + step))}>
+        <InputGroupButton size="icon-xs" className="size-11 sm:size-8" aria-label="增加" disabled={value >= max} onClick={() => commit(String(value + step))}>
           <Plus />
         </InputGroupButton>
       </InputGroupAddon>

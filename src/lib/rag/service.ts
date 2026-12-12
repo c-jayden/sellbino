@@ -6,12 +6,13 @@ import type {
 } from '@/lib/db/decision-outcomes-db';
 import type { PatrolAnomaly } from '@/lib/patrol/types';
 import { chunkDocument } from './chunker';
+import { knowledgeScope } from './kb-search-repo';
 import {
   buildApprovalDecisionDoc,
   buildPatrolReportDoc,
   BUILTIN_PLAYBOOK_MARKDOWN,
 } from './doc-builders';
-import { computeRecencyMultiplier, reciprocalRankFusion } from './fusion';
+import { computeRecencyMultiplier, isWeakEvidence, reciprocalRankFusion } from './fusion';
 import {
   deleteDocumentBySourceRef,
   findDocumentBySourceRef,
@@ -144,6 +145,21 @@ export async function ingestDocumentToKb(params: {
   };
 }
 
+/** 将手工来源与系统归档分开，自定义来源键只在各自命名空间内幂等更新。 */
+export async function ingestManualDocumentToKb(params: Parameters<typeof ingestDocumentToKb>[0]) {
+  const history = params.docType === 'approval' || params.docType === 'patrol';
+  const prefix = history
+    ? `archive:${await knowledgeScope(params.userId)}:manual:${params.docType}:`
+    : `manual:${params.docType}:`;
+  const sourceRef = params.sourceRef.startsWith(prefix) ? params.sourceRef : prefix + params.sourceRef;
+  const tag = history ? '[人工录入·非执行回执]' : '[人工录入]';
+  return ingestDocumentToKb({
+    ...params,
+    sourceRef,
+    title: params.title.startsWith(tag) ? params.title : `${tag} ${params.title}`,
+  });
+}
+
 /** 同步店铺专属 SOP 到知识库：非空则切片重索引，清空则同步删除旧索引防脏召回 */
 export async function syncCustomSopInKb(params: {
   userId: string;
@@ -160,7 +176,7 @@ export async function syncCustomSopInKb(params: {
     userId: params.userId,
     docType: 'sop',
     sourceRef: 'sop:workspace-custom',
-    title: '当前店铺专属运营 SOP（最高优先级）',
+    title: '当前店铺专属运营 SOP',
     content: `# 店铺专属运营 SOP\n\n${trimmed}`,
     creds: params.creds,
     forceReindex: params.forceReindex,
@@ -199,7 +215,7 @@ export async function syncDiagnosticFeedbackToKb(params: {
     `# 运营人工诊断纠偏记录（${label}）`,
     `- 标注日期：${dateStr}`,
     `- 标注人：${params.actorName || '运营成员'}`,
-    `- 判定类型：${params.rating === 'false_positive' ? '误报（false_positive，同类场景避免重复误报）' : '需修正（needs_edit，同类诊断请结合以下业务说明调整口径）'}`,
+    '- 记录性质：工作区成员反馈，未绑定站点，需结合当次数据核对。',
     ...(cleanNote ? [`- 运营纠偏说明：${cleanNote}`] : []),
     ...(cleanExcerpt ? [`- 原诊断摘要：${cleanExcerpt}`] : []),
   ].join('\n');
@@ -240,6 +256,7 @@ export async function ensureWorkspaceKnowledgeSeeded(params: {
 /** 自动沉淀历史早检复盘报告至知识库（显式标注为历史诊断建议，未验证采纳后效果） */
 export async function ingestPatrolReportToKb(params: {
   userId: string;
+  reportScope: string;
   runId: string;
   dateLabel: string;
   anomalies: PatrolAnomaly[];
@@ -254,7 +271,7 @@ export async function ingestPatrolReportToKb(params: {
   await ingestDocumentToKb({
     userId: params.userId,
     docType: 'patrol',
-    sourceRef: `patrol:${params.runId}`,
+    sourceRef: `archive:${params.reportScope}:patrol:${params.runId}`,
     title: doc.title,
     content: doc.content,
     extraSkus: doc.extraSkus,
@@ -346,11 +363,14 @@ export async function hybridSearchKnowledge(params: {
   const topK = Math.max(1, Math.min(8, params.topK ?? 5));
   const degradedReasons: string[] = [];
 
-  const mergedCreds = await mergeRuntimeRagCredentials(params.userId, params.creds);
-
+  const [mergedCreds, reportScope] = await Promise.all([
+    mergeRuntimeRagCredentials(params.userId, params.creds),
+    knowledgeScope(params.userId),
+  ]);
   const [ftsRows, queryEmbed] = await Promise.all([
     searchFtsCandidates({
       userId: params.userId,
+      reportScope,
       query: params.query,
       docTypes: params.docTypes,
       skuFilter: params.skuFilter,
@@ -363,6 +383,7 @@ export async function hybridSearchKnowledge(params: {
   if (queryEmbed.ok && queryEmbed.vectors[0] && queryEmbed.modelKey && queryEmbed.dim) {
     vectorRows = await searchVectorCandidates({
       userId: params.userId,
+      reportScope,
       queryVector: queryEmbed.vectors[0],
       embeddingModel: queryEmbed.modelKey,
       embeddingDim: queryEmbed.dim,
@@ -468,13 +489,7 @@ export async function hybridSearchKnowledge(params: {
           : 'fts5_only';
   }
 
-  const topCandidate = rerankRes.candidates[0];
-  const lowConfidence =
-    !topCandidate ||
-    (rerankRes.mode !== 'rrf_fallback' && (topCandidate.rerankScore ?? 0) < 0.45) ||
-    (rerankRes.mode === 'rrf_fallback' &&
-      (topCandidate.ftsScore ?? 0) < 2.8 &&
-      (topCandidate.vectorScore ?? 0) < 0.42);
+  const lowConfidence = isWeakEvidence(rerankRes.candidates[0], rerankRes.mode !== 'rrf_fallback');
 
   const filtered =
     rerankRes.mode !== 'rrf_fallback'

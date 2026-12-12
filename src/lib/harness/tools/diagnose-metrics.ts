@@ -7,11 +7,11 @@ import type { RegisteredTool } from './types';
 export const diagnoseStoreMetricsTool: RegisteredTool = {
   name: 'diagnose_store_metrics',
   description:
-    '查询亚马逊店铺 SKU 的确定性财务与广告归因指标（ACOS、TACOS、ROAS、毛利率、健康状态）。若首次未命中广告报表缓存，会自动在后台异步拉取近 30 天 Ads 归因报表而不阻塞本轮回复。',
+    '查询近期销售、库存、SKU 与广告指标。检查数据覆盖、过期标记和同步状态，汇总不一定代表全店。',
   riskLevel: 'safe_read',
   uiComponent: 'metrics_dashboard',
   parameters: z.object({
-    skuFilter: z.string().optional().describe('可选，按 SKU、商品标题或广告活动 ID 过滤'),
+    skuFilter: z.string().optional().describe('可选，按 SKU、ASIN、商品标题或广告活动 ID 过滤'),
   }),
   execute: async (rawArgs) => {
     const { skuFilter } = rawArgs as { skuFilter?: string };
@@ -64,12 +64,16 @@ export const diagnoseStoreMetricsTool: RegisteredTool = {
 
     return {
       connectorMode: connector.mode,
+      filteredBy: skuFilter || undefined,
+      salesScope: skuFilter ? 'filtered' : storeTotalSales30d == null ? 'listed_skus' : 'store',
+      salesStale: snapshot.salesStale,
+      adsStale: snapshot.adsStale || storeAdsSummary?.isStale,
       adMetricsSynced,
       adsSyncStatus,
       reportScope: adsSyncStatus === 'syncing' ? storeAdsSummary?.reportScope : undefined,
       adsSyncNote:
         adsSyncStatus === 'syncing'
-          ? '近 30 天亚马逊广告归因报表正在后台异步拉取（首次通常需要 1~3 分钟），请先基于已获取的销量与库存完成分析，并在结尾告知用户：广告数据同步完成后系统会自动发消息提醒。'
+          ? '广告归因报表正在同步，暂无可用的广告数据。'
           : undefined,
       adsReportWindow:
         storeAdsSummary?.startDate && storeAdsSummary?.endDate

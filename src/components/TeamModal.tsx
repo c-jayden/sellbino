@@ -6,7 +6,6 @@ import { TeamMemberForm } from './team/TeamMemberForm';
 import { TeamMemberRow } from './team/TeamMemberRow';
 import { buildInviteTemplate, type TeamMember } from './team/types';
 import { Alert, AlertDescription } from './ui/alert';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty';
@@ -266,15 +265,14 @@ export function TeamModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex h-[94dvh] max-h-[720px] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[78dvh] sm:max-w-[min(94vw,880px)]">
-        <DialogHeader className="min-h-14 shrink-0 flex-row items-center justify-between gap-2 border-b py-2 pr-12 pl-4 sm:pl-6">
-          <DialogTitle className="flex items-center gap-2">
-            <Users className="size-4 text-muted-foreground" />
+      <DialogContent className="flex max-h-[92dvh] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[min(84dvh,680px)] sm:max-w-[min(94vw,860px)] sm:[&>[data-slot=dialog-close]]:top-6">
+        <DialogHeader className="min-h-16 shrink-0 flex-row items-center justify-between gap-2 py-3 pr-14 pl-4 sm:min-h-20 sm:pr-16 sm:pl-7">
+          <DialogTitle className="flex items-center gap-2 text-lg font-semibold sm:text-xl">
             团队管理
-            <Badge variant="secondary" className="tabular-nums">{members.length}</Badge>
+            {!loading && <span className="text-sm font-normal text-muted-foreground tabular-nums">{members.length}</span>}
           </DialogTitle>
-          {!adding && (
-            <Button type="button" size="sm" className="min-h-10 sm:min-h-8" onClick={() => {
+          {!adding && members.length > 0 && (
+            <Button type="button" size="sm" className="min-h-11 sm:min-h-9" onClick={() => {
               setError(null);
               setAdding(true);
             }}>
@@ -294,7 +292,7 @@ export function TeamModal({
             submitLabel="创建"
             displayPlaceholder="选填"
             usernameInputRef={usernameInputRef}
-            className="shrink-0 border-b bg-muted/50 px-4 py-3.5 sm:px-6"
+            className="shrink-0 bg-muted/50 px-4 py-4 sm:px-7"
             onUsernameChange={setUsername}
             onDisplayNameChange={setDisplayName}
             onCanApproveChange={setCanApproveNew}
@@ -307,40 +305,38 @@ export function TeamModal({
         )}
 
         {error && (
-          <div className="mx-4 mt-4 sm:mx-6">
+          <div className="mx-4 mb-4 sm:mx-7">
             <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
           </div>
         )}
 
         {/* 主体：细线分隔成员表 */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
+        <div className="min-h-0 overflow-y-auto px-4 pb-4 sm:px-7">
           {loading && members.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-muted-foreground gap-2">
+            <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Spinner />
               加载中...
             </div>
-          ) : members.length === 0 ? (
-            <Empty className="h-full">
+          ) : members.length === 0 ? !adding && (
+            <Empty className="min-h-56">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Users /></EmptyMedia>
                 <EmptyTitle>还没有团队子账号</EmptyTitle>
-                <EmptyDescription>添加后系统将生成初始密码，可复制账号和密码发给团队成员。</EmptyDescription>
+                <EmptyDescription>创建后可复制用户名和初始密码，发给团队成员。</EmptyDescription>
               </EmptyHeader>
-              {!adding && (
-                <EmptyContent>
-                  <Button type="button" onClick={() => setAdding(true)}>
-                    <Plus data-icon="inline-start" />
-                    添加第一个子账号
-                  </Button>
-                </EmptyContent>
-              )}
+              <EmptyContent>
+                <Button type="button" className="max-sm:min-h-11" onClick={() => setAdding(true)}>
+                  <Plus data-icon="inline-start" />
+                  添加子账号
+                </Button>
+              </EmptyContent>
             </Empty>
           ) : (
             <div>
-              <div className="hidden md:grid md:grid-cols-[minmax(120px,1fr)_82px_76px_116px_148px] gap-4 pb-2.5 text-xs font-medium text-muted-foreground">
+              <div className="hidden md:grid md:grid-cols-[minmax(112px,1fr)_82px_72px_112px_156px] gap-4 pt-3 pb-2.5 text-[13px] font-medium text-muted-foreground">
                 <span>成员</span>
                 <span>权限</span>
-                <span>状态</span>
+                <span>密码状态</span>
                 <span>上次登录</span>
                 <span className="text-right">操作</span>
               </div>
@@ -409,8 +405,7 @@ export function TeamModal({
           )}
         </div>
 
-        <Separator />
-        <div className="flex shrink-0 items-center gap-4 px-4 py-3 text-xs sm:px-6" role="status">
+        <div className="flex shrink-0 items-center gap-4 bg-muted/50 px-4 py-3.5 text-[13px] leading-5 sm:px-7" role="status">
           {toast ? (
             <span className="inline-flex items-center gap-1.5 text-success animate-sb-enter">
               <Check className="w-3.5 h-3.5 shrink-0" />
@@ -418,7 +413,7 @@ export function TeamModal({
             </span>
           ) : (
             <span className="text-muted-foreground">
-              子账号共享你的 AI 模型与亚马逊店铺数据，首次登录需修改初始密码，不可查看或修改系统设置。
+              子账号共享店铺数据和模型，首次登录需修改密码。仅主账号可管理系统设置。
             </span>
           )}
         </div>

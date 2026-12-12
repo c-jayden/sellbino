@@ -104,6 +104,7 @@ export function useHarnessExecutor({
         mode: m.mode,
         maxSteps: m.maxSteps,
         tokenBudget: m.tokenBudget,
+        contextWindow: m.contextWindow,
       };
     },
     [resolveModelForSession]
@@ -414,7 +415,7 @@ export function useHarnessExecutor({
       const currentBatch = currentSess?.pendingApprovalBatch;
       if (!currentBatch || !currentSess) return;
 
-      updateSessionById(sid, (s) => ({ ...s, pendingApprovalBatch: null }), { bumpToTop: true });
+      // 提交期间卡片由 busy 禁用，待服务端确认后再清除；预检失败仍能重新核对。
       const approvedCount = decisions.filter((d) => d.approved).length;
       void executeRequestForSession(
         sid,
@@ -423,7 +424,7 @@ export function useHarnessExecutor({
           approvalBatch: { resumeToken: currentBatch.resumeToken, decisions },
           config: buildPayloadConfigForSession(sid),
         },
-        { checkpointLabel: `HITL 批量审批 (${approvedCount}/${decisions.length} 批准)` }
+        { checkpointLabel: `批量审批（批准 ${approvedCount}/${decisions.length} 项）` }
       );
     },
     [
@@ -431,7 +432,6 @@ export function useHarnessExecutor({
       buildPayloadConfigForSession,
       executeRequestForSession,
       getSessionById,
-      updateSessionById,
     ]
   );
 

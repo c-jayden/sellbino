@@ -59,7 +59,7 @@ export function NegativeKeywordsCard({ data }: NegativeKeywordsCardProps) {
           广告否定词回执 · {data.campaignName || data.campaignId}
           <Badge variant={isFailed ? 'destructive' : 'secondary'}>{badgeLabel}</Badge>
         </CardTitle>
-        <CardDescription>{matchLabel}（{data.matchType}）</CardDescription>
+        <CardDescription className="text-[13px] [overflow-wrap:anywhere]">{matchLabel}（{data.matchType}）</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 [overflow-wrap:anywhere]">
         {data.keywords.length > 0 && (

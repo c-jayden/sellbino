@@ -9,13 +9,13 @@ import type { RegisteredTool } from './types';
 export const listCampaignProductAdsTool: RegisteredTool = {
   name: 'list_campaign_product_ads',
   description:
-    '精准查询亚马逊广告活动底下绑定投放的具体商品（ASIN 与 SKU 映射关系）。【重要：禁止 N+1 逐个调用！查询多个活动时必须一次性传入包含全部 ID 的 campaignIds 数组，或直接传空对象 {} 一次拉取全量映射，绝不要拆成多次单条调用！】',
+    '批量查询广告活动下的投放商品、SKU、ASIN 和状态，按活动 ID 数组过滤。最多返回 200 条，截断时缩小范围。投放关联不能证明广告归因。',
   riskLevel: 'safe_read',
   parameters: z.object({
     campaignIds: z
-      .array(z.string())
+      .array(z.string().trim().min(1))
       .optional()
-      .describe('一次性传入所有需要查询的广告活动 ID 数组，或不传以一次拉取全部'),
+      .describe('一次性传入所有需要查询的广告活动 ID 数组，或不传以跨活动查询'),
   }),
   execute: async (rawArgs) => {
     const { campaignIds } = rawArgs as { campaignIds?: string[] };

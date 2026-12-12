@@ -3,7 +3,15 @@
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 
-import { Check, Copy, KeyRound, Pencil, Trash2 } from 'lucide-react';
+import { Check, Copy, Ellipsis, KeyRound, Pencil, Trash2 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { Tooltip } from '../Tooltip';
 import { formatLastLogin, type TeamMember } from './types';
 
@@ -42,7 +50,7 @@ export function TeamMemberRow({
   onConfirmDelete,
 }: TeamMemberRowProps) {
   const canCopyCreds = member.mustChangePassword && Boolean(member.tempPassword);
-  const initial = (member.displayName || member.username).slice(0, 1).toUpperCase();
+  const initial = Array.from(member.displayName || member.username)[0];
 
   const actions = isConfirmingReset || isConfirmingDelete ? (
     <div className="flex items-center gap-1">
@@ -55,7 +63,7 @@ export function TeamMemberRow({
       >
         {isConfirmingDelete ? (deleteBusy ? '移除中...' : '确认移除') : (resetBusy ? '重置中...' : '确认重置')}
       </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={isConfirmingDelete ? onCancelDelete : onCancelReset}>
+      <Button type="button" size="sm" variant="ghost" disabled={deleteBusy || resetBusy} onClick={isConfirmingDelete ? onCancelDelete : onCancelReset}>
         取消
       </Button>
     </div>
@@ -73,38 +81,50 @@ export function TeamMemberRow({
           <Pencil />
         </Button>
       </Tooltip>
-      <Tooltip content="重置密码">
-        <Button type="button" variant="ghost" size="icon" onClick={() => onRequestReset(member.id)} aria-label="重置密码">
-          <KeyRound />
-        </Button>
-      </Tooltip>
-      <Tooltip content="移除子账号">
-        <Button type="button" variant="ghost" size="icon" onClick={() => onRequestDelete(member.id)} aria-label="移除子账号">
-          <Trash2 className="text-destructive" />
-        </Button>
-      </Tooltip>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button type="button" variant="ghost" size="icon" aria-label={'更多操作 ' + member.username} />}
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuGroup>
+            <DropdownMenuItem className="max-md:min-h-11" onClick={() => onRequestReset(member.id)}>
+              <KeyRound />
+              重置密码
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" className="max-md:min-h-11" onClick={() => onRequestDelete(member.id)}>
+              <Trash2 />
+              移除子账号
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 
   return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-2 border-b py-3 md:grid-cols-[minmax(120px,1fr)_82px_76px_116px_148px] md:gap-4">
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-sm font-medium">{initial}</div>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b py-4 last:border-0 md:grid-cols-[minmax(112px,1fr)_82px_72px_112px_156px] md:gap-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="grid size-9 shrink-0 place-items-center rounded-full bg-selected text-sm font-semibold text-ink">{initial}</div>
         <div className="min-w-0">
           <div className="truncate text-sm font-medium">{member.displayName}</div>
-          <div className="truncate text-xs text-muted-foreground">@{member.username}</div>
+          <div className="truncate text-[13px] text-muted-foreground">@{member.username}</div>
         </div>
       </div>
-      <div className="col-span-full flex flex-wrap items-center gap-3 pl-10 md:contents">
+      <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 sm:pl-12 md:contents">
         <Badge variant={member.canApproveActions ? 'secondary' : 'outline'}>
           {member.canApproveActions ? '允许审批' : '仅查看'}
         </Badge>
-        <span className={member.mustChangePassword ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
-          {member.mustChangePassword ? '待改密' : '已改密'}
+        <span className={member.mustChangePassword ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
+          {member.mustChangePassword ? '待修改' : '已修改'}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">{formatLastLogin(member.lastLoginAt)}</span>
+        <span className="text-[13px] text-muted-foreground tabular-nums">{formatLastLogin(member.lastLoginAt)}</span>
       </div>
-      <div className="col-start-2 row-start-1 flex justify-end gap-1 md:col-auto md:row-auto">{actions}</div>
+      <div className="col-start-2 row-start-1 flex justify-end md:col-auto md:row-auto md:gap-1 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11">{actions}</div>
     </div>
   );
 }

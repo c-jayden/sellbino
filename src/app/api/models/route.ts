@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireOwnerAuth } from '@/lib/auth/session';
 import {
   getMaskedModelRegistry,
-  ModelRegistrySaveInput,
+  ModelRegistryInputError,
+  type ModelRegistrySaveInput,
   saveModelRegistry,
 } from '@/lib/db/models-db';
 
@@ -28,10 +29,13 @@ export async function PUT(req: NextRequest) {
   if (auth.error) return auth.error;
 
   try {
-    const body = (await req.json()) as ModelRegistrySaveInput;
+    const body = (await req.json().catch(() => null)) as ModelRegistrySaveInput;
     const registry = await saveModelRegistry(auth.user.id, body);
     return NextResponse.json({ ok: true, registry });
   } catch (err) {
+    if (err instanceof ModelRegistryInputError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 400 });
+    }
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : String(err) },
       { status: 500 }

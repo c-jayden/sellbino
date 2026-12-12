@@ -133,7 +133,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
             id: `tr-appr-${event.batch.resumeToken}`,
             stepIndex: event.stepIndex,
             type: 'approval',
-            title: `HITL 批量挂起审批（${event.batch.approvals.length} 项）`,
+            title: `已发起 ${event.batch.approvals.length} 项审批`,
             detail: event.batch.approvals.map((a) => a.toolName).join(' + '),
             timestamp: Date.now(),
             status: 'paused',
@@ -174,12 +174,20 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
     }));
   },
 
-  /** 本步 Token 消耗累加：实时驱动底部 Token 水位圆环 */
+  /** 任务用量取服务端累计值；会话统计只加本次增量，不能把两者当作上下文长度。 */
   token_usage: (event, ctx) => {
-    ctx.updateSession((s) => ({ ...s, totalTokens: s.totalTokens + event.tokens }));
+    ctx.updateSession((s) => ({
+      ...s,
+      totalTokens: s.totalTokens + event.tokens,
+      messages: s.messages.map(m =>
+        m.id === ctx.assistantMsgId && event.tokenBudget
+          ? { ...m, runUsage: { used: event.totalTokens, budget: event.tokenBudget } }
+          : m
+      ),
+    }));
   },
 
-  /** 运行中途自动上下文压缩完成：在当前助手消息前插入压缩边界锚点并重置 Token 水位 */
+  /** 摘要只替换旧历史，边界放在本次请求之前，后续追问仍可看到原问题。 */
   context_compacted: (event, ctx) => {
     const boundaryMsg: HarnessMessage = {
       id: `cmp-mid-${Date.now()}`,
@@ -189,15 +197,14 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
       content: `[运行中途已自动优化上下文 · ${event.beforeTokens.toLocaleString()} → ${event.afterTokens.toLocaleString()} Tokens]\n${event.summary}`,
     };
     ctx.updateSession((s) => {
-      const idx = s.messages.findIndex((m) => m.id === ctx.assistantMsgId);
-      const nextMessages =
-        idx === -1
-          ? [...s.messages, boundaryMsg]
-          : [...s.messages.slice(0, idx), boundaryMsg, ...s.messages.slice(idx)];
+      const assistant = s.messages.findIndex((m) => m.id === ctx.assistantMsgId);
+      if (assistant < 0) return s;
+      const user = s.messages.slice(0, assistant).findLastIndex((m) => m.role === 'user');
+      const idx = user < 0 ? assistant : user;
+      const nextMessages = [...s.messages.slice(0, idx), boundaryMsg, ...s.messages.slice(idx)];
       return {
         ...s,
         messages: nextMessages,
-        totalTokens: event.afterTokens,
         traces: [
           ...s.traces,
           {
@@ -205,7 +212,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
             stepIndex: event.stepIndex,
             type: 'thought',
             title: '中途自动优化上下文完成',
-            detail: `上下文已从 ${event.beforeTokens.toLocaleString()} Tokens 压缩至 ${event.afterTokens.toLocaleString()} Tokens，推理循环继续执行。`,
+            detail: `保留的消息约从 ${event.beforeTokens.toLocaleString()} Tokens 减至 ${event.afterTokens.toLocaleString()} Tokens，继续执行。`,
             timestamp: Date.now(),
             status: 'success',
           },
@@ -221,7 +228,15 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
       (s) => ({
         ...s,
         messages: s.messages.map((m) =>
-          m.id === ctx.assistantMsgId ? { ...m, streaming: false } : m
+          m.id === ctx.assistantMsgId
+            ? {
+                ...m,
+                streaming: false,
+                ...((event.code === 'TOKEN_BUDGET' || event.code === 'CONTEXT_WINDOW')
+                  ? { interrupted: true, interruptedReason: event.reason }
+                  : {}),
+              }
+            : m
         ),
         traces: [
           ...s.traces.map((t) =>
@@ -272,7 +287,7 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
             id: `tr-done-${Date.now()}`,
             stepIndex: s.traces.length + 1,
             type: 'final_answer',
-            title: '执行环收敛完成',
+            title: '执行完成',
             detail: `本轮消耗 ${event.totalTokens} Tokens`,
             timestamp: Date.now(),
             status: 'success',

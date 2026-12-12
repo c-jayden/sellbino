@@ -3,6 +3,8 @@ import { getD1 } from '@/lib/db/d1';
 import type { GeneratedChunk } from './chunker';
 import { getEffectiveRagConfig, getMaskedRagConfig, updateRagConfig } from './kb-config-repo';
 import {
+  DOCUMENT_SCOPE_SQL,
+  knowledgeScope,
   listChunksNeedingEmbedding,
   type RawChunkRow,
   safeParseStringArray,
@@ -191,13 +193,11 @@ export async function listKnowledgeDocuments(
   docType?: KbDocType
 ): Promise<KbDocumentRecord[]> {
   const db = await getD1();
-  const sql = docType
-    ? `SELECT id, user_id, doc_type, source_ref, title, content, skus_json, content_hash, created_at, updated_at
-       FROM kb_documents WHERE user_id = ? AND doc_type = ? ORDER BY updated_at DESC LIMIT 80`
-    : `SELECT id, user_id, doc_type, source_ref, title, content, skus_json, content_hash, created_at, updated_at
-       FROM kb_documents WHERE user_id = ? ORDER BY updated_at DESC LIMIT 80`;
-
-  const stmt = docType ? db.prepare(sql).bind(userId, docType) : db.prepare(sql).bind(userId);
+  const scope = await knowledgeScope(userId);
+  const sql = `SELECT id, user_id, doc_type, source_ref, title, content, skus_json, content_hash, created_at, updated_at
+       FROM kb_documents d WHERE user_id = ? AND ${DOCUMENT_SCOPE_SQL} ${docType ? 'AND doc_type = ?' : ''}
+       ORDER BY updated_at DESC LIMIT 80`;
+  const stmt = db.prepare(sql).bind(userId, scope, scope, ...(docType ? [docType] : []));
   const { results } = await stmt.all<{
     id: string;
     user_id: string;
@@ -233,18 +233,20 @@ export async function getKnowledgeStats(userId: string): Promise<{
   byDocType: Record<string, number>;
 }> {
   const db = await getD1();
+  const scope = await knowledgeScope(userId);
   const [docCounts, chunkStats] = await Promise.all([
     db
-      .prepare('SELECT doc_type, COUNT(*) as cnt FROM kb_documents WHERE user_id = ? GROUP BY doc_type')
-      .bind(userId)
+      .prepare(`SELECT doc_type, COUNT(*) as cnt FROM kb_documents d WHERE user_id = ? AND ${DOCUMENT_SCOPE_SQL} GROUP BY doc_type`)
+      .bind(userId, scope, scope)
       .all<{ doc_type: string; cnt: number }>(),
     db
       .prepare(
         `SELECT COUNT(*) as total,
                 SUM(CASE WHEN embedding_json IS NOT NULL THEN 1 ELSE 0 END) as embedded
-         FROM kb_chunks WHERE user_id = ?`
+         FROM kb_chunks c JOIN kb_documents d ON d.id = c.doc_id AND d.user_id = c.user_id
+         WHERE c.user_id = ? AND ${DOCUMENT_SCOPE_SQL}`
       )
-      .bind(userId)
+      .bind(userId, scope, scope)
       .first<{ total?: number; embedded?: number }>(),
   ]);
 

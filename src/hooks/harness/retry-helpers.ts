@@ -43,7 +43,7 @@ export function buildMessageRetryPlan(
     };
     const keptMessages = [...session.messages.slice(0, msgIdx), cleanedTarget];
     const continuationPrompt =
-      '上一轮在工具数据拉取完成后被中断，请直接基于上述历史中已获取的工具数据缓存继续分析并给出最终结论，无需重复调用已完成的只读工具。';
+      '上一轮中断。请继续回答原问题，先核实历史资料是否仍适用，必要时重新查询。只做分析，不重新发起审批或重复提交变更。';
 
     return {
       nextMessages: keptMessages,
@@ -51,7 +51,10 @@ export function buildMessageRetryPlan(
       traceDetail: `已保留 ${completedTools.length} 项已完成工具结果，直接继续汇总结论`,
       reqBody: {
         prompt: continuationPrompt,
-        history: buildEffectiveLlmHistory(keptMessages),
+        // 界面清除错误标记，但发给上下文管理器的末条记录仍是尚未汇总的工具证据。
+        history: buildEffectiveLlmHistory([
+          ...keptMessages.slice(0, -1), { ...cleanedTarget, interrupted: true },
+        ]),
         config,
       },
       checkpointLabel: '续跑分析结论',
@@ -63,7 +66,7 @@ export function buildMessageRetryPlan(
   const hasPrevUser = prevMsg?.role === 'user' && prevMsg.content.trim().length > 0;
   const promptToRun = hasPrevUser
     ? prevMsg.content
-    : '上次分析或任务在执行途中被意外中断，请基于已有上下文继续完成并给出最终结论。';
+    : '上轮中断。请根据可核实的结果说明进度，不推断执行成败，不重复提交变更。';
   const historyForLlm = hasPrevUser
     ? buildEffectiveLlmHistory(session.messages.slice(0, msgIdx - 1))
     : buildEffectiveLlmHistory(messagesWithoutBroken);

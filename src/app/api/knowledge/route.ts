@@ -14,7 +14,7 @@ import {
   backfillWorkspaceEmbeddings,
   ensureWorkspaceKnowledgeSeeded,
   hybridSearchKnowledge,
-  ingestDocumentToKb,
+  ingestManualDocumentToKb,
 } from '@/lib/rag/service';
 import { KbDocType } from '@/lib/rag/types';
 
@@ -150,9 +150,9 @@ export async function POST(req: NextRequest) {
     const sourceRef =
       typeof body.sourceRef === 'string' && body.sourceRef.trim()
         ? body.sourceRef.trim()
-        : `manual:${Date.now()}`;
+        : crypto.randomUUID();
 
-    const res = await ingestDocumentToKb({
+    const res = await ingestManualDocumentToKb({
       userId: auth.user.workspaceUserId,
       docType,
       sourceRef,

@@ -155,8 +155,10 @@ export function resolveEmbeddingTarget(creds?: RagRuntimeCredentials): Embedding
   const explicitModel = creds?.embeddingModel?.trim() || '';
   const hasExplicitOverride = Boolean(explicitKey || explicitUrl || explicitModel);
 
-  const apiKey = explicitKey || creds?.chatApiKey?.trim() || '';
-  const baseUrl = explicitUrl || creds?.chatBaseUrl?.trim() || 'https://api.openai.com/v1';
+  const chatBase = creds?.chatBaseUrl?.trim() || 'https://api.openai.com/v1';
+  const baseUrl = explicitUrl || chatBase;
+  const sameEndpoint = normalizeEndpoint(baseUrl, '/embeddings') === normalizeEndpoint(chatBase, '/embeddings');
+  const apiKey = explicitKey || (sameEndpoint ? creds?.chatApiKey?.trim() || '' : '');
   const capability = detectProviderCapabilities(baseUrl);
 
   if (!apiKey) {

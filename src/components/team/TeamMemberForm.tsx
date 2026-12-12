@@ -44,7 +44,7 @@ export function TeamMemberForm({
   const key = React.useId();
   return (
     <form noValidate onSubmit={onSubmit} style={style} className={className}>
-      <FieldGroup className="grid grid-cols-2 items-end gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
+      <FieldGroup className="grid grid-cols-2 items-end gap-3 md:grid-cols-[1fr_1fr_auto_auto] [&_input]:h-11 md:[&_input]:h-9">
         <Field className="min-w-0">
           <FieldLabel htmlFor={key + '-username'}>用户名</FieldLabel>
           <Input
@@ -52,7 +52,7 @@ export function TeamMemberForm({
             ref={usernameInputRef}
             value={username}
             onChange={(e) => onUsernameChange(e.target.value)}
-            placeholder="3~24 位字符"
+            placeholder="3–24 位字符"
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
@@ -78,10 +78,10 @@ export function TeamMemberForm({
           variant="outline" spacing={0} size="sm"
           className="col-span-full w-full md:col-auto md:w-auto"
         >
-          <ToggleGroupItem className="min-h-11 flex-1 md:min-h-8" value="view">仅查看</ToggleGroupItem>
-          <ToggleGroupItem className="min-h-11 flex-1 md:min-h-8" value="approve">允许审批</ToggleGroupItem>
+          <ToggleGroupItem className="min-h-11 flex-1 md:min-h-9" value="view">仅查看</ToggleGroupItem>
+          <ToggleGroupItem className="min-h-11 flex-1 md:min-h-9" value="approve">允许审批</ToggleGroupItem>
         </ToggleGroup>
-        <div className="col-span-full flex justify-end gap-2 md:col-auto">
+        <div className="col-span-full flex justify-end gap-2 md:col-auto max-md:[&_button]:min-h-11">
           <Button type="button" variant="outline" onClick={onCancel}>取消</Button>
           <Button type="submit" disabled={busy}>
             {busy && <Spinner data-icon="inline-start" />}

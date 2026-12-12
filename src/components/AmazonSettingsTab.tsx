@@ -5,7 +5,7 @@ import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 import { Spinner } from './ui/spinner';
 
 import { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Link2, ShieldCheck } from 'lucide-react';
+import { KeyRound, Link2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AmazonRegion } from '@/lib/amazon/types';
 import type { MaskedAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { AmazonCredentialCard } from './settings/amazon/AmazonCredentialCard';
@@ -187,7 +187,7 @@ export function AmazonSettingsTab() {
 
   if (loading) {
     return (
-      <div className="p-10 flex items-center justify-center gap-2 text-xs text-[var(--sb-text-muted)]">
+      <div className="p-10 flex items-center justify-center gap-2 text-sm text-muted-foreground">
         <Spinner />
         <span>正在读取服务端配置...</span>
       </div>
@@ -195,53 +195,40 @@ export function AmazonSettingsTab() {
   }
 
   if (!masked) {
-    return <p role="alert" className="p-5 text-sm text-[var(--sb-danger)]">未能读取店铺设置，请重新打开设置重试</p>;
+    return <p role="alert" className="p-5 text-sm text-destructive">未能读取店铺设置，请重新打开设置重试</p>;
   }
   const { connectorMode, dryRun } = masked;
 
   return (
-    <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-3 text-xs">
-      <div className="flex flex-col gap-3 rounded-xl border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">数据源</span>
-            <ToggleGroup
-              aria-label="数据源"
-              variant="outline"
-              size="sm"
-              spacing={0}
-              disabled={saving}
-              value={[connectorMode]}
-              onValueChange={([mode]) => {
-                if (mode && mode !== connectorMode) void persistQuickPatch({ connectorMode: mode });
-              }}
-            >
-              <ToggleGroupItem value="mock" className="min-h-11 sm:min-h-8">Mock 演示</ToggleGroupItem>
-              <ToggleGroupItem value="live" className="min-h-11 sm:min-h-8">Live 真实店铺</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <Button
-            type="button"
-            variant={dryRun ? 'secondary' : 'destructive'}
+    <div className="@container px-5 pt-4 pb-5 md:px-7 md:pt-0 md:pb-7">
+      <div className="flex items-center gap-2 md:sticky md:top-0 md:z-10 md:-mx-7 md:min-h-20 md:bg-popover md:pr-16 md:pl-7">
+        <h3 className="max-md:sr-only md:text-xl md:font-semibold">店铺连接</h3>
+        {savingTarget === 'settings' && <Spinner className="max-md:sr-only" aria-label="正在保存设置" />}
+      </div>
+      <div className="grid gap-3 @min-[540px]:grid-cols-[1fr_1.35fr] @min-[540px]:gap-7">
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="text-sm font-medium">数据来源</span>
+          <ToggleGroup
+            aria-label="数据源"
+            className="w-full"
+            variant="segmented"
+            size="sm"
             disabled={saving}
-            aria-pressed={dryRun}
-            onClick={() => void persistQuickPatch({ dryRun: !dryRun })}
-            className="min-h-11 sm:min-h-8"
+            value={[connectorMode]}
+            onValueChange={([mode]) => {
+              if (mode && mode !== connectorMode) void persistQuickPatch({ connectorMode: mode });
+            }}
           >
-            <ShieldCheck data-icon="inline-start" />
-            {dryRun ? '演练安全锁已开启' : '警告：真实写入已解锁'}
-          </Button>
+            <ToggleGroupItem value="mock" className="min-h-11 flex-1 sm:min-h-8">模拟数据</ToggleGroupItem>
+            <ToggleGroupItem value="live" className="min-h-11 flex-1 sm:min-h-8">真实店铺</ToggleGroupItem>
+          </ToggleGroup>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            亚马逊站点
-            {savingTarget === 'settings' && <Spinner aria-label="正在保存设置" />}
-          </span>
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className="text-sm font-medium">亚马逊站点</span>
           <ToggleGroup
             aria-label="亚马逊站点"
-            variant="outline"
+            variant="segmented"
             size="sm"
-            spacing={0}
             value={[region]}
             disabled={saving}
             onValueChange={([value]) => {
@@ -250,7 +237,7 @@ export function AmazonSettingsTab() {
                 void persistQuickPatch({ region: next.region, marketplaceId: next.marketplaceId });
               }
             }}
-            className="w-full sm:w-auto"
+            className="w-full"
           >
             {REGION_PRESETS.map((item) => (
               <ToggleGroupItem key={item.region} value={item.region} className="min-h-11 flex-1 sm:min-h-8">
@@ -261,19 +248,41 @@ export function AmazonSettingsTab() {
         </div>
       </div>
 
-      {/* 行 2：SP-API */}
+      <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3 dark:bg-control/65">
+        <div className="flex min-w-0 items-start gap-2 @min-[460px]:flex-1">
+          {dryRun ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" />}
+          <div className="min-w-0">
+            <h4 className={dryRun ? 'font-medium' : 'font-medium text-destructive'}>{dryRun ? '演练模式' : '已允许真实写入'}</h4>
+            <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
+              {dryRun ? '审批后只演练，不修改店铺数据。'
+                : connectorMode === 'live' ? '批准的操作会提交到亚马逊，请核对站点和变更内容。' : '切换到真实店铺后，批准的操作会提交到亚马逊。'}
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={saving}
+          onClick={() => void persistQuickPatch({ dryRun: !dryRun })}
+          className="min-h-11 w-full text-muted-foreground @min-[460px]:min-h-9 @min-[460px]:w-36"
+        >
+          {dryRun ? '允许真实写入' : '恢复演练模式'}
+        </Button>
+      </div>
+
       <AmazonCredentialCard
-        icon={<KeyRound className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />}
-        title="店铺与库存接口 (SP-API)"
+        icon={<KeyRound className="size-5 shrink-0 text-ink" />}
+        title="商品与库存"
+        subtitle="SP-API"
         helpTitle="查看 SP-API 配置指南"
         helpLinkText="如何获取 SP-API 凭证？"
         statusNode={
           masked?.spVerified ? (
-            <span style={{ color: 'var(--sb-success)' }}>● 已授权连接</span>
+            <span className="text-success">已授权连接</span>
           ) : masked?.hasSpRefreshToken ? (
-            <span style={{ color: 'var(--sb-warn)' }}>● 待验证连接</span>
+            <span className="text-warning">待验证连接</span>
           ) : (
-            '未配置私有应用凭证'
+            '未配置'
           )
         }
         verified={Boolean(masked?.spVerified)}
@@ -285,12 +294,12 @@ export function AmazonSettingsTab() {
         refreshToken={spRefreshToken}
         clientIdPlaceholder="请输入 SP-API 应用的 Client ID"
         clientSecretPlaceholder={
-          masked?.hasSpClientSecret ? '已安全保存，留空保持不变' : '请输入 Client Secret'
+          masked?.hasSpClientSecret ? '已保存，留空保持不变' : '请输入 Client Secret'
         }
         refreshTokenLabel="Refresh Token"
         refreshTokenPlaceholder={
           masked?.hasSpRefreshToken
-            ? '已安全保存，留空保持不变'
+            ? '已保存，留空保持不变'
             : '请输入卖家后台授权生成的 Refresh Token'
         }
         onToggleExpand={() => setExpandSp((v) => !v)}
@@ -303,19 +312,20 @@ export function AmazonSettingsTab() {
 
       {/* 行 3：Amazon Ads API v3 */}
       <AmazonCredentialCard
-        icon={<Link2 className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />}
-        title="广告投放接口 (Ads API v3)"
+        icon={<Link2 className="size-5 shrink-0 text-ink" />}
+        title="广告投放"
+        subtitle="Ads API v3"
         helpTitle="查看 Ads API 配置指南"
         helpLinkText="如何获取 Ads Refresh Token？"
         statusNode={
           masked?.adsVerified ? (
-            <span style={{ color: 'var(--sb-success)' }}>
-              ● 已授权连接{masked.adsProfileId ? ` · Profile ${masked.adsProfileId}` : ''}
+            <span className="text-success">
+              已授权连接{masked.adsProfileId ? ` · Profile ${masked.adsProfileId}` : ''}
             </span>
           ) : masked?.hasAdsRefreshToken ? (
-            <span style={{ color: 'var(--sb-warn)' }}>● 待验证连接</span>
+            <span className="text-warning">待验证连接</span>
           ) : (
-            '未配置广告应用凭证'
+            '未配置'
           )
         }
         verified={Boolean(masked?.adsVerified)}
@@ -327,13 +337,13 @@ export function AmazonSettingsTab() {
         refreshToken={adsRefreshToken}
         clientIdPlaceholder="请输入亚马逊广告应用的 Client ID"
         clientSecretPlaceholder={
-          masked?.hasAdsClientSecret ? '已安全保存，留空保持不变' : '请输入 Client Secret'
+          masked?.hasAdsClientSecret ? '已保存，留空保持不变' : '请输入 Client Secret'
         }
-        refreshTokenLabel="授权码 / Refresh Token（自动换票并静默获取 Profile ID）"
+        refreshTokenLabel="授权码或 Refresh Token（自动获取 Profile ID）"
         refreshTokenPlaceholder={
           masked?.hasAdsRefreshToken
-            ? '已安全保存，留空保持不变'
-            : '粘贴授权回调链接、code 授权码或 Atzr|... Refresh Token'
+            ? '已保存，留空保持不变'
+            : '授权回调链接、授权码或 Refresh Token'
         }
         onToggleExpand={() => setExpandAds((v) => !v)}
         onOpenHelp={() => setHelpDoc('ads')}
@@ -361,6 +371,7 @@ export function AmazonSettingsTab() {
           type={feedback.type}
           text={feedback.text}
           onClose={() => setFeedback(null)}
+          className="mt-4"
         />
       )}
 

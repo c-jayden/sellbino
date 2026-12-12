@@ -51,7 +51,7 @@ export function SkuProfileList({
   onPageChange,
 }: SkuProfileListProps) {
   return (
-    <div className="@container rounded-xl border">
+    <div className="@container rounded-xl border max-sm:[&_input]:h-11 max-sm:[&_button]:min-h-11">
       {entries.length === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的 SKU</p>
       )}
@@ -60,7 +60,7 @@ export function SkuProfileList({
           key={idx}
           role="group"
           aria-label={'商品 ' + (row.sku || idx + 1)}
-          className="grid grid-cols-6 items-end gap-2 border-b p-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(124px,1fr)_104px_repeat(4,78px)_114px_32px]"
+          className="grid grid-cols-6 items-end gap-2 border-b p-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(116px,1fr)_104px_repeat(4,78px)_114px_36px]"
         >
           <Field className="col-span-3 min-w-0 @min-[768px]:col-span-1">
             <FieldLabel className={position > 0 ? '@min-[768px]:sr-only' : undefined} htmlFor={'store-sku-' + idx}>SKU</FieldLabel>
@@ -106,7 +106,7 @@ export function SkuProfileList({
                     const n = parseOptNum(e.target.value);
                     onUpdateRow(idx, { [key]: percent && n !== undefined ? Number((n / 100).toFixed(3)) : n });
                   }}
-                  className="px-1 text-right tabular-nums"
+                  className="px-2 text-right tabular-nums"
                 />
               </Field>
             );
@@ -117,19 +117,19 @@ export function SkuProfileList({
             aria-label="删除 SKU"
             variant="ghost"
             size="icon"
-            className="col-start-6 row-start-1 justify-self-end @min-[768px]:col-start-8 @min-[768px]:self-end"
+            className="col-start-6 row-start-1 justify-self-end max-sm:min-w-11 @min-[768px]:col-start-8 @min-[768px]:self-end"
           >
             <Trash2 />
           </Button>
           {meta && (
-            <div className="col-span-full text-xs text-muted-foreground tabular-nums">
+            <div className="col-span-full text-[13px] leading-5 text-muted-foreground tabular-nums">
               ${meta.price.toFixed(2)} · 可售 {meta.fbaStock} 件 · 近 30 天售出 {meta.totalUnits30d} 件
             </div>
           )}
         </div>
       ))}
       {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-[13px] leading-5 text-muted-foreground">
           <span>共 {totalVisible} 条</span>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>

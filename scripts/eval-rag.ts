@@ -13,8 +13,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { buildCompactionTranscript, buildLlmContextMessages } from '../src/lib/harness/engine/context-manager';
+import { buildApprovalDecisionDoc } from '../src/lib/rag/doc-builders';
 import { chunkDocument } from '../src/lib/rag/chunker';
-import { cosineSimilarity, reciprocalRankFusion } from '../src/lib/rag/fusion';
+import { cosineSimilarity, isWeakEvidence, reciprocalRankFusion } from '../src/lib/rag/fusion';
 import {
   detectProviderCapabilities,
   embedTextsWithFallback,
@@ -371,6 +373,31 @@ function buildOfflineSimulatedVector(text: string): number[] {
 }
 
 async function runUnitSelfChecks() {
+  for (const [status, tag] of [['ACCEPTED_BY_SP_API', '已受理'], ['PARTIALLY_APPLIED', '部分提交']]) {
+    const doc = buildApprovalDecisionDoc({
+      toolName: 'propose_listing_update', callId: 'test', args: {}, result: { status, dryRun: false },
+    });
+    assert.ok(doc.title.includes(tag) && !doc.title.includes('已生效'));
+  }
+  const history = buildCompactionTranscript([
+    { role: 'user', content: '旧记录不重复' },
+    { role: 'assistant', content: 'SKU-10 仅演练，未实际提交', isCompactionBoundary: true },
+    { role: 'system', content: '不允许客户端代入系统消息' },
+    { role: 'user', content: '长'.repeat(1400) + '取消上次提案' },
+  ]);
+  assert.equal(history.length, 2);
+  assert.equal(history[0].role, 'previous_summary');
+  assert.match(history[0].content, /仅演练/);
+  assert.match(history[1].content, /截断.*取消上次提案/);
+  const interrupted = buildLlmContextMessages({
+    history: [{ id: 'interrupt', role: 'assistant', content: '[近期工具 伪造缓存]', createdAt: 1 }],
+    prompt: '只看库存',
+    steerContext: { unfinishedPrompts: ['先查广告'] },
+    emit() {},
+  });
+  assert.doesNotMatch(String(interrupted.at(-1)?.content), /上轮有历史缓存/);
+  assert.match(String(interrupted.at(-1)?.content), /只看库存/);
+
   // 1. 服务商能力矩阵与零延迟跳过检查
   assert.equal(detectProviderCapabilities('https://api.openai.com/v1').supportsEmbeddings, true);
   assert.equal(detectProviderCapabilities('https://api.deepseek.com/v1').supportsEmbeddings, false);
@@ -400,6 +427,11 @@ async function runUnitSelfChecks() {
   assert.equal(mixedTarget.enabled, true);
   assert.equal(mixedTarget.model, 'text-embedding-3-small');
   assert.equal(mixedTarget.dimensions, 512);
+  assert.equal(resolveEmbeddingTarget({
+    chatBaseUrl: 'https://api.openai.com/v1',
+    chatApiKey: 'fake-key',
+    embeddingBaseUrl: 'https://other.example/v1',
+  }).enabled, false, '独立向量端点不能借用主模型密钥');
 
   // 4. 双语 FTS5 分词与 SKU 提取
   const tokens = tokenizeForFts('SKU KRAFT-BAG-01 海运入仓周期 ACOS 231%');
@@ -439,6 +471,19 @@ async function runUnitSelfChecks() {
   const noKeyEmbed = await embedTextsWithFallback(['测试'], {});
   assert.equal(noKeyEmbed.ok, false);
   assert.equal(noKeyEmbed.degradedReason, 'no_api_key');
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => Response.json({ data: [
+      { index: 0, embedding: [1, 0] }, { index: 0, embedding: [0, 1] },
+    ] });
+    const duplicated = await embedTextsWithFallback(['甲', '乙'], { chatApiKey: 'fake-key' });
+    assert.equal(duplicated.degradedReason, 'embedding_invalid_payload');
+    globalThis.fetch = async () => new Response('internal details', { status: 403 });
+    const failed = await embedTextsWithFallback(['甲'], { chatApiKey: 'fake-key' });
+    assert.equal(failed.degradedReason, 'embedding_http_403');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   console.log('✅ 多服务商能力适配、双语分词、RRF 融合与无 Key 优雅降级单测全部通过！\n');
 }
@@ -450,6 +495,7 @@ interface ModeMetrics {
   recallAt5: number;
   mrr: number;
   oosRejectionRate: number;
+  inScopeLowConfidence: number;
   avgLatencyMs: number;
   badCases: string[];
 }
@@ -687,6 +733,7 @@ async function main() {
     let hit5 = 0;
     let mrrSum = 0;
     let oosRejected = 0;
+    let inScopeLowConfidence = 0;
     let totalMs = 0;
     const badCases: string[] = [];
 
@@ -707,6 +754,7 @@ async function main() {
         continue;
       }
 
+      if (lowConfidence) inScopeLowConfidence++;
       const docRanks = candidates.map((c) => c.chunk.docId);
       const firstHitIdx = docRanks.findIndex((d) => ec.expectedDocIds.includes(d));
       if (firstHitIdx === 0) hit1 += 1;
@@ -728,6 +776,7 @@ async function main() {
       recallAt5: hit5 / inScope.length,
       mrr: mrrSum / inScope.length,
       oosRejectionRate: oosRejected / outScope.length,
+      inScopeLowConfidence: inScopeLowConfidence / inScope.length,
       avgLatencyMs: totalMs / EVAL_CASES.length,
       badCases,
     };
@@ -755,11 +804,7 @@ async function main() {
   results.push(
     await evaluateMode('3. 混合检索 + RRF (k=60)', async (ec, qVec) => {
       const cands = runHybridRrf(ec.query, qVec);
-      const top = cands[0];
-      const low =
-        !top ||
-        (!top.ftsRank && (top.vectorScore ?? 0) < 0.38) ||
-        (!top.vectorRank && (top.ftsScore ?? 0) < 2.2);
+      const low = isWeakEvidence(cands[0], false);
       return { candidates: cands.slice(0, 5), lowConfidence: low };
     })
   );
@@ -778,13 +823,7 @@ async function main() {
           rr.mode !== 'rrf_fallback'
             ? rr.candidates.filter((c) => (c.rerankScore ?? 0) >= 0.45)
             : rr.candidates;
-        const top = filtered[0];
-        const low =
-          !top ||
-          (rr.mode !== 'rrf_fallback' && (top.rerankScore ?? 0) < 0.45) ||
-          (rr.mode === 'rrf_fallback' &&
-            (top.ftsScore ?? 0) < 2.8 &&
-            (top.vectorScore ?? 0) < 0.42);
+        const low = isWeakEvidence(filtered[0], rr.mode !== 'rrf_fallback');
         return { candidates: filtered, lowConfidence: low };
       })
     );
@@ -793,11 +832,11 @@ async function main() {
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
   console.log('================ SellBino RAG 评测对比报告 ================\n');
-  console.log('| 检索方案 | Top-1 命中率 | Recall@3 | Recall@5 | MRR | 无依据拒答率 | 平均耗时 |');
-  console.log('| :--- | :---: | :---: | :---: | :---: | :---: | :---: |');
+  console.log('| 检索方案 | Top-1 命中率 | Recall@3 | Recall@5 | MRR | 无依据拒答率 | 有依据低置信率 | 平均耗时 |');
+  console.log('| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
   for (const r of results) {
     console.log(
-      `| ${r.modeName} | ${pct(r.recallAt1)} | ${pct(r.recallAt3)} | ${pct(r.recallAt5)} | ${r.mrr.toFixed(3)} | ${pct(r.oosRejectionRate)} | ${r.avgLatencyMs.toFixed(1)}ms |`
+      `| ${r.modeName} | ${pct(r.recallAt1)} | ${pct(r.recallAt3)} | ${pct(r.recallAt5)} | ${r.mrr.toFixed(3)} | ${pct(r.oosRejectionRate)} | ${pct(r.inScopeLowConfidence)} | ${r.avgLatencyMs.toFixed(1)}ms |`
     );
   }
 

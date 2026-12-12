@@ -9,23 +9,23 @@
   color-scheme: light;
   --sb-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --sb-bg: #f5f6f8;
-  --sb-text: #17191f;
-  --sb-text-muted: #525866;
-  --sb-text-subtle: #626b7c;
-  --sb-accent: #315dc6;
-  --sb-primary: #315dc6;
-  --sb-primary-hover: #254aa7;
-  --sb-accent-soft: rgba(59, 102, 212, 0.09);
+  --sb-bg: #f6f7fa;
+  --sb-text: #121623;
+  --sb-text-muted: #50596b;
+  --sb-text-subtle: #626c80;
+  --sb-accent: #264ee5;
+  --sb-primary: #2b51ea;
+  --sb-primary-hover: #1c3fd1;
+  --sb-accent-soft: rgba(42, 80, 235, 0.09);
 
   /* 低饱和语义状态色（浅色态：克制清晰，满足高可读对比度） */
-  --sb-danger: #bf3f49;
+  --sb-danger: #b12f40;
   --sb-danger-soft: rgba(191, 63, 73, 0.09);
   --sb-danger-border: rgba(191, 63, 73, 0.22);
   --sb-warn: #8a5a14;
   --sb-warn-soft: rgba(156, 107, 30, 0.10);
   --sb-warn-border: rgba(156, 107, 30, 0.22);
-  --sb-success: #2c7a5b;
+  --sb-success: #206e51;
   --sb-success-soft: rgba(44, 122, 91, 0.09);
   --sb-success-border: rgba(44, 122, 91, 0.22);
   --sb-info: #466d8a;
@@ -33,18 +33,19 @@
 
   /* 实体中性表面阶梯 + 细腻 hairline 描边 */
   --sb-panel-bg: #ffffff;
-  --sb-panel-border: rgba(23, 25, 31, 0.08);
+  --sb-panel-border: rgba(28, 44, 72, 0.11);
 
-  --sb-card-bg: #f8f9fb;
-  --sb-card-hover: #f1f3f6;
+  --sb-card-bg: #f6f8fb;
+  --sb-card-hover: #e9ecf2;
   --sb-card-border: rgba(23, 25, 31, 0.075);
 
   --sb-popover-bg: #ffffff;
-  --sb-input-border: rgba(23, 25, 31, 0.11);
+  --sb-control: #fff;
+  --sb-input-border: rgba(28, 44, 72, 0.18);
   --sb-divider: rgba(23, 25, 31, 0.07);
 
   --sb-pill-bg: rgba(23, 25, 31, 0.045);
-  --sb-user-bubble-bg: #232833;
+  --sb-user-bubble-bg: #222c45;
   --sb-user-bubble-text: #f8fafc;
 }
 
@@ -52,14 +53,14 @@
   color-scheme: dark;
   --sb-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --sb-bg: #0f0f10;
-  --sb-text: #ededed;
-  --sb-text-muted: #a1a1a6;
-  --sb-text-subtle: #9898a3;
-  --sb-accent: #81a5ff;
-  --sb-primary: #345ec1;
-  --sb-primary-hover: #2d52aa;
-  --sb-accent-soft: rgba(91, 134, 240, 0.14);
+  --sb-bg: #0b0c0e;
+  --sb-text: #d9dce2;
+  --sb-text-muted: #a1a7b1;
+  --sb-text-subtle: #9097a3;
+  --sb-accent: #8da7fc;
+  --sb-primary: #3556ce;
+  --sb-primary-hover: #4062dd;
+  --sb-accent-soft: rgba(116, 150, 250, 0.12);
 
   /* 低饱和语义状态色（深色态：融入中性石墨色阶） */
   --sb-danger: #d97a82;
@@ -74,28 +75,29 @@
   --sb-info: #7eaac9;
   --sb-info-soft: rgba(126, 170, 201, 0.12);
 
-  /* 纯中性石墨表面阶梯（零蓝调，以阶梯与 hairline 区分层级） */
-  --sb-panel-bg: #151517;
-  --sb-panel-border: rgba(237, 237, 237, 0.08);
+  /* 深色模式下以表面明度和描边区分层级。 */
+  --sb-panel-bg: #101114;
+  --sb-panel-border: rgba(222, 226, 236, 0.08);
 
-  --sb-card-bg: #1b1b1e;
-  --sb-card-hover: #232327;
-  --sb-card-border: rgba(237, 237, 237, 0.075);
+  --sb-card-bg: #191b1f;
+  --sb-card-hover: #25282e;
+  --sb-card-border: rgba(222, 226, 236, 0.06);
 
-  --sb-popover-bg: #1c1c1f;
-  --sb-input-border: rgba(237, 237, 237, 0.10);
-  --sb-divider: rgba(237, 237, 237, 0.07);
+  --sb-popover-bg: #16181c;
+  --sb-control: #1e2025;
+  --sb-input-border: rgba(222, 226, 236, 0.135);
+  --sb-divider: rgba(222, 226, 236, 0.055);
 
   --sb-pill-bg: rgba(255, 255, 255, 0.055);
-  --sb-user-bubble-bg: #26262a;
-  --sb-user-bubble-text: #f3f3f4;
+  --sb-user-bubble-bg: #202b44;
+  --sb-user-bubble-text: #e1e5ee;
 }
 
 html,
 body {
   background-color: var(--sb-bg);
   color: var(--sb-text);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-sans);
   transition: background-color 0.2s var(--sb-ease), color 0.2s var(--sb-ease);
 }
 
@@ -140,7 +142,24 @@ input[type="number"] {
   animation: sb-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Markdown 优雅排版 */
+/* 整块扫描板与裁切面沿箱盖长边移动，比例来自原图的 720 × 247 像素投影。 */
+@keyframes sb-scan {
+  0%, 12%, 88%, 100% { transform: translate(0, 0); }
+  46%, 54% { transform: translate(-216px, 74px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sb-scan-slide {
+    animation: sb-scan 7.2s ease-in-out infinite;
+  }
+
+  main:has(textarea:focus) .sb-scan-slide,
+  :is([inert], [data-base-ui-inert]) .sb-scan-slide {
+    animation-play-state: paused;
+  }
+}
+
+/* 运营回复的字阶、表格与 SKU 标识。 */
 .sb-markdown .sb-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -151,7 +170,7 @@ input[type="number"] {
 }
 .sb-markdown table {
   width: 100%;
-  font-size: 12px;
+  font-size: 13px;
   border-collapse: collapse;
   border-spacing: 0;
   margin: 0;
@@ -186,7 +205,7 @@ input[type="number"] {
   background: var(--sb-pill-bg);
 }
 .sb-markdown td code {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 4px;
   border-radius: 4px;
   line-height: 1.45;
@@ -197,22 +216,60 @@ input[type="number"] {
   font-weight: 600;
   color: var(--sb-text);
 }
+.sb-markdown :not(pre) > code {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+  line-height: 1.5;
+}
 .sb-markdown code {
   background: var(--sb-pill-bg);
   color: var(--sb-accent);
   padding: 1px 5px;
   border-radius: 5px;
-  font-size: 12px;
-}
-.sb-markdown h2 {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 12px 0 6px;
-}
-.sb-markdown h3 {
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sb-markdown h1,
+.sb-markdown h2,
+.sb-markdown h3 {
+  font-size: 16px;
   font-weight: 600;
-  margin: 10px 0 4px;
+  line-height: 1.5;
+  margin: 1.25rem 0 0.5rem;
+}
+.sb-markdown h1,
+.sb-markdown h2 {
+  font-size: 18px;
+}
+.sb-markdown > :first-child {
+  margin-top: 0;
+}
+.sb-markdown > :last-child {
+  margin-bottom: 0;
+}
+.sb-markdown a {
+  color: var(--sb-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sb-markdown blockquote {
+  margin-block: 0.75rem;
+  color: var(--sb-text-muted);
+  padding-inline-start: 0.875rem;
+  border-inline-start: 2px solid var(--sb-input-border);
+}
+.sb-markdown pre {
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--muted);
+  padding: 0.75rem 1rem;
+  line-height: 1.6;
+}
+.sb-markdown pre code {
+  padding: 0;
+  color: inherit;
+  background: transparent;
 }
 .sb-markdown p {
   margin: 6px 0;
@@ -256,7 +313,14 @@ input[type="number"] {
 }
 
 @theme inline {
+  --shadow-composer: 0 2px 4px rgb(15 31 75 / 0.04), 0 10px 32px -10px rgb(15 31 75 / 0.13);
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-heading: var(--font-sans);
+  --color-ink: var(--sb-accent);
+  --color-selected: var(--sb-accent-soft);
+  --color-subtle: var(--sb-text-subtle);
+  --color-control: var(--sb-control);
+  --color-divider: var(--sb-divider);
   --color-success: var(--sb-success);
   --color-warning: var(--sb-warn);
   --color-info: var(--sb-info);
@@ -292,11 +356,11 @@ input[type="number"] {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
@@ -322,12 +386,12 @@ input[type="number"] {
   --input: var(--sb-input-border);
   --ring: var(--sb-accent);
   --radius: 0.625rem;
-  --sidebar: var(--sb-panel-bg);
+  --sidebar: var(--sb-bg);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--accent);
-  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-accent: var(--sb-accent-soft);
+  --sidebar-accent-foreground: var(--sb-accent);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
   --chart-1: var(--sb-accent);
@@ -337,11 +401,17 @@ input[type="number"] {
   --chart-5: var(--sb-danger);
 }
 
+/* 深色工作区依靠卡面与底色的明度差分层。 */
+:root[data-theme="dark"] {
+  --card: var(--sb-card-bg);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  button:enabled, [role="button"]:not([aria-disabled="true"]), summary {
+  button:enabled, [role="button"]:not([aria-disabled="true"]), summary,
+  [data-slot="switch"]:not([data-disabled]), [data-slot="select-trigger"]:not([data-disabled]) {
     cursor: pointer;
   }
   [data-slot="bubble"][data-align="end"] {

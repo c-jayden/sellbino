@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Square } from 'lucide-react';
+import { DEFAULT_CONTEXT_WINDOW, type HarnessMessage } from '@/lib/harness/protocol';
 import { ModelProfile } from '@/hooks/useHarnessSession';
 import { Tooltip } from '../Tooltip';
 import { ModelPickerPopover, QueuedPromptsBar, SlashCommandMenu } from './ComposerPopovers';
@@ -22,9 +23,8 @@ interface ChatComposerProps {
   hasPendingApproval: boolean;
   isCompacting: boolean;
   canCompact: boolean;
-  totalTokens: number;
-  tokenBudget: number;
-  tokenPct: number;
+  contextTokens: number;
+  runUsage?: HarnessMessage['runUsage'];
   models: ModelProfile[];
   activeModel: ModelProfile;
   queuedPrompts: string[];
@@ -50,9 +50,8 @@ export function ChatComposer({
   hasPendingApproval,
   isCompacting,
   canCompact,
-  totalTokens,
-  tokenBudget,
-  tokenPct,
+  contextTokens,
+  runUsage,
   models,
   activeModel,
   queuedPrompts,
@@ -76,6 +75,7 @@ export function ChatComposer({
   const [loadedDraftKey, setLoadedDraftKey] = useState<string | null>(null);
   const [prevSlashQuery, setPrevSlashQuery] = useState<string | null>(null);
   const draftBeforeHistoryRef = useRef('');
+  const inputGroupRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // 渲染期在切换历史作用域时重置方向键游标，避免 useEffect 级联更新
@@ -249,12 +249,12 @@ export function ChatComposer({
   const queue = busy || hasPendingApproval;
   const blockedCompact = hasPendingApproval && input.trim().toLowerCase() === '/compact';
   const inputHint = hasPendingApproval ? '追问将排队，审批完成后发送'
-    : busy ? 'Enter 排队，⌘ / Ctrl + Enter 合并引导' : '输入 SKU、ASIN 或问题，按 / 查看指令';
+    : busy ? '按 Enter 排队，Ctrl / ⌘ + Enter 立即补充' : '输入店铺问题，或按 / 选择任务';
 
   return (
-    <div className="shrink-0 px-3 pt-2 pb-3 sm:px-5 sm:pb-4">
+    <div className="shrink-0">
       <form
-        className="relative mx-auto max-w-3xl"
+        className="@container/composer relative mx-auto max-w-3xl"
         onSubmit={(event) => { event.preventDefault(); handleSubmit(); }}
       >
         <QueuedPromptsBar
@@ -267,16 +267,18 @@ export function ChatComposer({
         )}
         {slashMenuOpen && (
           <SlashCommandMenu
+            anchor={inputGroupRef}
             commands={filteredSlashCommands}
             selectedIdx={slashSelectedIdx}
             onHoverIdx={setSlashSelectedIdx}
             onSelectCommand={executeSlashCommand}
           />
         )}
-        <InputGroup className="rounded-xl">
+        <InputGroup ref={inputGroupRef} className="rounded-3xl bg-control shadow-composer dark:border-border dark:shadow-none transition-[border-color,box-shadow]">
           <InputGroupTextarea
             aria-label="输入运营问题"
             aria-haspopup="listbox"
+            aria-controls={slashMenuOpen ? 'slash-commands' : undefined}
             ref={textareaRef}
             rows={1}
             value={input}
@@ -289,9 +291,9 @@ export function ChatComposer({
             onBlur={() => { if (input.startsWith('/')) setSlashDismissed(true); }}
             onKeyDown={handleComposerKeyDown}
             placeholder={inputHint}
-            className="max-h-32 min-h-11 overflow-y-auto px-3 py-3"
+            className="max-h-[min(8rem,24dvh)] min-h-14 overflow-y-auto px-4 py-4 leading-6 placeholder:text-subtle md:px-5 md:text-base"
           />
-          <InputGroupAddon align="block-end" className="gap-1">
+          <InputGroupAddon align="block-end" className="gap-1 px-2.5 pt-0 pb-2.5 md:px-3 md:pb-3 @min-[420px]/composer:gap-2">
             <ModelPickerPopover
               models={models}
               activeModel={activeModel}
@@ -300,9 +302,10 @@ export function ChatComposer({
               onOpenSettings={onOpenSettings}
             />
             <ContextUsage
-              used={totalTokens}
-              budget={tokenBudget}
-              pct={tokenPct}
+              contextTokens={contextTokens}
+              contextWindow={activeModel.contextWindow ?? DEFAULT_CONTEXT_WINDOW}
+              runUsage={runUsage}
+              budget={activeModel.tokenBudget}
               canCompact={canCompact}
               isCompacting={isCompacting}
               onCompact={() => onExecuteCompact(false)}
@@ -311,7 +314,7 @@ export function ChatComposer({
               {busy && !isCompacting && onStop && (
                 <Tooltip content="停止生成">
                   <InputGroupButton aria-label="停止生成" onClick={onStop} variant="secondary"
-                    size="icon-sm" className="max-sm:size-10">
+                    size="icon-sm" className="size-11 rounded-full sm:size-9">
                     <Square />
                   </InputGroupButton>
                 </Tooltip>
@@ -321,12 +324,12 @@ export function ChatComposer({
                   <InputGroupButton
                     type="submit"
                     size="icon-sm"
-                    className="max-sm:size-10"
+                    className="size-11 rounded-full sm:size-9 disabled:bg-secondary disabled:text-subtle disabled:opacity-100"
                     variant="default"
                     disabled={!hasText || blockedCompact}
                     aria-label={queue ? '加入待发队列' : '发送'}
                   >
-                    <ArrowUp />
+                    <ArrowUp className="size-5" />
                   </InputGroupButton>
                 </Tooltip>
               )}

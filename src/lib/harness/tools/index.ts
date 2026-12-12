@@ -52,10 +52,14 @@ export async function executeToolViaGateway(
   campaignBaseline?: CampaignBaseline
 ) {
   const tool = TOOL_REGISTRY[toolName];
-  if (!tool) {
+  if (!Object.hasOwn(TOOL_REGISTRY, toolName) || !tool) {
     throw new Error(`Tool Gateway 拒绝：未注册的工具 "${toolName}"`);
   }
 
+  const reqUser = getCurrentRequestUser();
+  if (tool.riskLevel === 'require_approval' && reqUser?.canApproveActions === false) {
+    throw new Error('当前账号没有变更权限。');
+  }
   const parsed = tool.parameters.safeParse(rawArgs);
   if (!parsed.success) {
     throw new Error(`Tool Gateway 参数校验失败 (${toolName}): ${parsed.error.message}`);
@@ -65,7 +69,6 @@ export async function executeToolViaGateway(
   const result = await tool.execute(parsed.data, campaignBaseline);
   const durationMs = Date.now() - start;
 
-  const reqUser = getCurrentRequestUser();
   if (reqUser && reqUser.role !== 'demo') {
     await recordUsageEvent({
       workspaceUserId: reqUser.workspaceUserId,

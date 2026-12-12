@@ -13,6 +13,7 @@ import { PasswordInput } from '../../ui/PasswordInput';
 interface AmazonCredentialCardProps {
   icon: React.ReactNode;
   title: string;
+  subtitle: string;
   helpTitle: string;
   helpLinkText: string;
   statusNode: React.ReactNode;
@@ -39,6 +40,7 @@ interface AmazonCredentialCardProps {
 export function AmazonCredentialCard({
   icon,
   title,
+  subtitle,
   helpTitle,
   helpLinkText,
   statusNode,
@@ -62,28 +64,30 @@ export function AmazonCredentialCard({
 }: AmazonCredentialCardProps) {
   const id = React.useId();
   return (
-    <Collapsible open={expanded} onOpenChange={onToggleExpand} className="rounded-xl border">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
+    <Collapsible open={expanded} onOpenChange={onToggleExpand} className="border-t border-divider">
+      <div className="flex items-center justify-between gap-2 py-4">
+        <div className="flex min-w-0 items-center gap-3">
           {icon}
           <div className="min-w-0">
             <div className="flex items-center gap-1">
-              <span className="text-sm font-medium">{title}</span>
-              <Button variant="ghost" size="icon-xs" onClick={onOpenHelp} title={helpTitle} aria-label={helpTitle}>
+              <span className="text-[15px] font-medium">{title}</span>
+              <Button variant="ghost" size="icon-xs" className="relative after:absolute after:-inset-2.5" onClick={onOpenHelp} title={helpTitle} aria-label={helpTitle}>
                 <HelpCircle />
               </Button>
             </div>
-            <div className="text-xs break-all text-muted-foreground">{statusNode}</div>
+            <div className="text-[13px] leading-5 wrap-anywhere text-muted-foreground">
+              {subtitle} · {statusNode}
+            </div>
           </div>
         </div>
-        <CollapsibleTrigger render={<Button variant="outline" size="sm" className="min-h-10 sm:min-h-8" />}>
+        <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="min-h-11 min-w-20 text-ink sm:min-h-9 sm:min-w-24" />}>
           {expanded ? '收起' : verified ? '修改凭证' : '去配置'}
           {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent>
-        <FieldGroup className="gap-4 border-t p-4">
-          <FieldGroup className="grid gap-4 lg:grid-cols-2">
+        <FieldGroup className="gap-4 pb-5 @min-[540px]:pl-8 [&_[data-slot=input]]:h-11 sm:[&_[data-slot=input]]:h-10">
+          <FieldGroup className="grid gap-4 @min-[540px]:grid-cols-2">
             <Field>
               <FieldLabel htmlFor={id + '-client-id'}>Client ID</FieldLabel>
               <Input
@@ -115,12 +119,12 @@ export function AmazonCredentialCard({
               onChange={(e) => onRefreshTokenChange(e.target.value)}
             />
           </Field>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button type="button" variant="link" size="sm" onClick={onOpenHelp}>
+          <div className="flex flex-wrap items-center justify-between gap-2 max-sm:[&_button]:min-h-11">
+            <Button type="button" variant="link" size="sm" className="px-0" onClick={onOpenHelp}>
               <HelpCircle data-icon="inline-start" />
               {helpLinkText}
             </Button>
-            <Button type="button" disabled={disableSave} onClick={onSaveAndVerify}>
+            <Button type="button" className="min-w-28" disabled={disableSave} onClick={onSaveAndVerify}>
               {saving && <Spinner data-icon="inline-start" />}
               保存并验证
             </Button>

@@ -47,22 +47,20 @@ export function PatrolAdvancedRules({
   onForceBriefingChange,
 }: PatrolAdvancedRulesProps) {
   return (
-    <Collapsible open={showAdvanced} onOpenChange={onToggleAdvanced} className="overflow-hidden rounded-xl border">
-      <CollapsibleTrigger render={<Button variant="ghost" className="h-auto min-h-11 w-full justify-between gap-2 px-4" />}>
+    <Collapsible open={showAdvanced} onOpenChange={onToggleAdvanced}>
+      <CollapsibleTrigger render={<Button variant="ghost" className="h-auto min-h-12 w-full justify-between gap-2 bg-muted px-4 py-2 dark:bg-control/65 dark:hover:bg-accent" />}>
         <SlidersHorizontal data-icon="inline-start" />
-        预警规则与高级选项
-        <span className="min-w-0 flex-1 truncate text-left text-xs font-normal text-muted-foreground">
-          库存 &lt;{config.rules.minDaysOfSupply}天 · ACOS &gt;{config.rules.maxAcosPercent}% ·
-          样本 ≥${config.rules.minAdSpendForAlert} · 废词 ≥${config.rules.minWastedTermSpend}/
-          {config.rules.minClicksForNegative}点击
+        <span className="mr-auto">预警规则</span>
+        <span className="hidden min-w-0 flex-1 truncate text-left text-[13px] font-normal text-muted-foreground @min-[520px]:block">
+          可售天数 &lt; {config.rules.minDaysOfSupply} 天 · ACOS &gt; {config.rules.maxAcosPercent}%
         </span>
         <ChevronDown data-icon="inline-end" className={showAdvanced ? 'rotate-180' : undefined} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-4 border-t p-4">
-        <FieldGroup className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <CollapsibleContent className="flex flex-col gap-5 pt-5 pb-2">
+        <FieldGroup className="grid gap-4 @min-[308px]:grid-cols-2 @min-[560px]:grid-cols-3">
           <Field className="min-w-0 justify-end">
             <FieldLabel htmlFor="patrol-stock">
-              库存预警（剩余天数）
+              可售天数下限
             </FieldLabel>
             <GlassStepperInput
               id="patrol-stock"
@@ -77,7 +75,7 @@ export function PatrolAdvancedRules({
           </Field>
           <Field className="min-w-0 justify-end">
             <FieldLabel htmlFor="patrol-acos">
-              ACOS 报警线（%）
+              ACOS 上限（%）
             </FieldLabel>
             <GlassStepperInput
               id="patrol-acos"
@@ -94,6 +92,7 @@ export function PatrolAdvancedRules({
             <FieldLabel htmlFor="patrol-roas">ROAS 下限（倍）</FieldLabel>
             <Input
               id="patrol-roas"
+              className="h-11 text-center tabular-nums sm:h-10"
               type="text"
               inputMode="decimal"
               value={roasDraft}
@@ -128,8 +127,8 @@ export function PatrolAdvancedRules({
           </Field>
           <Field className="min-w-0 justify-end">
             <FieldLabel htmlFor="patrol-wasted"
-              title="0 出单搜索词需达到此花费且点击达标才列入废词告警">
-              废词花费门槛（$）
+              title="0 出单搜索词需达到此花费且点击达标才触发预警">
+              未出单花费（$）
             </FieldLabel>
             <GlassStepperInput
               id="patrol-wasted"
@@ -144,8 +143,8 @@ export function PatrolAdvancedRules({
           </Field>
           <Field className="min-w-0 justify-end">
             <FieldLabel htmlFor="patrol-clicks"
-              title="0 出单搜索词需至少达到此点击次数才列入废词告警">
-              废词点击门槛（次）
+              title="0 出单搜索词需至少达到此点击次数才触发预警">
+              未出单点击数
             </FieldLabel>
             <GlassStepperInput
               id="patrol-clicks"
@@ -160,9 +159,9 @@ export function PatrolAdvancedRules({
           </Field>
         </FieldGroup>
 
-        <FieldGroup className="grid gap-3 border-t pt-4 sm:grid-cols-2">
+        <FieldGroup className="grid gap-3 sm:grid-cols-2">
           <Field className="min-w-0 justify-end">
-            <FieldLabel htmlFor="patrol-model">早报推理模型</FieldLabel>
+            <FieldLabel htmlFor="patrol-model">早报使用的模型</FieldLabel>
             <PatrolModelSelect
               value={llmModels.some((m) => m.id === config.modelId) ? config.modelId : ''}
               llmModels={llmModels}
@@ -171,9 +170,10 @@ export function PatrolAdvancedRules({
           </Field>
 
           <Field className="min-w-0 justify-end">
-            <FieldLabel htmlFor="patrol-url">推送回链域名</FieldLabel>
+            <FieldLabel htmlFor="patrol-url">通知中的工作台地址</FieldLabel>
             <Input
               id="patrol-url"
+              className="h-11 sm:h-10"
               type="text"
               spellCheck={false}
               value={config.appBaseUrl}
@@ -185,7 +185,7 @@ export function PatrolAdvancedRules({
 
         <Field orientation="horizontal">
           <Switch id="patrol-force" checked={forceBriefing} onCheckedChange={onForceBriefingChange} />
-          <FieldLabel htmlFor="patrol-force">手动巡检时即使没有异常也生成经营早报</FieldLabel>
+          <FieldLabel htmlFor="patrol-force">手动巡检时，即使没有异常也生成早报</FieldLabel>
         </Field>
       </CollapsibleContent>
     </Collapsible>
@@ -205,14 +205,14 @@ export function PatrolRunsHistory({
   if (runs.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">最近记录</h3>
+    <section className="flex flex-col gap-3 border-t border-divider pt-5">
+      <h3 className="text-[15px] font-semibold">最近巡检</h3>
       <ItemGroup>
         {runs.slice(0, 4).map((run) => (
-          <Item key={run.id} variant="outline" size="xs" role="listitem">
+          <Item key={run.id} size="xs" role="listitem" className="gap-3 px-0 py-1">
             <ItemContent className="min-w-0">
               <ItemTitle>
-                <time className="text-xs tabular-nums text-muted-foreground">{formatTime(run.createdAt)}</time>
+                <time className="text-[13px] tabular-nums text-muted-foreground">{formatTime(run.createdAt)}</time>
                 <Badge
                   variant={run.status === 'error' ? 'destructive' : 'outline'}
                   className={cn(
@@ -232,6 +232,7 @@ export function PatrolRunsHistory({
                 <Button
                   variant="link"
                   size="sm"
+                  className="max-sm:min-h-11"
                   type="button"
                   onClick={() => onOpenPatrolSession(run.sessionId!)}
                 >

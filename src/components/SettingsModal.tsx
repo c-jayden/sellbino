@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useSyncExternalStore } from 'react';
-import { BarChart3, Cpu, KeyRound, Radar, SlidersHorizontal } from 'lucide-react';
+import { ChartColumn, Cpu, Store, ScanSearch } from 'lucide-react';
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import {
   ModelProfile,
   ModelRegistrySavePayload,
@@ -13,15 +14,14 @@ import { ModelListView } from './settings/ModelListView';
 import { PatrolSettingsTab } from './settings/PatrolSettingsTab';
 import { StrategySettingsTab } from './settings/StrategySettingsTab';
 import { UsageOverviewTab } from './settings/UsageOverviewTab';
-import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 
 const sections = [
-  { id: 'model', label: '模型配置', description: 'AI 模型与安全护栏', icon: Cpu },
-  { id: 'amazon', label: '亚马逊', description: 'SP-API 与广告授权', icon: KeyRound },
-  { id: 'patrol', label: '主动巡检', description: '异常规则与群推送', icon: Radar },
-  { id: 'usage', label: '使用概览', description: '本地活跃与能力统计', icon: BarChart3 },
+  { id: 'model', label: '模型配置', icon: Cpu },
+  { id: 'amazon', label: '亚马逊', icon: Store },
+  { id: 'patrol', label: '主动巡检', icon: ScanSearch },
+  { id: 'usage', label: '使用概览', icon: ChartColumn },
 ] as const;
 
 function subscribeWideLayout(notify: () => void) {
@@ -91,6 +91,7 @@ export function SettingsModal({
       modelName: m.modelName,
       maxSteps: m.maxSteps,
       tokenBudget: m.tokenBudget,
+      contextWindow: m.contextWindow,
       ...(apiKeyOverrides[m.id]?.trim() ? { apiKey: apiKeyOverrides[m.id].trim() } : {}),
     })),
   });
@@ -109,6 +110,7 @@ export function SettingsModal({
         hasApiKey: false,
         maxSteps: 6,
         tokenBudget: 60000,
+        contextWindow: DEFAULT_CONTEXT_WINDOW,
       },
       apiKeyInput: '',
     });
@@ -156,7 +158,7 @@ export function SettingsModal({
     try {
       const saved = await onSaveRegistry(
         toSavePayload(
-          { defaultModelId: nextModels[0]?.id ?? modelsState.defaultModelId, models: nextModels },
+          { defaultModelId: modelsState.defaultModelId, models: nextModels },
           editor.apiKeyInput.trim() ? { [normalizedProfile.id]: editor.apiKeyInput.trim() } : {}
         )
       );
@@ -210,17 +212,16 @@ export function SettingsModal({
         onClose();
       }}
     >
-      <DialogContent className="flex h-[94dvh] max-h-[860px] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[86dvh] sm:max-w-[min(94vw,1160px)]">
-        <DialogHeader className="shrink-0 border-b px-4 py-4 sm:px-6">
-          <DialogTitle className="flex items-center gap-2">
-            <SlidersHorizontal className="size-4 text-muted-foreground" />
-            {isOwner ? '系统设置' : '运营策略设置'}
-          </DialogTitle>
-        </DialogHeader>
+      <DialogContent className="flex h-[94dvh] max-h-[760px] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-clip p-0 sm:h-[82dvh] sm:max-h-[600px] sm:max-w-[min(94vw,1024px)] md:[&>[data-slot=dialog-close]]:top-6">
         {!isOwner ? (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <StrategySettingsTab />
-          </div>
+          <>
+            <DialogHeader className="min-h-14 shrink-0 justify-center border-b px-5 pr-14 sm:min-h-20 sm:pl-7">
+              <DialogTitle className="text-lg font-semibold">运营策略</DialogTitle>
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <StrategySettingsTab />
+            </div>
+          </>
         ) : (
           <Tabs
             value={navSection}
@@ -232,20 +233,24 @@ export function SettingsModal({
               setEditor(null);
               setStatusMsg(null);
             }}
-            className="min-h-0 flex-1 gap-0"
+            className="isolate min-h-0 flex-1 gap-0"
           >
-            <div className="shrink-0 border-b p-2 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 lg:w-60">
-              <TabsList aria-label="设置分类" className="min-h-14 w-full gap-1 md:items-stretch">
-                {sections.map(({ id, icon: Icon, label, description }) => (
-                  <TabsTrigger key={id} value={id} className="h-auto min-w-0 flex-col gap-1 px-1 py-1.5 md:flex-row md:gap-2 md:px-3 md:py-3">
-                    <Icon data-icon="inline-start" />
-                    <span className="flex min-w-0 flex-col gap-1 md:text-left">
-                      <span>{label}</span>
-                      <span className="hidden truncate text-xs font-normal text-muted-foreground md:block">{description}</span>
-                    </span>
-                    {id === 'model' && (
-                      <Badge variant="outline" className="ml-auto hidden tabular-nums md:inline-flex">{modelsState.models.length}</Badge>
-                    )}
+            <div className="shrink-0 md:w-44 md:overflow-y-auto md:bg-sidebar md:px-3 lg:w-48 lg:px-4">
+              <DialogHeader className="min-h-14 justify-center px-5 pr-14 md:min-h-20 md:px-3">
+                <DialogTitle className="text-xl font-semibold">系统设置</DialogTitle>
+              </DialogHeader>
+              <TabsList
+                aria-label="设置分类"
+                className="min-h-12 w-full gap-1 rounded-none bg-transparent px-2 pt-0 pb-1 md:items-stretch md:p-0"
+              >
+                {sections.map(({ id, icon: Icon, label }) => (
+                  <TabsTrigger
+                    key={id}
+                    value={id}
+                    className="min-h-11 min-w-0 gap-3 rounded-lg px-1 text-sm hover:bg-accent data-active:bg-selected data-active:text-ink data-active:hover:bg-selected data-active:hover:text-ink group-data-[variant=default]/tabs-list:data-active:shadow-none md:flex-none md:px-3"
+                  >
+                    <Icon className="hidden md:block" />
+                    {label}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -277,10 +282,10 @@ export function SettingsModal({
                 />
               )}
             </TabsContent>
-            <TabsContent value="amazon" className="min-h-0 min-w-0 overflow-y-auto">
+            <TabsContent value="amazon" className="min-h-0 min-w-0 overflow-y-auto md:scroll-pt-20">
               <AmazonSettingsTab />
             </TabsContent>
-            <TabsContent value="patrol" className="min-h-0 min-w-0 overflow-y-auto">
+            <TabsContent value="patrol" className="min-h-0 min-w-0 overflow-y-auto md:scroll-pt-20">
               <PatrolSettingsTab
                 models={modelsState.models}
                 onOpenPatrolSession={(sid) => {

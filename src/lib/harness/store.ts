@@ -309,6 +309,7 @@ export function queryAllSkuMetrics(skuFilter?: string) {
     ? list.filter(
         (s) =>
           s.sku.toLowerCase().includes(skuFilter.toLowerCase()) ||
+          s.asin.toLowerCase().includes(skuFilter.toLowerCase()) ||
           s.title.includes(skuFilter) ||
           s.campaignId.toLowerCase().includes(skuFilter.toLowerCase())
       )

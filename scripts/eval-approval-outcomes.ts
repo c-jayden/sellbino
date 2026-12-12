@@ -9,6 +9,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { negativeKeywordEvidence } from '../src/lib/harness/tools/add-negative-keywords';
+import { estimateHistoryTokens, estimateMessageTokens, fitModelMessages } from '../src/lib/harness/engine/context-manager';
+import { runAgentHarness } from '../src/lib/harness/engine';
+import { compactToolResultForLlm } from '../src/lib/harness/engine/tool-compactors';
 import { HarnessGuardrails } from '../src/lib/harness/guardrails';
 import { runDemoHarnessLoop } from '../src/lib/harness/engine/demo-runner';
 import { handleApprovalBatchResume } from '../src/lib/harness/engine/approval-handler';
@@ -25,9 +29,14 @@ import { mutateAdsCampaign } from '../src/lib/amazon/ads-api';
 import { createCampaignNegativeKeywords } from '../src/lib/amazon/ads-negatives';
 import { patchSpListingItem } from '../src/lib/amazon/sp-api';
 import { saveCachedAdsMetrics30d } from '../src/lib/db/ads-metrics-db';
+import { updateAmazonSettings } from '../src/lib/db/amazon-settings-db';
+import { getKnowledgeStats, listKnowledgeDocuments } from '../src/lib/rag/kb-repo';
+import { knowledgeScope, listChunksNeedingEmbedding, searchVectorCandidates } from '../src/lib/rag/kb-search-repo';
 import {
   claimApprovalCallExecution,
+  extractApprovalTargetKey,
   finalizeApprovalCallExecution,
+  listApprovalExecutionsByToken,
 } from '../src/lib/db/approval-executions-db';
 import { setTestD1Override } from '../src/lib/db/d1';
 import { listUnsyncedDecisionOutcomes } from '../src/lib/db/decision-outcomes-db';
@@ -44,7 +53,7 @@ import {
   buildApprovalHistoryDiffItems,
   buildWorkspaceMemoryBrief,
 } from '../src/lib/harness/engine/memory-injector';
-import type { PendingApprovalBatch } from '../src/lib/harness/protocol';
+import type { ApprovalDecisionItem, HarnessRequestPayload, HarnessStreamEvent, PendingApprovalBatch } from '../src/lib/harness/protocol';
 import { consumeSuspendedRun, saveSuspendedRun } from '../src/lib/harness/suspend-store';
 import {
   classifyToolExecutionResult,
@@ -54,7 +63,10 @@ import {
 import {
   hybridSearchKnowledge,
   ingestApprovalDecisionToKb,
+  ingestManualDocumentToKb,
+  ingestPatrolReportToKb,
   syncDiagnosticFeedbackToKb,
+  syncCustomSopInKb,
 } from '../src/lib/rag/service';
 
 interface NodeSqliteStmt {
@@ -117,6 +129,362 @@ async function createInMemoryD1(): Promise<D1Database> {
       return { count: 1, duration: 0 };
     },
   } as unknown as D1Database;
+}
+
+/** 用内存快照走真实恢复流程，但工具只连接默认的模拟店铺，且推理步数已用完。 */
+/** 通过真实 AI SDK + 离线 Responses 回包，验证最终发出的消息和工具白名单。 */
+async function evalAgentBoundaries() {
+  const user = {
+    id: 'agent-fixture', workspaceUserId: 'agent-fixture', role: 'user' as const,
+    username: 'offline', displayName: 'offline', isOwner: true, parentUserId: null,
+    canApproveActions: true, mustChangePassword: false,
+  };
+  const config = {
+    mode: 'llm' as const, model: 'offline', apiKey: 'offline',
+    baseUrl: 'https://offline.invalid/v1', tokenBudget: 60_000, maxSteps: 5,
+  };
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{ max_output_tokens: number; input: Array<{ role?: string }>; tools: { name: string }[] }> = [];
+  let replies: (unknown[] | 'context_error')[] = [];
+  let tokens: number | number[] = 100;
+  const text = (value: string) => ({
+    type: 'message', id: 'msg_fixture', role: 'assistant',
+    content: [{ type: 'output_text', text: value, annotations: [] }],
+  });
+  const call = (name: string, args: object, key = 'call_1') => ({
+    type: 'function_call', id: 'fc_' + key, call_id: key, name, arguments: JSON.stringify(args),
+  });
+  const bid = call('mutate_ad_campaign', {
+    campaignId: 'CMP-SP-8801', action: 'adjust_budget_bid', newBid: 1.6, reason: '测试提案',
+  });
+  const execute = async (response: typeof replies, approve = true, extra: Partial<HarnessRequestPayload> = {}) => {
+    const events: HarnessStreamEvent[] = [];
+    replies = [...response];
+    requests.length = 0;
+    await runWithRequestUser({ ...user, isOwner: approve, canApproveActions: approve }, () =>
+      runAgentHarness({ config, history: [], prompt: '请先检查经营数据', ...extra }, e => events.push(e))
+    );
+    return events;
+  };
+  globalThis.fetch = async (input, init) => {
+    assert.equal(String(input), 'https://offline.invalid/v1/responses');
+    requests.push(JSON.parse(String(init?.body)));
+    const output = replies.shift();
+    const used = Array.isArray(tokens) ? tokens[requests.length - 1] : tokens;
+    assert.ok(output, '不应额外请求模型');
+    if (output === 'context_error') {
+      return Response.json({ error: { type: 'invalid_request_error', code: 'context_length_exceeded', message: 'context length' } }, { status: 400 });
+    }
+    return Response.json({
+      id: 'resp_test', model: 'offline', status: 'completed', output,
+      usage: { input_tokens: used - 20, output_tokens: 20, total_tokens: used },
+    });
+  };
+  try {
+    await updateAmazonSettings(user.id, { customSop: '店铺规则样例：以仓储日期为准' });
+    const read = await execute([
+      [call('analyze_search_terms', {})], [text('请核对投放范围。<followups>["查在途货件","/new","查在途货件"]</followups>')],
+    ], false);
+    assert.ok(read.some(e => e.type === 'run_completed' && e.finalMessage === '请核对投放范围。' &&
+      e.followups?.length === 1 && e.followups[0] === '查在途货件'), JSON.stringify(read.at(-1)));
+    assert.equal(requests.length, 2);
+    assert.ok(!requests[0].tools.some(t => t.name === 'add_negative_keywords'));
+    assert.doesNotMatch(JSON.stringify(requests[0].input.filter(m => m.role === 'system' || m.role === 'developer')), /店铺规则样例/);
+    assert.match(JSON.stringify(requests[0].input), /店铺规则样例/);
+    assert.match(JSON.stringify(requests[1].input), /CMP-SP-8801/);
+    // 复现短会话 + 大报表 + 广告同步通知：避免每一步重新携带已汇总的整批明细。
+    const longName = '同一活动的名称'.repeat(10);
+    const mappings = Array.from({ length: 200 }, (_, n) => ({
+      campaignId: String(Math.floor(n / 8)), campaignName: longName, campaignStatus: 'enabled',
+      sku: 'ITEM-' + n, asin: 'PRODUCT-' + n, state: n === 199 ? 'ARCHIVED' : 'ENABLED',
+    }));
+    const result = { connectorMode: 'live', count: 210, mappings };
+    const compact = JSON.parse(compactToolResultForLlm('list_campaign_product_ads', result));
+    assert.equal(compact.truncated, true);
+    assert.equal(compact.campaigns.length, 25);
+    assert.deepEqual(compact.campaigns[24].products.at(-1), ['ITEM-199', 'PRODUCT-199', 'ARCHIVED']);
+    const prior: HarnessRequestPayload['history'] = [
+      { id: 'u', role: 'user', createdAt: 1, content: '做早检' },
+      { id: 'a', role: 'assistant', createdAt: 2, content: '已检查广告覆盖范围', toolCalls: [
+        { callId: 'old', toolName: 'list_campaign_product_ads', status: 'completed',
+          riskLevel: 'safe_read', args: {}, result },
+        { callId: 'ship', toolName: 'check_inbound_shipments', status: 'completed',
+          riskLevel: 'safe_read', args: {}, result: { shipmentCount: 1, shipments: [{
+            shipmentId: 'ABC', items: mappings.map(({ sku }) => ({ sku, quantityReceived: 0, quantityShipped: 1 })),
+          }] } },
+      ] },
+      { id: 'notification', role: 'assistant', createdAt: 3, content: '新报表已就绪' },
+    ];
+    const replay = await execute([[call('check_inventory_risk', {})], [text('汇总完成')]], true, { history: prior });
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      const input = JSON.stringify(request.input);
+      assert.match(input, /已检查广告覆盖范围/);
+      assert.match(input, /新报表已就绪/);
+      assert.doesNotMatch(input, /PRODUCT-199/);
+    }
+    assert.ok(replay.some(e => e.type === 'run_completed'));
+    await execute([[text('续跑完成')]], true, { history: [prior[0], { ...prior[1], interrupted: true }] });
+    assert.match(JSON.stringify(requests[0].input), /PRODUCT-199/);
+    assert.equal(mappings.length, 200);
+    assert.ok(estimateHistoryTokens(prior) < 1000, '已总结的历史不应重放大报表');
+    const rawMappings = JSON.stringify(result);
+    const current = [
+      { role: 'user' as const, content: '本轮问题' },
+      { role: 'assistant' as const, content: [{ type: 'tool-call' as const, toolName: 'list_campaign_product_ads', toolCallId: 'a', input: {} }] },
+      { role: 'tool' as const, content: [{ type: 'tool-result' as const, toolName: 'list_campaign_product_ads', toolCallId: 'a',
+        output: { type: 'text' as const, value: rawMappings } }] },
+    ];
+    const fitted = fitModelMessages(current, 1800);
+    assert.ok(estimateMessageTokens(fitted) <= 1800);
+    assert.deepEqual(fitted.slice(0, 2), current.slice(0, 2));
+    const part = fitted[2].role === 'tool' && fitted[2].content[0];
+    assert.ok(part && part.type === 'tool-result' && part.toolCallId === 'a' && part.output.type === 'text');
+    const excerpt = JSON.parse(part.output.value);
+    assert.ok(excerpt.truncated && excerpt.count === 210 && excerpt.mappings.length > 0);
+    assert.ok(rawMappings.includes('PRODUCT-199'), '截取模型输入不能删掉原始卡片的末尾 SKU');
+    const retry = await execute([[call('check_inventory_risk', {})], 'context_error', [text('已按库存结果汇总')]]);
+    assert.equal(requests.length, 3);
+    assert.equal(retry.filter(e => e.type === 'tool_start').length, 1, '缩窗不能重放已结束的工具');
+    assert.ok(retry.some(e => e.type === 'run_completed'));
+    assert.ok(requests[2].max_output_tokens < requests[1].max_output_tokens);
+    const rejectedWindow = await execute(['context_error', 'context_error']);
+    assert.equal(requests.length, 2);
+    assert.ok(rejectedWindow.some(e => e.type === 'guardrail_triggered' && e.code === 'CONTEXT_WINDOW'));
+    const denied = await execute([[bid]], false);
+    assert.ok(denied.some(e => e.type === 'error'));
+    assert.ok(!denied.some(e => e.type === 'approvals_required' || e.type === 'tool_start'));
+    const dup = await execute([[call('check_inventory_risk', {}), bid]]);
+    assert.ok(dup.some(e => e.type === 'error') && !dup.some(e => e.type === 'tool_start' || e.type === 'approvals_required'));
+    const negative = call('add_negative_keywords', {
+      campaignId: 'CMP-SP-8801', keywords: ['gaming mouse wireless rgb'], reason: '测试同一活动的否词依据',
+    }, 'call_negative');
+    const withoutReport = await execute([[negative], [text('先核对搜索词。')]]);
+    assert.ok(!withoutReport.some(e => e.type === 'approvals_required'));
+    assert.match(JSON.stringify(requests[1].input), /NOT_SUBMITTED/);
+    const withReport = await execute([[call('analyze_search_terms', {})], [negative]]);
+    assert.ok(withReport.some(e => e.type === 'approvals_required'));
+    const termArgs = { campaignId: 'A', keywords: ['sample'], matchType: 'NEGATIVE_EXACT' };
+    const sample = { campaignId: 'A', campaignName: 'sample', searchTerm: 'sample', spend: 24, sales: 0, clicks: 20, impressions: 200, orders: 0, acos: null };
+    const reportRow = { status: 'ready', wastedSpendTop15: [sample] };
+    assert.equal(negativeKeywordEvidence(termArgs, [reportRow]), undefined);
+    assert.ok(negativeKeywordEvidence(termArgs, [{ ...reportRow, isStale: true }]));
+    assert.ok(negativeKeywordEvidence({ ...termArgs, campaignId: 'B' }, [reportRow]));
+    assert.ok(negativeKeywordEvidence(termArgs, [reportRow, { status: 'ready', topConvertingTop15: [{ ...sample, orders: 1 }] }]));
+    const pending = await execute([[text('已经修改成功'), bid]], true, { prompt: '请提交调整竞价的审批' });
+    assert.ok(pending.some(e => e.type === 'approvals_required' && e.batch.executionMode === 'mock'));
+    assert.ok(!pending.some(e => e.type === 'text_delta' && e.delta.includes('修改成功')));
+    const empty = await execute([[text('<followups>[]</followups>')]]);
+    assert.ok(empty.some(e => e.type === 'error') && !empty.some(e => e.type === 'run_completed'));
+    const unsupported = await execute([], true, { config: { ...config, mode: 'demo' }, prompt: '你好' });
+    assert.ok(unsupported.some(e => e.type === 'run_completed' && e.finalMessage.includes('预设场景')));
+    assert.ok(!unsupported.some(e => e.type === 'approvals_required'));
+    const report = { artifactId: 'test', code: '<html><body>old</body></html>', title: '销量看板', errorMessage: 'invalid value', healAttempts: 1 };
+    const repair = await execute([[text('修复失败')]], true, { prompt: undefined, sandboxErrorReport: report });
+    assert.ok(repair.some(e => e.type === 'error') && !repair.some(e => e.type === 'sandbox_artifact'));
+    const ok = await execute([[text('<html><body>new</body></html>')]], true, { prompt: undefined, sandboxErrorReport: report });
+    assert.ok(ok.some(e => e.type === 'sandbox_artifact' && e.artifact.title === report.title));
+    const limited = await execute([], true, { prompt: undefined, sandboxErrorReport: { ...report, healAttempts: 3 } });
+    assert.ok(limited.some(e => e.type === 'error') && !requests.length);
+
+    // 剩余预算跨过旧 85% 触发点时，停用工具，预留最后一次汇总请求的输入与输出。
+    tokens = [49_000, 4_200];
+    const finalOnly = await execute([[call('check_inventory_risk', {})], [text('已根据库存数据汇总。')]]);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].tools?.length ?? 0, 0);
+    assert.ok(requests[1].max_output_tokens > 0 && requests[1].max_output_tokens < 11_000);
+    assert.ok(finalOnly.some(e => e.type === 'run_completed' && e.totalTokens === 53_200));
+
+    // 两批共六个只读查询，最后一步只汇总，不因工具定义的开销跳过第六个查询。
+    tokens = [21_500, 27_500, 7_200];
+    const run = await execute([
+      ['diagnose_store_metrics', 'check_inventory_risk', 'check_inbound_shipments', 'analyze_search_terms', 'list_ad_campaigns']
+        .map((name, i) => call(name, {}, 'diag_' + i)),
+      [call('list_campaign_product_ads', {}, 'mapping')],
+      [text('早检汇总完成')],
+    ], true, { history: prior });
+    assert.equal(run.filter(e => e.type === 'tool_start').length, 6);
+    assert.equal(requests[2].tools?.length ?? 0, 0);
+    assert.ok(run.some(e => e.type === 'run_completed' && e.totalTokens === 56_200));
+
+    // 小窗口 + 充足预算：历史摘要也计费，摘要后继续查询并保留本轮问题。
+    tokens = [800, 5100, 4200];
+    const largeHistory = [
+      { id: 'old-q', createdAt: 1, role: 'user' as const, content: '历史提问' },
+      { id: 'old-a', createdAt: 2, role: 'assistant' as const, content: '旧的分析'.repeat(1700) },
+    ];
+    const continued = await execute([[text('前序任务摘要')], [call('check_inventory_risk', {})], [text('查到库存了。')]], true, {
+      history: largeHistory, config: { ...config, contextWindow: 9000 },
+    });
+    assert.equal(requests.length, 3);
+    assert.match(JSON.stringify(requests[1].input), /前序任务摘要/);
+    assert.match(JSON.stringify(requests[2].input), /请先检查经营数据/);
+    assert.ok(continued.some(e => e.type === 'context_compacted' && e.beforeTokens > e.afterTokens));
+    assert.ok(continued.some(e => e.type === 'run_completed' && e.totalTokens === 10_100));
+
+    // 超限后绝不重置累计用量，也不自动发第二轮收费调用。
+    tokens = 65_635;
+    const spent = await execute([[bid]]);
+    assert.equal(requests.length, 1);
+    assert.ok(spent.some(e => e.type === 'guardrail_triggered' && e.code === 'TOKEN_BUDGET'));
+    assert.ok(!spent.some(e => e.type === 'approvals_required'));
+    const noRoom = await execute([], true, { config: { ...config, contextWindow: 600 } });
+    assert.equal(requests.length, 0);
+    assert.ok(noRoom.some(e => e.type === 'guardrail_triggered' && e.code === 'CONTEXT_WINDOW'));
+    const noBudget = await execute([], true, { config: { ...config, tokenBudget: 600 } });
+    assert.equal(requests.length, 0);
+    assert.ok(noBudget.some(e => e.type === 'guardrail_triggered' && e.code === 'TOKEN_BUDGET'));
+    const restored = new HarnessGuardrails({ tokenBudget: 200_000, maxSteps: 12 });
+    restored.restoreProgress({ tokenBudget: 60_000, maxSteps: 5, totalTokens: 49_000, stepIndex: 3 });
+    assert.equal(restored.remainingTokens, 11_000);
+    assert.equal(restored.getStats().maxSteps, 5);
+    const term = JSON.parse(compactToolResultForLlm('analyze_search_terms', {
+      status: 'ready', connectorMode: 'live', isStale: true, wastedSpendTop15: [
+        { campaignId: 'abc', campaignName: 'sample', searchTerm: 'example', orders: 1, sales: 0, clicks: 25 },
+      ],
+    }));
+    assert.deepEqual([term.isStale, term.wasted[0].campaignId, term.wasted[0].orders], [true, 'abc', 1]);
+    const diag = JSON.parse(compactToolResultForLlm('diagnose_store_metrics', {
+      adsStale: true, items: [{ sku: 'A', asin: 'B', totalUnits30d: 0, daysOfSupply: 999, adSpend30d: 0 }],
+    }));
+    assert.deepEqual([diag.currency, diag.items[0].dos, diag.items[0].adSp, diag.items[0].asin], [undefined, undefined, 0, 'B']);
+    console.log('✅ 主提示词、工具权限、审批前状态、空响应、沙盒修复与预算边界通过');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+async function evalApprovalPreflight() {
+  const workspaceUserId = 'ws-approval-preflight';
+  const resumeToken = 'res-approval-preflight';
+  const proposed = [
+    {
+      callId: 'preflight-bid', toolName: 'mutate_ad_campaign',
+      args: { campaignId: 'CMP-SP-8801', action: 'adjust_budget_bid', newBid: 1.2, reason: '核对竞价' },
+    },
+    {
+      callId: 'preflight-negative', toolName: 'add_negative_keywords',
+      args: { campaignId: 'CMP-SP-8801', keywords: ['test a', 'test b'], reason: '核对搜索词' },
+    },
+  ];
+  const offer = async (token: string, items = proposed) => saveSuspendedRun({
+    workspaceUserId, resumeToken: token, mode: 'llm', stepIndex: 1, totalTokens: 260, messages: [],
+    pendingApprovals: items.map((item) => ({
+      ...item, targetKey: extractApprovalTargetKey(item.toolName, item.args),
+    })),
+    pendingAssistantParts: items.map((item) => ({
+      type: 'tool-call', toolCallId: item.callId, toolName: item.toolName, input: item.args,
+    })),
+    completedToolResults: [], createdAt: Date.now(),
+  });
+  await offer(resumeToken);
+  const submit = async (decisions: ApprovalDecisionItem[], canApproveActions = true, token = resumeToken, maxSteps = 1) => {
+    const events: HarnessStreamEvent[] = [];
+    const config = { mode: 'llm' as const, apiKey: 'offline', baseUrl: 'https://offline.invalid/v1', maxSteps, tokenBudget: 12_000 };
+    await runWithRequestUser({
+      id: 'actor-preflight', workspaceUserId, role: 'user', isOwner: false, username: 'offline',
+      displayName: 'offline', parentUserId: workspaceUserId, canApproveActions, mustChangePassword: false,
+    }, () => handleApprovalBatchResume(
+      { config, history: [], approvalBatch: { resumeToken: token, decisions } },
+      new HarnessGuardrails(config), (event) => events.push(event)
+    ));
+    return events;
+  };
+  const [bid, negative] = proposed.map(({ callId, toolName }) => ({ callId, toolName, approved: true }));
+  const rejected = [bid, negative].map((d) => ({ ...d, approved: false }));
+  const valid = [{ ...bid, modifiedArgs: { newBid: 1.45 } }, { ...negative, modifiedArgs: { keywords: ['test b'] } }];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('审批边界检查不能请求外部服务'); };
+  try {
+    assert.equal((await submit(rejected, false))[0]?.type, 'error', '只读用户也不能代替他人拒绝整批');
+    assert.equal((await submit([{ ...bid, toolName: 'search_knowledge' }], true, 'demo-batch'))[0]?.type, 'error');
+    for (const decisions of [
+      [bid], [bid, bid], [bid, { ...negative, approved: 'false' as unknown as boolean }],
+      [bid, { ...negative, modifiedArgs: { keywords: [] } }],
+      [bid, { ...negative, modifiedArgs: { keywords: ['not-in-proposal'] } }],
+      [{ ...bid, modifiedArgs: { campaignId: 'other' } }, negative],
+      [{ ...bid, modifiedArgs: { newDailyBudget: 30 } }, negative],
+      [{ ...bid, modifiedArgs: { newBid: 12.5 } }, negative],
+    ]) {
+      const events = await submit(decisions);
+      assert.equal(events[0]?.type, 'error');
+      assert.equal(events.some((e) => e.type === 'tool_start'), false);
+    }
+    assert.deepEqual(await listApprovalExecutionsByToken(workspaceUserId, resumeToken), []);
+    const parallel = (await Promise.all([submit(valid), submit(valid)])).flat();
+    assert.equal(parallel.filter((e) => e.type === 'tool_result').length, 2, '并发提交每条只执行一次');
+    const executions = await listApprovalExecutionsByToken(workspaceUserId, resumeToken);
+    assert.equal(executions.find((e) => e.callId === bid.callId)?.args.newBid, 1.45);
+    assert.deepEqual(executions.find((e) => e.callId === negative.callId)?.args.keywords, ['test b']);
+    assert.ok(parallel.some((e) => e.type === 'run_completed' && e.finalMessage.includes('仅演练校验') && e.totalTokens === 260));
+    const replay = await submit(valid);
+    assert.ok(replay.some((e) => e.type === 'run_completed' && e.finalMessage.includes('幂等防重')));
+    const collisionToken = 'res-other-batch';
+    await offer(collisionToken);
+    const collision = await submit(valid, true, collisionToken);
+    assert.ok(collision.some((e) => e.type === 'run_completed' && e.finalMessage.includes('调用编号冲突')));
+    assert.equal(collision.some((e) => e.type === 'tool_start'), false);
+
+    // 回执已产生后，即使模型不可用也要报告执行事实，不应提示用户重新提交变更。
+    const fallbackToken = 'res-summary-failed';
+    await offer(fallbackToken, [{ ...proposed[0], callId: 'preflight-summary' }]);
+    let summaryPrompt = '';
+    globalThis.fetch = async (_, init) => {
+      summaryPrompt = String(init?.body);
+      return Response.json({ error: { message: 'offline' } }, { status: 400 });
+    };
+    const fallback = await submit([{ ...valid[0], callId: 'preflight-summary' }], true, fallbackToken, 3);
+    assert.match(summaryPrompt, /1\.45/, '汇总应使用已批准值');
+    assert.equal(fallback.filter((e) => e.type === 'run_completed').length, 1);
+    assert.ok(fallback.some((e) => e.type === 'run_completed' && e.finalMessage.includes('仅演练校验')));
+    assert.ok(!fallback.some((e) => e.type === 'error'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  console.log('✅ 审批预检、无效提交保留断点、并发单次消费和跨批回执隔离通过');
+}
+
+async function evalKnowledgeScope(db: D1Database) {
+  const userId = 'ws-eval-scope';
+  const reportScope = await knowledgeScope(userId);
+  await syncCustomSopInKb({ userId, customSop: '工作区共同使用的进货规则' });
+  await ingestPatrolReportToKb({
+    userId, reportScope, runId: 'scope-check', dateLabel: '2026-12-01', anomalies: [],
+    reportMarkdown: 'SKU-010 低库存，报表待核对',
+  });
+  const result = { status: 'DRY_RUN_VALIDATED', dryRun: true };
+  const args = { action: 'pause', campaignId: 'CAMP-123' };
+  const action = { callId: 'scope-approval', toolName: 'mutate_ad_campaign', args, result };
+  await recordApprovalDecisionOutcome({ ...action, workspaceUserId: userId, actorUserId: userId });
+  await ingestApprovalDecisionToKb({ ...action, userId });
+  const search = (skuFilter?: string) =>
+    hybridSearchKnowledge({ userId, query: 'SKU-010 库存 CAMP-123', skuFilter });
+  assert.equal((await search('SKU-01')).hits.length, 0, '精确筛选不能误召回同前缀 SKU');
+  assert.ok((await search('sku-010')).hits.length > 0);
+  assert.ok((await search()).hits.some((hit) => hit.docType === 'approval'));
+  assert.equal((await getKnowledgeStats(userId)).totalDocs, 3);
+  await ingestManualDocumentToKb({
+    userId, docType: 'approval', sourceRef: 'approval:scope-approval',
+    title: 'CAMP-123 手动记录', content: 'CAMP-123 用户备注',
+  });
+  const approvals = await listKnowledgeDocuments(userId, 'approval');
+  assert.equal(approvals.length, 2, '手工来源键不能覆写审批归档');
+  assert.ok(approvals.some((doc) => doc.title.startsWith('[人工录入·非执行回执]')));
+  assert.ok(approvals.some((doc) => doc.title.startsWith('[演练未生效]')));
+  await db.prepare("UPDATE kb_chunks SET embedding_json = '[1,0]', embedding_model = 'sim', embedding_dim = 2 WHERE user_id = ?")
+    .bind(userId).run();
+  const byVector = async () => searchVectorCandidates({
+    userId, reportScope: await knowledgeScope(userId), queryVector: [1, 0], embeddingDim: 2, embeddingModel: 'sim',
+  });
+  assert.ok((await byVector()).some((row) => row.chunk.docType === 'approval'));
+  await updateAmazonSettings(userId, { region: 'EU', marketplaceId: 'another-market' });
+  assert.equal((await search()).hits.length, 0, '切站后不召回旧审批或巡检');
+  assert.ok((await byVector()).every((row) => row.chunk.docType === 'sop'));
+  assert.deepEqual((await listKnowledgeDocuments(userId)).map((doc) => doc.docType), ['sop']);
+  assert.equal((await getKnowledgeStats(userId)).totalDocs, 1);
+  const pending = await listChunksNeedingEmbedding(userId, 'new-model');
+  assert.ok(pending.length && pending.every((row) => row.content.includes('进货规则')));
+  console.log('✅ RAG 精确 SKU、跨站审批/巡检隔离、通用 SOP 保留与向量补算通过');
 }
 
 async function main() {
@@ -457,6 +825,8 @@ async function main() {
   });
   assert.equal(claim2.claimed, false);
   assert.equal(claim2.existing?.executionStatus, 'APPLIED_TO_AMAZON_ADS');
+  await evalAgentBoundaries();
+  await evalApprovalPreflight();
   console.log('✅ 场景 4 通过：旧快照拒绝、跨工作区拦截、断点原子单次消费、callId 原子防重全部通过');
 
   // =========================================================================
@@ -823,7 +1193,8 @@ async function main() {
   );
 
   const memoryBrief = await buildWorkspaceMemoryBrief(workspaceUserId, Date.now());
-  assert.ok(memoryBrief.includes('系统强制前置记忆'), '必须生成强制前置记忆块');
+  const memoryData = JSON.parse(memoryBrief);
+  assert.ok(memoryData.corrections.length && memoryData.decisions.length, '纠偏与历史决策必须按独立数据字段传递');
   assert.ok(memoryBrief.includes('需要补充新品期条件再判断'), '必须自动注入近期运营纠偏备注');
   assert.ok(memoryBrief.includes('SP-Regress-Campaign'), '必须自动注入近期 regressed 决策教训');
 
@@ -1017,6 +1388,7 @@ async function main() {
   await evaluateAdsReceipts();
   console.log('✅ 广告基线核对、部分提交和待核实回执通过');
   await evalMarketplace();
+  await evalKnowledgeScope(db);
   setTestD1Override(null);
   console.log('全部离线场景通过。');
 }

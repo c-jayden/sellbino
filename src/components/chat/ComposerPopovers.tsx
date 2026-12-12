@@ -1,6 +1,7 @@
 'use client';
 
-import { ChevronDown, CornerDownRight, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, CornerDownRight, Cpu, SlidersHorizontal, X } from 'lucide-react';
+import { DEFAULT_CONTEXT_WINDOW } from '@/lib/harness/protocol';
 import type { ModelProfile } from '@/hooks/useHarnessSession';
 import { Tooltip } from '../Tooltip';
 import { Button } from '../ui/button';
@@ -16,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import { Popover, PopoverContent } from '../ui/popover';
 import { InputGroupButton } from '../ui/input-group';
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '../ui/item';
 import { Kbd, KbdGroup } from '../ui/kbd';
@@ -46,7 +48,7 @@ export function QueuedPromptsBar({ queuedPrompts, onSteerQueued, onRemoveQueued 
           <ItemActions>
             {onSteerQueued && (
               <Tooltip content="停止当前生成，合并未完成的问题后立即处理">
-                <Button type="button" size="xs" variant="ghost" onClick={() => onSteerQueued(idx)}>合并引导</Button>
+                <Button type="button" size="xs" variant="ghost" onClick={() => onSteerQueued(idx)}>立即补充</Button>
               </Tooltip>
             )}
             <Tooltip content="移出队列">
@@ -62,6 +64,7 @@ export function QueuedPromptsBar({ queuedPrompts, onSteerQueued, onRemoveQueued 
 }
 
 interface SlashCommandMenuProps {
+  anchor: React.RefObject<HTMLDivElement | null>;
   commands: SlashCommandItem[];
   selectedIdx: number;
   onHoverIdx: (idx: number) => void;
@@ -70,41 +73,53 @@ interface SlashCommandMenuProps {
 
 // 输入焦点留在多行编辑框，命令列表复用 cmdk 的选中、指针和滚动行为。
 export function SlashCommandMenu({
-  commands, selectedIdx, onHoverIdx, onSelectCommand,
+  anchor, commands, selectedIdx, onHoverIdx, onSelectCommand,
 }: SlashCommandMenuProps) {
   return (
-    <Command
-      label="快捷指令"
-      shouldFilter={false}
-      value={commands[selectedIdx]?.command ?? ''}
-      onValueChange={(value) => {
-        const index = commands.findIndex((item) => item.command === value);
-        if (index >= 0) onHoverIdx(index);
-      }}
-      onMouseDown={(e) => e.preventDefault()}
-      className="absolute inset-x-0 bottom-full mb-2 h-auto border shadow-md"
-    >
-      <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
-        快捷指令
-        <KbdGroup className="hidden sm:inline-flex">
-          <Kbd>↑↓</Kbd> 选择 <Kbd>Enter</Kbd> 执行 <Kbd>Esc</Kbd> 关闭
-        </KbdGroup>
-      </div>
-      <CommandList className="max-h-[min(18rem,42dvh)]">
-        <CommandGroup>
-          {commands.map((item) => (
-            <CommandItem key={item.command} value={item.command} onSelect={() => onSelectCommand(item)}>
-              {item.icon}
-              <div className="min-w-0">
-                <div className="truncate">{item.label}</div>
-                <div className="truncate text-xs text-muted-foreground">{item.desc}</div>
-              </div>
-              <CommandShortcut>{item.command}</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+    <Popover open>
+      <PopoverContent
+        anchor={anchor}
+        side="top"
+        sideOffset={8}
+        initialFocus={false}
+        finalFocus={false}
+        className="w-(--anchor-width) max-w-[calc(100vw-2rem)] p-0"
+      >
+        <Command
+          id="slash-commands"
+          label="快捷指令"
+          shouldFilter={false}
+          value={commands[selectedIdx]?.command ?? ''}
+          onValueChange={(value) => {
+            const index = commands.findIndex((item) => item.command === value);
+            if (index >= 0) onHoverIdx(index);
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          className="h-auto"
+        >
+          <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground">
+            快捷指令
+            <KbdGroup className="hidden sm:inline-flex">
+              <Kbd>↑↓</Kbd> 选择 <Kbd>Enter</Kbd> 执行 <Kbd>Esc</Kbd> 关闭
+            </KbdGroup>
+          </div>
+          <CommandList className="max-h-[min(18rem,calc(var(--available-height)-3rem))]">
+            <CommandGroup>
+              {commands.map((item) => (
+                <CommandItem key={item.command} value={item.command} onSelect={() => onSelectCommand(item)} className="min-h-12 px-2.5 py-2 data-selected:bg-selected data-selected:text-ink">
+                  {item.icon}
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{item.label}</div>
+                    <div className="text-xs leading-relaxed text-muted-foreground">{item.desc}</div>
+                  </div>
+                  <CommandShortcut className="hidden font-mono min-[480px]:inline">{item.command}</CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -122,7 +137,8 @@ export function ModelPickerPopover({
 }: ModelPickerPopoverProps) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<InputGroupButton size="sm" className="min-w-0 max-w-[50%] max-sm:min-h-10" />}>
+      <DropdownMenuTrigger render={<InputGroupButton size="sm" className="min-w-0 max-w-[50%] shrink px-2 max-sm:min-h-11" />}>
+        <Cpu aria-hidden data-icon="inline-start" className="hidden @min-[420px]/composer:block" />
         <span className="truncate">{activeModel.label || activeModel.modelName}</span>
         <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
@@ -131,10 +147,10 @@ export function ModelPickerPopover({
           <DropdownMenuGroup>
             <DropdownMenuLabel>选择模型</DropdownMenuLabel>
             {models.map((m) => (
-              <DropdownMenuRadioItem key={m.id} value={m.id} closeOnClick>
+              <DropdownMenuRadioItem key={m.id} value={m.id} closeOnClick className="min-h-9 max-sm:min-h-11">
                 <span className="truncate">{m.label || m.modelName}</span>
                 <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                  {Math.round(m.tokenBudget / 1000)}k
+                  窗口 {((m.contextWindow ?? DEFAULT_CONTEXT_WINDOW) / 1000).toLocaleString()}k
                 </span>
               </DropdownMenuRadioItem>
             ))}

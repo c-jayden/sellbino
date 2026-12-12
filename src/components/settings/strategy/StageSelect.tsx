@@ -27,13 +27,13 @@ export function StageSelect({ id, value, onChange }: StageSelectProps) {
       value={value}
       onValueChange={(next) => { if (next) onChange(next); }}
     >
-      <SelectTrigger id={id} aria-label="生命周期" className="w-full min-w-0 gap-0 px-1">
+      <SelectTrigger id={id} aria-label="生命周期" className="w-full min-w-0 gap-0 px-1.5">
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectGroup>
           {STAGE_OPTIONS.map((stage) => (
-            <SelectItem key={stage.value} value={stage.value}>
+            <SelectItem key={stage.value} value={stage.value} className="max-sm:min-h-11">
               <span aria-hidden className="size-2 self-center rounded-full" style={{ backgroundColor: stage.dotColor }} />
               {stage.label}
             </SelectItem>

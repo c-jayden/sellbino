@@ -1,18 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BarChart3, MessageSquareCheck, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { notifyUnauthorized } from '@/hooks/useAuth';
 import type { UsageOverviewData, UsageRange } from '@/lib/db/usage-db';
 import { Tooltip } from '../Tooltip';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Empty, EmptyDescription } from '../ui/empty';
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../ui/item';
 import { Progress, ProgressLabel } from '../ui/progress';
-import { Separator } from '../ui/separator';
 import { Spinner } from '../ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 
@@ -77,24 +75,21 @@ export function UsageOverviewTab() {
 
   const summary = data?.range === range ? data : null;
   const totals = summary ? [
-    { label: '活跃天数', value: summary.activeDays, unit: '天', detail: '周期内有使用或巡检记录' },
-    { label: 'AI 对话轮次', value: summary.chatTurns, unit: '轮', detail: '工具 ' + summary.toolCallsCount + ' 次 · ' + formatTokensShort(summary.totalTokens) + ' Tokens' },
+    { label: 'AI 对话', value: summary.chatTurns, unit: '轮', detail: '消耗 ' + formatTokensShort(summary.totalTokens) + '\u00a0tokens' },
+    { label: '活跃天数', value: summary.activeDays, unit: '天', detail: '含手动操作和巡检' },
     { label: '巡检发现异常', value: summary.patrolAnomalies, unit: '项', detail: '累计巡检 ' + summary.patrolRunsCount + ' 次' },
-    { label: '高危操作审批', value: summary.approvalsApproved + summary.approvalsRejected, unit: '项', detail: '批准 ' + summary.approvalsApproved + ' · 拒绝 ' + summary.approvalsRejected },
+    { label: '变更审批', value: summary.approvalsApproved + summary.approvalsRejected, unit: '项', detail: '批准 ' + summary.approvalsApproved + ' · 拒绝 ' + summary.approvalsRejected },
   ] : [];
   const feedback = summary?.pilotFeedback;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <div className="min-w-0">
-          <h3 className="font-semibold">使用概览</h3>
-          <p className="mt-1 text-xs text-muted-foreground">查看团队活跃度、工具调用次数和巡检结果</p>
-        </div>
+      <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 md:min-h-20 md:pr-16 md:pl-7">
+        <h3 className="text-lg font-semibold md:text-xl">团队用量</h3>
         <div className="flex items-center gap-2">
           <ToggleGroup
             aria-label="统计时间范围"
-            variant="outline" spacing={0} size="sm"
+            variant="segmented" size="sm"
             value={[range]}
             onValueChange={([value]) => {
               const option = RANGE_OPTIONS.find((item) => item.value === value);
@@ -106,7 +101,7 @@ export function UsageOverviewTab() {
             }}
           >
             {RANGE_OPTIONS.map((opt) => (
-              <ToggleGroupItem key={opt.value} value={opt.value} className="min-h-11 sm:min-h-8">
+              <ToggleGroupItem key={opt.value} value={opt.value} className="min-h-11 min-w-16 sm:min-h-8">
                 {opt.label}
               </ToggleGroupItem>
             ))}
@@ -116,6 +111,7 @@ export function UsageOverviewTab() {
             <Button variant="outline" size="icon"
               type="button"
               aria-label="刷新使用概览"
+              className="size-11 sm:size-9"
               disabled={loading}
               onClick={() => {
                 setLoading(true);
@@ -128,8 +124,7 @@ export function UsageOverviewTab() {
           </Tooltip>
         </div>
       </div>
-      <Separator />
-      <div aria-busy={loading} className="@container min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <div aria-busy={loading} className="@container min-h-0 flex-1 overflow-y-auto px-5 pb-6 md:px-7 md:pb-7">
         {error && (
           <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>
         )}
@@ -140,30 +135,29 @@ export function UsageOverviewTab() {
           </div>
         )}
         {summary && (
-          <div className="flex flex-col gap-4 tabular-nums">
-            <dl className="grid grid-cols-2 gap-4 pb-1 @min-[690px]:grid-cols-4">
+          <div className="flex flex-col gap-6 tabular-nums">
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-4 rounded-xl bg-muted p-4 dark:bg-control/65 @min-[660px]:grid-cols-4 @min-[660px]:gap-x-5 @min-[660px]:p-5">
               {totals.map(({ label, value, unit, detail }) => (
-                <div key={label} className="flex min-w-0 flex-col gap-1">
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
+                <div key={label} className="flex min-w-0 flex-col gap-1.5">
+                  <dt className="text-sm font-medium">{label}</dt>
                   <dd className="flex flex-wrap items-baseline gap-1">
-                    <span className="text-2xl font-medium">{value.toLocaleString('zh-CN')}</span>
-                    <span className="text-xs text-muted-foreground">{unit}</span>
+                    <span className="text-2xl font-semibold text-ink @min-[500px]:text-[28px]">{value.toLocaleString('zh-CN')}</span>
+                    <span className="text-[13px] leading-5 text-muted-foreground">{unit}</span>
                   </dd>
-                  <dd className="text-xs text-muted-foreground">{detail}</dd>
+                  <dd className="text-[13px] leading-5 text-pretty text-muted-foreground">{detail}</dd>
                 </div>
               ))}
             </dl>
 
-            <div className="grid gap-4 @min-[690px]:grid-cols-2">
-              <Card size="sm">
-                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2">
-                    <BarChart3 className="size-4 text-muted-foreground" />
-                    高频诊断与执行能力
-                  </CardTitle>
-                  <Badge variant="secondary">共 {summary.toolCallsCount} 次</Badge>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
+            <div className="grid gap-6 @min-[660px]:grid-cols-2 @min-[660px]:gap-8">
+              <section className="flex min-w-0 flex-col gap-4">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-[15px] font-semibold">
+                    工具调用分布
+                  </h4>
+                  <span className="text-[13px] text-muted-foreground">共 {summary.toolCallsCount} 次</span>
+                </header>
+                <div className="flex flex-col gap-4">
                   {summary.topFeatures.length === 0 || summary.toolCallsCount === 0 ? (
                     <Empty><EmptyDescription>该周期内暂无工具调用记录</EmptyDescription></Empty>
                   ) : summary.topFeatures.map((item) => (
@@ -172,95 +166,84 @@ export function UsageOverviewTab() {
                       value={item.count}
                       max={summary.toolCallsCount}
                       aria-valuetext={'共 ' + summary.toolCallsCount + ' 次，当前工具 ' + item.count + ' 次'}
-                      className="gap-1.5"
+                      className="gap-2 [&_[data-slot=progress-track]]:h-1.5"
                     >
                       <ProgressLabel className="min-w-0 flex-1 truncate">{item.label}</ProgressLabel>
-                      <span className="text-xs text-muted-foreground">{item.count} 次</span>
+                      <span className="text-[13px] leading-5 text-muted-foreground">{item.count} 次</span>
                     </Progress>
                   ))}
-                </CardContent>
-              </Card>
+                </div>
+              </section>
 
-              <Card size="sm">
-                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2">
-                    <Users className="size-4 text-muted-foreground" />
-                    团队成员活跃度
-                  </CardTitle>
-                  <Badge variant="secondary">{summary.members.length} 位成员</Badge>
-                </CardHeader>
-                <CardContent>
-                  <ItemGroup>
-                    {summary.members.map((member) => (
-                      <Item key={member.id} size="xs" role="listitem" className="px-0 py-0">
-                        <ItemContent className="min-w-0">
-                          <ItemTitle className="max-w-full">
-                            <span className="truncate">{member.displayName}</span>
-                            <Badge variant="outline">{member.isOwner ? '主账号' : '子账号'}</Badge>
-                          </ItemTitle>
-                          <ItemDescription className="line-clamp-none wrap-anywhere">
-                            @{member.username} · 最近活跃 {formatRelativeTime(member.lastActiveAt)}
-                          </ItemDescription>
-                        </ItemContent>
-                        <ItemContent className="items-end">
-                          <ItemTitle>{member.chatTurns} 轮对话</ItemTitle>
-                          <ItemDescription>活跃 {member.activeDays} 天 · {member.toolCalls} 次工具</ItemDescription>
-                        </ItemContent>
-                      </Item>
-                    ))}
-                  </ItemGroup>
-                </CardContent>
-              </Card>
+              <section className="flex min-w-0 flex-col gap-4">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-[15px] font-semibold">
+                    成员活跃度
+                  </h4>
+                  <span className="text-[13px] text-muted-foreground">{summary.members.length} 位成员</span>
+                </header>
+                <ItemGroup>
+                  {summary.members.map((member) => (
+                    <Item key={member.id} size="xs" role="listitem" className="px-0 py-0">
+                      <ItemContent className="min-w-0">
+                        <ItemTitle className="max-w-full">
+                          <span className="truncate">{member.displayName}</span>
+                          <Badge variant="outline">{member.isOwner ? '主账号' : '子账号'}</Badge>
+                        </ItemTitle>
+                        <ItemDescription className="line-clamp-none wrap-anywhere">
+                          @{member.username} · {formatRelativeTime(member.lastActiveAt)}
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemContent className="items-end">
+                        <ItemTitle>{member.chatTurns} 轮对话</ItemTitle>
+                        <ItemDescription>活跃 {member.activeDays} 天 · 调用 {member.toolCalls} 次</ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  ))}
+                </ItemGroup>
+              </section>
             </div>
 
             {feedback && (
-              <Card size="sm">
-                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2">
-                    <MessageSquareCheck className="size-4 text-muted-foreground" />
-                    试点诊断反馈
-                  </CardTitle>
-                  <div className="flex gap-3 text-xs">
+              <section className="flex min-w-0 flex-col gap-4">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-[15px] font-semibold">
+                    诊断反馈
+                  </h4>
+                  <div className="flex gap-3 text-[13px] leading-5">
                     <span className="text-success">准确 {feedback.helpful}</span>
                     <span className="text-warning">需修正 {feedback.needsEdit}</span>
                     <span className="text-destructive">误报 {feedback.falsePositive}</span>
                   </div>
-                </CardHeader>
+                </header>
                 {feedback.total === 0 ? (
-                  <CardContent className="text-sm text-muted-foreground">
-                    暂无运营反馈。在对话回复下方选择「准确」「需修正」或「误报」即可记录。
-                  </CardContent>
+                  <div className="text-sm text-muted-foreground">
+                    暂无反馈。可在对话回复下方标记诊断结果。
+                  </div>
                 ) : feedback.recentNotes.length > 0 && (
-                  <CardContent>
-                    <ItemGroup>
-                      {feedback.recentNotes.map((item, idx) => (
-                        <Item role="listitem" key={item.updatedAt + '-' + idx} size="xs" className="px-0 py-0">
-                          <ItemContent className="min-w-0">
-                            <ItemTitle className="line-clamp-none w-full flex-wrap">
-                              <Badge variant={item.rating === 'false_positive' ? 'destructive' : 'outline'}>
-                                {item.rating === 'helpful' ? '准确' : item.rating === 'needs_edit' ? '需修正' : '误报'}
-                              </Badge>
-                              <span className="min-w-0 flex-1 wrap-anywhere">{item.note || item.messageExcerpt || '无备注'}</span>
-                            </ItemTitle>
-                            {item.note && item.messageExcerpt && (
-                              <ItemDescription className="truncate">回复摘要 · {item.messageExcerpt}</ItemDescription>
-                            )}
-                          </ItemContent>
-                          <span className="max-w-full text-xs wrap-anywhere text-muted-foreground">
-                            {item.actorName} · {formatRelativeTime(item.updatedAt)}
-                          </span>
-                        </Item>
-                      ))}
-                    </ItemGroup>
-                  </CardContent>
+                  <ItemGroup>
+                    {feedback.recentNotes.map((item, idx) => (
+                      <Item role="listitem" key={item.updatedAt + '-' + idx} size="xs" className="px-0 py-0">
+                        <ItemContent className="min-w-0">
+                          <ItemTitle className="line-clamp-none w-full flex-wrap">
+                            <Badge variant={item.rating === 'false_positive' ? 'destructive' : 'outline'}>
+                              {item.rating === 'helpful' ? '准确' : item.rating === 'needs_edit' ? '需修正' : '误报'}
+                            </Badge>
+                            <span className="min-w-0 flex-1 wrap-anywhere">{item.note || item.messageExcerpt || '无备注'}</span>
+                          </ItemTitle>
+                          {item.note && item.messageExcerpt && (
+                            <ItemDescription className="truncate">回复摘要 · {item.messageExcerpt}</ItemDescription>
+                          )}
+                        </ItemContent>
+                        <span className="max-w-full text-[13px] leading-5 wrap-anywhere text-muted-foreground">
+                          {item.actorName} · {formatRelativeTime(item.updatedAt)}
+                        </span>
+                      </Item>
+                    ))}
+                  </ItemGroup>
                 )}
-              </Card>
+              </section>
             )}
-
-            <div className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-              <ShieldCheck className="size-4 shrink-0 text-success" />
-              使用统计保存在当前实例的私有 Cloudflare D1 数据库。反馈区仅在成员提交反馈后展示备注与回复摘要。
-            </div>
           </div>
         )}
       </div>

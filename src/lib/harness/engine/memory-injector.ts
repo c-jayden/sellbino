@@ -12,29 +12,7 @@ function formatShortDate(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
-function summarizeDecisionLine(d: DecisionOutcomeRecord, now: number): string {
-  const target = d.campaignName || d.sku || d.asin || d.targetId;
-  const ageDays = Math.max(0, Math.floor((now - d.createdAt) / DAY_MS));
-  const statusTag =
-    d.outcomeVerdict === 'regressed'
-      ? '⚠️后窗指标回落(regressed)'
-      : d.outcomeVerdict === 'improved'
-        ? '✅后窗向好(improved)'
-        : d.outcomeStatus === 'pending_observation'
-          ? `⏳归因冷却期中(${ageDays}/${COOLDOWN_DAYS}天)`
-          : d.outcomeStatus === 'insufficient_sample'
-            ? '样本不足待观察'
-            : d.outcomeVerdict || d.outcomeStatus;
-
-  const summaryNote = d.outcomeSummary ? ` — ${d.outcomeSummary.slice(0, 90)}` : '';
-  return `- [${formatShortDate(d.createdAt)}] \`${target}\` 执行 \`${d.action}\` → ${statusTag}${summaryNote}`;
-}
-
-/**
- * 工程级记忆强制前置（不依赖 LLM 自觉调 search_knowledge）：
- * 1. 自动注入近 14 天运营标注的「误报 / 需修正」纠偏记录，避免次日早检或新会话重犯同一误报；
- * 2. 自动注入近 30 天已真实提交且处于 T+10 冷却期或已回落（regressed）的决策，防短期重复调价。
- */
+/** 只产生工作区历史数据。反馈及活动名称可能含有指令式文本，不能拼入系统规则。 */
 export async function buildWorkspaceMemoryBrief(
   workspaceUserId: string,
   now = Date.now()
@@ -61,31 +39,28 @@ export async function buildWorkspaceMemoryBrief(
     return '';
   }
 
-  const sections: string[] = [
-    '\n\n【系统强制前置记忆（近期人工纠偏 & 冷却期台账 · 提案前必须核对）】',
-  ];
-
-  if (corrections.length > 0) {
-    sections.push('1. 近期运营人工纠偏（以下场景若再次命中，请先结合备注校验，避免重复误报）：');
-    for (const c of corrections) {
-      const tag = c.rating === 'false_positive' ? '误报' : '需修正';
-      const detail = c.note
-        ? `${c.note}${c.messageExcerpt ? `（原摘要：${c.messageExcerpt.slice(0, 60)}）` : ''}`
-        : `原摘要：${c.messageExcerpt.slice(0, 80)}`;
-      sections.push(`- [${formatShortDate(c.updatedAt)} · ${tag}] ${detail}`);
-    }
-  }
-
-  if (prioritizedDecisions.length > 0) {
-    sections.push(
-      '2. 近 30 天已生效写操作台账（处于 T+10 冷却期内的对象原则上不建议再次调价，除非库存断货或花费失控；已回落对象提案前务必说明吸取的教训）：'
-    );
-    for (const d of prioritizedDecisions) {
-      sections.push(summarizeDecisionLine(d, now));
-    }
-  }
-
-  return sections.join('\n');
+  return JSON.stringify({
+    corrections: corrections.map((record) => ({
+      scope: 'workspace',
+      date: formatShortDate(record.updatedAt),
+      rating: record.rating,
+      note: record.note.slice(0, 300),
+      messageExcerpt: record.messageExcerpt.slice(0, 100),
+    })),
+    decisions: prioritizedDecisions.map((d) => ({
+      date: formatShortDate(d.createdAt),
+      target: d.targetId,
+      campaignName: d.campaignName?.slice(0, 120),
+      sku: d.sku ?? undefined,
+      asin: d.asin ?? undefined,
+      action: d.action,
+      executionStatus: d.executionStatus,
+      outcomeStatus: d.outcomeStatus,
+      outcomeVerdict: d.outcomeVerdict,
+      outcomeSummary: d.outcomeSummary?.slice(0, 140),
+      inCooldown: now - d.createdAt < COOLDOWN_DAYS * DAY_MS,
+    })),
+  });
 }
 
 /**

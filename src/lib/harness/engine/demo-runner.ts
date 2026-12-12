@@ -21,7 +21,7 @@ const DEMO_SCENARIOS: Array<{ pattern: RegExp; run: DemoScenarioFn }> = [
   { pattern: /搜索词|否定词|烧钱|不出单|search term/i, run: runSearchTermsDemo },
   { pattern: /货件|入仓|在途|物流/i, run: runInboundShipmentsDemo },
   { pattern: /listing|竞品|词根|标题/i, run: runListingOptimizationDemo },
-  { pattern: /绑定|针对|投放中|广告活动/i, run: runAdProductMappingDemo },
+  { pattern: /绑定|投放中|在投广告|广告活动/i, run: runAdProductMappingDemo },
 ];
 
 /** 内置 Demo 确定性多步 Harness 演示器（免 API Key 完整体验 7 大场景 + 熔断护栏） */
@@ -33,7 +33,13 @@ export async function runDemoHarnessLoop(
 ) {
   if (abortSignal?.aborted) return;
   const matched = DEMO_SCENARIOS.find((s) => s.pattern.test(prompt));
-  return (matched?.run ?? runStoreDiagnosisHitlDemo)(guardrails, emit);
+  if (matched) return matched.run(guardrails, emit);
+  const finalMessage = '当前是演示模式，仅支持预设场景。可以试试店铺早检、搜索词分析、在途货件或 Listing 优化。';
+  emit({ type: 'text_delta', delta: finalMessage });
+  emit({
+    type: 'run_completed', finalMessage, totalTokens: 0,
+    followups: ['运行店铺早检', '查看广告搜索词', '查看在途货件'],
+  });
 }
 
 /** 场景：隔离沙盒 + 报错自愈闭环 */
@@ -47,9 +53,9 @@ async function runSandboxSelfHealDemo(guardrails: HarnessGuardrails, emit: EmitF
   emit({
     type: 'thought',
     stepIndex: 1,
-    title: '规划生成交互式 ACOS 调价利润模拟器',
+    title: '准备调价利润模拟器',
     content:
-      '准备生成遵循 SellBino 主题 Token 的交互式沙盒组件（v1 含刻意埋入的运行时异常，用于演示 Self-Healing 自动修复闭环）。',
+      '演示第一版模拟器发生错误时，沙盒如何检测并尝试修复。',
   });
   await sleep(320);
 
@@ -87,15 +93,15 @@ async function runSandboxSelfHealDemo(guardrails: HarnessGuardrails, emit: EmitF
     },
   });
 
-  const msg = `已将 **v1 版广告调价利润模拟器** 推送至右侧隔离沙盒运行。若探针捕获到运行时异常，Harness 将自动触发 **Self-Healing 自愈修复**。`;
+  const msg = `已在沙盒中启动**广告调价利润模拟器**。如运行出错，系统会自动尝试修复。`;
   emit({ type: 'text_delta', delta: msg });
   emit({
     type: 'run_completed',
     finalMessage: msg,
     totalTokens: total,
     followups: [
-      '帮我做今天的店铺早检',
-      '帮我调研竞品高频词根并生成原创 Listing 优化提案',
+      '运行店铺早检',
+      '优化 Listing 标题和卖点',
     ],
   });
 }
@@ -111,8 +117,8 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
   emit({
     type: 'thought',
     stepIndex: 1,
-    title: 'Step 1/2 · 检索类目竞品词根并提取防侵权商标黑名单',
-    content: '调用 research_competitor_keywords 提取通用高频词根，并将竞品品牌加入禁用黑名单，确保 100% 原创不侵权。',
+    title: '提取类目高频词',
+    content: '区分类目通用词和竞品品牌词，避免在商品文案中使用竞品商标。',
   });
   await sleep(300);
 
@@ -145,8 +151,8 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
   emit({
     type: 'thought',
     stepIndex: 2,
-    title: 'Step 2/2 · 原创撰写 Listing 并通过合规护栏提交 HITL 审批',
-    content: '已规避竞品品牌 ErgoPro、DeskLuxe 及亚马逊违禁词，标题控制在 136/200 字符内，触发 HITL 挂起审批。',
+    title: '检查新标题和卖点',
+    content: '检查标题是否超过 200 个字符，并核对禁用词和竞品品牌词。',
   });
   await sleep(300);
 
@@ -163,20 +169,20 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
     ],
     blockedBrands: ['ErgoPro', 'DeskLuxe'],
     rationale:
-      '前置核心大词 Ergonomic Wireless Vertical Mouse / Silent Click / Rechargeable，剔除竖线杂乱符号，避开竞品商标且将标题控制在 200 字符内。',
+      '新标题突出人体工学、静音和充电功能，移除了竖线分隔符。',
   };
 
   const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
   if (!canApproveActions) {
-    const finalMsg = `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。以下为 100% 原创优化建议（已通过 200 字符上限与防侵权校验）：\n\n- **建议新标题**：\`${proposedListingArgs.newTitle}\`\n- **核心卖点（Bullet Points）**：\n${proposedListingArgs.bulletPoints.map((b, i) => `  ${i + 1}. ${b}`).join('\n')}\n\n> 当前账号为**仅查看**权限，不触发 Listing 修改审批；如需发布上述文案，请联系主账号执行或开通审批权限。`;
+    const finalMsg = `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。以下是拟发布的标题和卖点。\n\n- **建议新标题**：\`${proposedListingArgs.newTitle}\`\n- **核心卖点（Bullet Points）**：\n${proposedListingArgs.bulletPoints.map((b, i) => `  ${i + 1}. ${b}`).join('\n')}\n\n> 当前账号只能查看。请联系主账号发布或开通审批权限。`;
     emit({ type: 'text_delta', delta: finalMsg });
     emit({
       type: 'run_completed',
       finalMessage: finalMsg,
       totalTokens: guardrails.getStats().totalTokens,
       followups: [
-        '再帮我提取 5 个适合放进后台 Search Terms 的长尾词',
-        '帮我分析近 30 天广告搜索词，找出烧钱 0 出单的否定词',
+        '查看在投广告活动',
+        '排查高花费零出单的搜索词',
       ],
     });
     return;
@@ -204,7 +210,7 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
 
   emit({
     type: 'text_delta',
-    delta: `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。请核对下方的新标题和全部卖点，确认后再批准。`,
+    delta: `已排除竞品品牌词 \`ErgoPro\` 和 \`DeskLuxe\`。请核对标题和全部卖点，再决定是否批准。`,
   });
 }
 
@@ -213,8 +219,8 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
   const steps = [
     {
       stepIndex: 1,
-      title: 'Step 1/3 · 调度确定性工具拉取店铺全量指标',
-      content: '先通过 safe_read 工具由程序精确计算 ACOS、TACOS、ROAS 与毛利率。',
+      title: '读取店铺经营指标',
+      content: '根据销量和广告数据计算 ACOS、TACOS、ROAS 与毛利率。',
       toolName: 'diagnose_store_metrics',
       args: {},
       uiComponent: 'metrics_dashboard' as const,
@@ -222,8 +228,8 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
     },
     {
       stepIndex: 2,
-      title: 'Step 2/3 · 交叉核验 FBA 库存周转天数',
-      content: '检查全店是否存在高转化但即将断货的 SKU，防止盲目扩量导致断货降权。',
+      title: '核对 FBA 可售天数',
+      content: '按近期日均销量估算剩余库存能卖多久，并核对在途数量。',
       toolName: 'check_inventory_risk',
       args: { warningThresholdDays: 14 },
       uiComponent: 'inventory_alert' as const,
@@ -278,28 +284,28 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
     newBid: 1.35,
     newDailyBudget: 95,
     reason:
-      '无线人体工学鼠标（SB-ERG-MOUSE-01）的 ACOS 为 44.0%，高于目标 25%。建议降低竞价和日预算。',
+      '鼠标（SB-ERG-MOUSE-01）的 ACOS 为 44%，高于目标 25%。',
   };
 
   const proposedPauseArgs = {
     action: 'pause' as const,
     campaignId: 'CMP-SP-8802',
     reason:
-      '11合1 雷电4 扩展坞（SB-USB-HUB-02）FBA 仅剩 86 件（8.3 天可售）且无在途库存，建议暂停广告，降低断货风险。',
+      '扩展坞（SB-USB-HUB-02）剩 86 件，可售 8.3 天，暂无在途库存。',
   };
 
   const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
   if (!canApproveActions) {
-    const finalMsg = `### 店铺早检发现 2 项风险\n\n1. **广告成本偏高**  \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价（\`$1.85 → $1.35\`）并将每日预算从 \`$120\` 收紧至 \`$95\`。\n2. **库存不足**  \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告（\`CMP-SP-8802\`）防止断货降权。\n\n> 当前账号为**仅查看**权限，仅输出诊断与参数建议，不触发高危审批动作；如需执行上述变更，请联系主账号处理或开通审批权限。`;
+    const finalMsg = `### 建议优先处理的两项变更\n\n1. **广告成本偏高**  \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价（\`$1.85 → $1.35\`）并将每日预算从 \`$120\` 收紧至 \`$95\`。\n2. **库存不足**  \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议暂停广告（\`CMP-SP-8802\`），降低断货风险。\n\n> 当前账号只能查看。请联系主账号执行或开通审批权限。`;
     emit({ type: 'text_delta', delta: finalMsg });
     emit({
       type: 'run_completed',
       finalMessage: finalMsg,
       totalTokens: guardrails.getStats().totalTokens,
       followups: [
-        '帮我分析近 30 天广告搜索词，找出烧钱 0 出单的否定词',
+        '排查高花费零出单的搜索词',
         '查看在途货件入仓进度与预计送达窗',
-        '帮我生成一个交互式广告调价利润模拟器',
+        '打开调价利润模拟器',
       ],
     });
     return;
@@ -308,8 +314,8 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
   emit({
     type: 'thought',
     stepIndex: 3,
-    title: 'Step 3/3 · 批量提交 2 项高危广告变更提案（触发 HITL 批量审批队列）',
-    content: '统一广告变更工具 mutate_ad_campaign 属于 require_approval 级别，已打包挂起等待运营逐条审查。',
+    title: '准备 2 项广告变更',
+    content: '调整竞价和预算、暂停广告都需要你逐项确认。',
   });
   await sleep(240);
 
@@ -347,6 +353,6 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
 
   emit({
     type: 'text_delta',
-    delta: `### 店铺早检发现 2 项风险\n\n1. **广告成本偏高**  \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价。\n2. **库存不足**  \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议暂停广告，降低断货风险。\n\n请在下方核对两项广告变更。你可以先调整金额，再分别决定是否批准。`,
+    delta: `**建议降低鼠标广告成本，暂停扩展坞广告。** 这两项变更需要分别确认。`,
   });
 }

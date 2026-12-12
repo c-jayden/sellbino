@@ -197,6 +197,9 @@ export interface SkuSnapshot {
   records: AmazonSkuRecord[];
   inventoryNotes: string[];
   adsNote?: string;
+  /** 过期报表可供回顾，不参与当次预警。缺失或正在同步的报表另见覆盖说明。 */
+  salesStale?: boolean;
+  adsStale?: boolean;
 }
 
 export interface AmazonConnector {
@@ -206,6 +209,7 @@ export interface AmazonConnector {
   fetchStoreTotalSales30d?(): Promise<number | null>;
   fetchStoreAdsSummary30d?(): Promise<{
     reportScope?: string;
+    isStale?: boolean;
     status: 'ready' | 'syncing' | 'not_configured';
     totalAdSpend30d?: number;
     totalAdSales30d?: number;

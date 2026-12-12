@@ -221,33 +221,33 @@ export function OperationsStrategySection({
   const pagedEntries = visibleEntries.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
-    <Collapsible open={expanded} onOpenChange={toggleExpanded} className="rounded-xl border">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Sliders className="size-4 shrink-0 text-muted-foreground" />
+    <Collapsible open={expanded} onOpenChange={toggleExpanded} className="border-t">
+      <div className="flex items-center justify-between gap-2 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Sliders className="size-5 shrink-0 text-ink" />
           <div className="min-w-0">
-            <div className="text-sm font-medium">运营策略与 SKU 成本档案</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              已保存 {skuProfiles.length} 个 SKU · {customSop.trim() ? '已启用专属 SOP' : '使用默认规则'}
+            <div className="text-[15px] font-medium">运营策略与 SKU 成本</div>
+            <div className="mt-1 text-[13px] leading-5 text-muted-foreground">
+              {skuProfiles.length} 个 SKU · {customSop.trim() ? '专属 SOP' : '默认规则'}
             </div>
           </div>
         </div>
-        <CollapsibleTrigger render={<Button variant="outline" size="sm" className="min-h-10 sm:min-h-8" />}>
+        <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="min-h-11 min-w-20 text-ink sm:min-h-9 sm:min-w-24" />}>
           {expanded ? '收起' : '配置'}
           {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="flex flex-col gap-4 border-t p-3 sm:p-4">
+      <CollapsibleContent className="flex flex-col gap-5 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h4 className="text-sm font-medium">SKU 生命周期与真实成本</h4>
-            <p className="mt-1 text-xs text-muted-foreground">默认扣减 15% 佣金和 3% 退货损耗</p>
+            <h4 className="text-sm font-medium">SKU 生命周期与成本</h4>
+            <p className="mt-1 text-[13px] leading-5 text-muted-foreground">默认扣减 15% 佣金和 3% 退货损耗</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-11">
             {!hasSyncedStore && (
               <Button type="button" variant="outline" disabled={syncingSkus} onClick={() => void handleFetchStoreSkus()}>
                 {syncingSkus ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
-                {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
+                {syncingSkus ? '导入中…' : '从店铺导入 SKU'}
               </Button>
             )}
             <Button type="button" variant="secondary" onClick={addRow}>
@@ -261,7 +261,7 @@ export function OperationsStrategySection({
         )}
         {draftProfiles.length > 3 && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <InputGroup className="w-full lg:w-60">
+            <InputGroup className="h-11 w-full sm:h-10 lg:w-60">
               <InputGroupAddon><Search /></InputGroupAddon>
               <InputGroupInput
                 value={searchQuery}
@@ -274,7 +274,7 @@ export function OperationsStrategySection({
               />
             </InputGroup>
             <ToggleGroup
-              variant="outline" spacing={0} size="sm" aria-label="筛选 SKU"
+              variant="segmented" size="sm" aria-label="筛选 SKU"
               value={[filterMode]}
               onValueChange={([key]) => {
                 if (key === 'all' || key === 'configured' || key === 'launch') {
@@ -284,9 +284,9 @@ export function OperationsStrategySection({
               }}
               className="w-full sm:w-auto"
             >
-              <ToggleGroupItem value="all" className="min-h-11 flex-1 sm:min-h-8">全部 {draftProfiles.length}</ToggleGroupItem>
-              <ToggleGroupItem value="configured" className="min-h-11 flex-1 sm:min-h-8">已改 {configuredCount}</ToggleGroupItem>
-              <ToggleGroupItem value="launch" className="min-h-11 flex-1 sm:min-h-8">新品期</ToggleGroupItem>
+              <ToggleGroupItem value="all" className="min-h-11 flex-1 sm:min-h-9">全部 {draftProfiles.length}</ToggleGroupItem>
+              <ToggleGroupItem value="configured" className="min-h-11 flex-1 sm:min-h-9">已改 {configuredCount}</ToggleGroupItem>
+              <ToggleGroupItem value="launch" className="min-h-11 flex-1 sm:min-h-9">新品期</ToggleGroupItem>
             </ToggleGroup>
           </div>
         )}
@@ -294,7 +294,7 @@ export function OperationsStrategySection({
           <Empty>
             <EmptyHeader>
               <EmptyTitle>暂无自定义 SKU 档案</EmptyTitle>
-              <EmptyDescription>从店铺拉取活跃商品或手动新增，再标记生命周期并填写成本。</EmptyDescription>
+              <EmptyDescription>从店铺导入商品或手动新增，填写成本和生命周期。</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -309,17 +309,17 @@ export function OperationsStrategySection({
           />
         )}
         <Field>
-          <FieldLabel htmlFor="store-sop">店铺专属运营 SOP 与广告规则</FieldLabel>
+          <FieldLabel htmlFor="store-sop">店铺运营 SOP 与广告规则</FieldLabel>
           <Textarea
             id="store-sop"
             rows={4}
             maxLength={2000}
             value={draftSop}
             onChange={(e) => setDraftSop(e.target.value)}
-            placeholder="例如：新品前两周主推精准大词，ACOS 100% 内不降价；老品全店 TACOS 控制在 15% 以内；单次调价不超过 $0.15..."
+            placeholder="例如，老品 TACOS 控制在 15% 以内，每次调整竞价不超过 $0.15。"
           />
         </Field>
-        <Button type="button" disabled={saving} onClick={() => void handleSave()} className="sm:self-end">
+        <Button type="button" disabled={saving} onClick={() => void handleSave()} className="min-h-11 min-w-32 sm:min-h-9 sm:self-end">
           {saving && <Spinner data-icon="inline-start" />}
           保存运营策略
         </Button>

@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useSyncExternalStore } from 'react';
-import { ArrowRight, Moon, Play, ShieldCheck, Sun } from 'lucide-react';
+import Image from 'next/image';
+import { ArrowRight, ArrowUpRight, Moon, Sun } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Spinner } from '@/components/ui/spinner';
@@ -92,17 +92,16 @@ export function AuthScreen({
     pendingPasswordUser?.id ?? null
   );
 
-  // React 19 推荐的渲染期状态同步：切换到改密步骤时同步重置表单，避免额外 effect 引起二次渲染
+  // 进入或退出强制改密步骤时，清除上一位用户的密码和校验提示。
   const currentPendingUserId = pendingPasswordUser?.id ?? null;
   if (currentPendingUserId !== lastPendingUserId) {
     setLastPendingUserId(currentPendingUserId);
-    if (currentPendingUserId) {
-      setError('');
-      setFieldErrors({});
-      setNewPassword('');
-      setConfirmPassword('');
-      setShowNewPassword(false);
-    }
+    setError('');
+    setFieldErrors({});
+    setPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowNewPassword(false);
   }
 
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
@@ -114,7 +113,7 @@ export function AuthScreen({
     if (!trimmedUser) {
       nextFieldErrors.username = '请输入用户名';
     } else if (mode === 'register' && !/^[a-zA-Z0-9_-]{3,24}$/.test(trimmedUser)) {
-      nextFieldErrors.username = '用户名需为 3~24 位字母、数字、下划线或连字符';
+      nextFieldErrors.username = '用户名需为 3–24 位字母、数字、下划线或连字符';
     }
     if (!password) {
       nextFieldErrors.password = '请输入密码';
@@ -198,7 +197,7 @@ export function AuthScreen({
   const toggleLabel = theme === 'light' ? '切换深色主题' : '切换浅色主题';
   const loginForm = (
     <form noValidate onSubmit={handleSubmit}>
-      <FieldGroup className="gap-4">
+      <FieldGroup className="gap-5 [@media(max-height:660px)]:gap-4">
         {sessionNotice && !error && (
           <Alert><AlertDescription>{sessionNotice}</AlertDescription></Alert>
         )}
@@ -217,14 +216,14 @@ export function AuthScreen({
               setUsername(e.target.value);
               if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: undefined }));
             }}
-            placeholder={mode === 'register' ? '3~24 位字母、数字、下划线或连字符' : '输入用户名'}
-            className="h-10"
+            placeholder={mode === 'register' ? '3–24 位，字母、数字、_ 或 -' : undefined}
+            className="h-12 px-3.5 caret-ink placeholder:text-sm"
           />
           <FieldError id="auth-username-error">{fieldErrors.username}</FieldError>
         </Field>
         {mode === 'register' && (
           <Field>
-            <FieldLabel htmlFor="auth-displayName">显示昵称（选填）</FieldLabel>
+            <FieldLabel htmlFor="auth-displayName">显示名称（选填）</FieldLabel>
             <Input
               id="auth-displayName"
               autoComplete="nickname"
@@ -232,8 +231,8 @@ export function AuthScreen({
               spellCheck={false}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="显示昵称"
-              className="h-10"
+              placeholder="工作台中显示的名称"
+              className="h-12 px-3.5 caret-ink placeholder:text-sm"
             />
           </Field>
         )}
@@ -242,6 +241,8 @@ export function AuthScreen({
           <PasswordInput
             key={mode}
             id="auth-password"
+            wrapperClassName="h-12 sm:h-12"
+            className="pl-3.5 caret-ink placeholder:text-sm"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             aria-invalid={!!fieldErrors.password}
             aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
@@ -250,112 +251,133 @@ export function AuthScreen({
               setPassword(e.target.value);
               if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
             }}
-            placeholder={mode === 'register' ? '至少 8 位，含大小写字母与数字' : '输入登录密码'}
-            wrapperClassName="h-10"
+            placeholder={mode === 'register' ? '8 位起，含大小写字母和数字' : undefined}
           />
           <FieldError id="auth-password-error">{fieldErrors.password}</FieldError>
         </Field>
         {error && (
           <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
         )}
-        <Button type="submit" disabled={busy} aria-busy={submitting} className="mt-1 h-11">
+        <Button type="submit" disabled={busy} aria-busy={submitting} className="mt-1 h-12 w-full gap-2.5 text-[15px]">
           {mode === 'login' ? '进入工作台' : '注册并进入'}
-          {submitting ? <Spinner data-icon="inline-end" /> : <ArrowRight data-icon="inline-end" />}
+          {submitting ? <Spinner data-icon="inline-end" /> : <ArrowRight data-icon="inline-end" className="motion-safe:transition-transform motion-safe:group-hover/button:translate-x-1" />}
         </Button>
       </FieldGroup>
     </form>
   );
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-4 pt-16 pb-5 sm:pb-16">
-      <div className="absolute right-4 top-4">
-        <Tooltip content={toggleLabel} side="left">
-          <Button type="button" variant="outline" size="icon" onClick={onToggleTheme} aria-label={toggleLabel}>
-            {theme === 'light' ? <Moon /> : <Sun />}
-          </Button>
-        </Tooltip>
-      </div>
-      <Card className="w-full max-w-[400px] gap-6 py-6 sm:py-8">
-        <CardHeader className="justify-items-center text-center">
-          <CardTitle>
-            <h1 className="inline-flex items-center gap-2 text-xl font-semibold">
-              <SellBinoLogo className="size-7" />
-              SellBino
-            </h1>
-          </CardTitle>
-          <CardDescription>亚马逊店铺运营工作台</CardDescription>
-        </CardHeader>
-        <CardContent className="px-5 sm:px-8">
-          {pendingPasswordUser ? (
-            <ForceChangePasswordStep
-              pendingPasswordUser={pendingPasswordUser}
-              newPassword={newPassword}
-              confirmPassword={confirmPassword}
-              showNewPassword={showNewPassword}
-              submitting={submitting}
-              error={error}
-              fieldErrors={fieldErrors}
-              onNewPasswordChange={(val) => {
-                setNewPassword(val);
-                if (fieldErrors.newPassword) {
-                  setFieldErrors((p) => ({ ...p, newPassword: undefined }));
-                }
-              }}
-              onConfirmPasswordChange={(val) => {
-                setConfirmPassword(val);
-                if (fieldErrors.confirmPassword) {
-                  setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
-                }
-              }}
-              onToggleShowPassword={() => setShowNewPassword((v) => !v)}
-              onSubmit={handleChangePasswordSubmit}
-              onCancel={onCancelPendingPassword}
+    <div className="grid min-h-dvh bg-background lg:landscape:items-center lg:landscape:px-8">
+      {/* 大屏按同一高度定位海报与表单，避免两栏随视口继续分离。 */}
+      <main className="mx-auto grid w-full max-w-7xl grid-rows-[auto_1fr] [--auth-height:100svh]
+        sm:landscape:grid-cols-[1fr_max(46%,22rem)] sm:landscape:grid-rows-1 sm:landscape:items-start
+        md:landscape:grid-cols-[1fr_max(46%,24rem)]
+        lg:landscape:grid-cols-[minmax(0,1fr)_24.5rem] lg:landscape:gap-x-[min(10vw,8rem)] lg:landscape:[--auth-height:min(100svh,84vw,58rem)]"
+      >
+        <div className="p-3 pb-0 sm:p-4 sm:landscape:sticky sm:landscape:top-0 sm:landscape:h-(--auth-height) sm:landscape:pr-0 lg:landscape:pl-0">
+          <header className="relative isolate h-[clamp(46vw,calc(50svh-9rem),20rem)] overflow-hidden rounded-2xl bg-primary text-primary-foreground sm:portrait:h-[44svh] sm:landscape:h-full">
+            <Image
+              src="/sellbino-studio.webp"
+              alt=""
+              fill
+              unoptimized
+              loading="eager"
+              className="-z-1 object-cover object-[50%_10%] select-none sm:object-[26%_20%] dark:brightness-[0.68]"
             />
-          ) : (
-            <div className="flex flex-col gap-5">
-              {registrationOpen ? (
-                <Tabs
-                  className="gap-5"
-                  value={mode}
-                  onValueChange={(value) => {
-                    setMode(value === 'register' ? 'register' : 'login');
-                    setError('');
-                    setFieldErrors({});
-                  }}
-                >
-                  <TabsList className="grid min-h-11 w-full grid-cols-2">
-                    <TabsTrigger value="login">账号登录</TabsTrigger>
-                    <TabsTrigger value="register">注册新账号</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="login">{mode === 'login' && loginForm}</TabsContent>
-                  <TabsContent value="register">{mode === 'register' && loginForm}</TabsContent>
-                </Tabs>
-              ) : loginForm}
-              <FieldSeparator>或快速体验</FieldSeparator>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                aria-busy={demoLoading}
-                onClick={handleDemo}
-                className="h-auto justify-start gap-3 py-3 text-left whitespace-normal"
-              >
-                {demoLoading ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
-                <span className="flex min-w-0 flex-col gap-1">
-                  一键体验演示账号
-                  <span className="text-xs font-normal text-muted-foreground">使用模拟数据体验早检与审批，无需注册</span>
-                </span>
-              </Button>
+            <div className="p-4 sm:p-[clamp(1.5rem,min(4vw,6svh),3.5rem)]">
+              <div className="flex items-center gap-1.5 text-[22px] leading-none font-semibold tracking-tight sm:gap-2 md:gap-3 sm:text-[clamp(1.75rem,min(4vw,6svh),3.5rem)]">
+                <SellBinoLogo className="-ml-[0.1em] size-[1.12em]" />
+                SellBino
+              </div>
+              <p className="mt-1 text-xs font-medium sm:mt-2 sm:text-sm md:mt-3 md:text-base lg:text-xl">亚马逊店铺运营工作台</p>
             </div>
-          )}
-        </CardContent>
-        {!pendingPasswordUser && (
-          <CardFooter className="justify-center gap-2 px-5 sm:px-8">
-            <ShieldCheck className="size-4 shrink-0 text-[var(--sb-success)]" />
-            <span className="text-xs text-muted-foreground">模型密钥与店铺凭证仅保存于服务端</span>
-          </CardFooter>
-        )}
-      </Card>
-    </main>
+          </header>
+        </div>
+
+        <section className="min-w-0 px-6 pt-5 pb-4 md:px-10 md:pb-8 lg:landscape:px-0
+          [@media(min-height:521px)]:sm:landscape:pt-[max(4.5rem,calc(var(--auth-height)/2-13rem))]"
+        >
+          <div className="relative mx-auto w-full max-w-[392px]">
+            <div className="absolute top-0 -right-3">
+              <Tooltip content={toggleLabel} side="left">
+                <Button type="button" variant="navigation" size="icon" className="size-11" onClick={onToggleTheme} aria-label={toggleLabel}>
+                  {theme === 'light' ? <Moon className="size-[18px]" /> : <Sun className="size-[18px]" />}
+                </Button>
+              </Tooltip>
+            </div>
+
+            {pendingPasswordUser ? (
+              <ForceChangePasswordStep
+                pendingPasswordUser={pendingPasswordUser}
+                newPassword={newPassword}
+                confirmPassword={confirmPassword}
+                showNewPassword={showNewPassword}
+                submitting={submitting}
+                error={error}
+                fieldErrors={fieldErrors}
+                onNewPasswordChange={(val) => {
+                  setNewPassword(val);
+                  if (fieldErrors.newPassword) {
+                    setFieldErrors((p) => ({ ...p, newPassword: undefined }));
+                  }
+                }}
+                onConfirmPasswordChange={(val) => {
+                  setConfirmPassword(val);
+                  if (fieldErrors.confirmPassword) {
+                    setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
+                  }
+                }}
+                onToggleShowPassword={() => setShowNewPassword((v) => !v)}
+                onSubmit={handleChangePasswordSubmit}
+                onCancel={onCancelPendingPassword}
+              />
+            ) : (
+              <>
+                {registrationOpen ? (
+                  <Tabs
+                    className="gap-5 md:gap-7 [@media(max-height:660px)]:gap-4"
+                    value={mode}
+                    onValueChange={(value) => {
+                      if (busy) return;
+                      setMode(value === 'register' ? 'register' : 'login');
+                      setError('');
+                      setFieldErrors({});
+                    }}
+                  >
+                    <TabsList variant="line" className="h-11 min-h-11 gap-6 p-0" aria-label="账号操作">
+                      <TabsTrigger value="login" disabled={busy} className="px-0 text-lg font-semibold md:text-xl">账号登录</TabsTrigger>
+                      <TabsTrigger value="register" disabled={busy} className="px-0 text-lg font-semibold md:text-xl">注册新账号</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="login">{mode === 'login' && loginForm}</TabsContent>
+                    <TabsContent value="register">{mode === 'register' && loginForm}</TabsContent>
+                  </Tabs>
+                ) : (
+                  <>
+                    <h1 className="mb-6 flex min-h-11 items-center text-[28px] leading-tight font-semibold md:mb-8 md:text-[32px] [@media(max-height:660px)]:mb-4">账号登录</h1>
+                    {loginForm}
+                  </>
+                )}
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-x-2 pt-3 [@media(max-height:660px)]:mt-5 [@media(max-height:520px)]:pt-1">
+                  <span className="text-[13px] text-muted-foreground">无需注册，使用模拟数据</span>
+                  <Button
+                    type="button"
+                    variant="link"
+                    disabled={busy}
+                    aria-busy={demoLoading}
+                    onClick={handleDemo}
+                    className="-mr-2 h-11 gap-1.5 px-2"
+                  >
+                    进入演示店铺
+                    {demoLoading ? <Spinner data-icon="inline-end" /> : (
+                      <ArrowUpRight data-icon="inline-end" className="motion-safe:transition-transform motion-safe:group-hover/button:translate-x-0.5 motion-safe:group-hover/button:-translate-y-0.5" />
+                    )}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

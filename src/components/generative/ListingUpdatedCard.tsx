@@ -39,8 +39,8 @@ export function ListingUpdatedCard({ data }: { data: ListingUpdatedResult }) {
           {title}
           <Badge variant={isRejected ? 'destructive' : 'outline'}>{tag}</Badge>
         </CardTitle>
-        <CardDescription className="[overflow-wrap:anywhere]">
-          {data.sku} · 标题 {data.titleLength}/200 字符 · {data.bulletPointsCount} 条卖点
+        <CardDescription className="text-[13px] tabular-nums [overflow-wrap:anywhere]">
+          {data.sku} · 标题 {data.titleLength} / 200 字符 · {data.bulletPointsCount} 条卖点
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 [overflow-wrap:anywhere]">

@@ -7,6 +7,7 @@ import {
   type ExecutionClassification,
 } from '@/lib/outcomes/outcome-evaluator';
 import type { HarnessGuardrails } from '../guardrails';
+import { runListingComplianceCheck } from '../listing-compliance';
 import type { ApprovalDecisionItem, ToolCallRecord } from '../protocol';
 import type { SuspendedPendingApproval, SuspendedRunState } from '../suspend-store';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
@@ -25,31 +26,24 @@ export function buildValidatedExecutionArgs(
   if (!modifiedArgs) return baseArgs;
 
   if (serverItem.toolName === 'mutate_ad_campaign') {
-    if (baseArgs.action === 'adjust_budget_bid') {
-      if (baseArgs.newBid !== undefined && typeof modifiedArgs.newBid === 'number' && Number.isFinite(modifiedArgs.newBid)) {
-        baseArgs.newBid = modifiedArgs.newBid;
+    for (const field of ['newBid', 'newDailyBudget']) {
+      if (!(field in modifiedArgs)) continue;
+      if (baseArgs.action !== 'adjust_budget_bid' || baseArgs[field] === undefined) {
+        throw new Error('不能新增提案之外的竞价或预算。');
       }
-      if (
-        baseArgs.newDailyBudget !== undefined &&
-        typeof modifiedArgs.newDailyBudget === 'number' &&
-        Number.isFinite(modifiedArgs.newDailyBudget)
-      ) {
-        baseArgs.newDailyBudget = modifiedArgs.newDailyBudget;
-      }
+      baseArgs[field] = modifiedArgs[field];
     }
     return baseArgs;
   }
 
   if (serverItem.toolName === 'propose_listing_update') {
-    if (typeof modifiedArgs.newTitle === 'string' && modifiedArgs.newTitle.trim()) {
+    if ('newTitle' in modifiedArgs) {
+      if (typeof modifiedArgs.newTitle !== 'string' || !modifiedArgs.newTitle.trim()) {
+        throw new Error('商品标题不能为空。');
+      }
       baseArgs.newTitle = modifiedArgs.newTitle.trim();
     }
-    if (
-      Array.isArray(modifiedArgs.bulletPoints) &&
-      modifiedArgs.bulletPoints.every((b) => typeof b === 'string')
-    ) {
-      baseArgs.bulletPoints = modifiedArgs.bulletPoints;
-    }
+    if ('bulletPoints' in modifiedArgs) baseArgs.bulletPoints = modifiedArgs.bulletPoints;
     return baseArgs;
   }
 
@@ -60,13 +54,13 @@ export function buildValidatedExecutionArgs(
         .filter((k): k is string => typeof k === 'string')
         .map((k) => k.trim().toLowerCase())
     );
-    if (Array.isArray(modifiedArgs.keywords)) {
-      const filtered = modifiedArgs.keywords
+    if ('keywords' in modifiedArgs) {
+      const filtered = Array.isArray(modifiedArgs.keywords) ? modifiedArgs.keywords
         .filter((k): k is string => typeof k === 'string' && allowedSet.has(k.trim().toLowerCase()))
-        .map((k) => k.trim());
-      if (filtered.length > 0) {
-        baseArgs.keywords = Array.from(new Set(filtered));
-      }
+        .map((k) => k.trim()) : [];
+      // 显式清空或没有交集时绝不能退回原提案的全量词表。
+      if (!filtered.length) throw new Error('请至少选择一个提案内的否定词，或拒绝该项。');
+      baseArgs.keywords = Array.from(new Set(filtered));
     }
     if (modifiedArgs.matchType === 'NEGATIVE_EXACT') {
       baseArgs.matchType = 'NEGATIVE_EXACT';
@@ -107,12 +101,51 @@ export function extractServerPendingMap(
   return map;
 }
 
+/** 恢复模型上下文时，每个挂起调用都必须恰好对应一条结果。整批通过后才能领取断点。 */
+export function prepareApprovalDecisions(
+  suspended: SuspendedRunState,
+  decisions: ApprovalDecisionItem[]
+) {
+  const pending = extractServerPendingMap(suspended);
+  const byId = new Map(decisions.map((d) => [d.callId, d]));
+  if (byId.size !== decisions.length || pending.size !== byId.size ||
+      (suspended.pendingApprovals?.length && suspended.pendingApprovals.length !== pending.size)) {
+    throw new Error('审批项重复或缺失，请逐项确认后再提交。');
+  }
+  return Array.from(pending.values(), (serverItem) => {
+    const { callId, toolName, args } = serverItem;
+    const decision = byId.get(callId);
+    const tool = TOOL_REGISTRY[toolName];
+    if (!decision || decision.toolName !== toolName || tool?.riskLevel !== 'require_approval' ||
+        serverItem.targetKey !== extractApprovalTargetKey(toolName, args)) {
+      throw new Error('审批项与原提案不匹配，请重新核对。');
+    }
+    if (!decision.approved) return { decision, serverItem, safeArgs: args };
+    const edits = decision.modifiedArgs;
+    for (const key of ['campaignId', 'action', 'sku', 'asin']) {
+      if (edits && key in edits && edits[key] !== args[key]) {
+        throw new Error('审批对象或操作已改变，请重新生成提案。');
+      }
+    }
+    const parsed = tool.parameters.safeParse(buildValidatedExecutionArgs(serverItem, edits));
+    if (!parsed.success) throw new Error('调整后的参数无效，请核对原提案的值及范围。');
+    const safeArgs = parsed.data as Record<string, unknown>;
+    if (toolName === 'propose_listing_update') {
+      const listing = safeArgs as Parameters<typeof runListingComplianceCheck>[0];
+      if (!runListingComplianceCheck(listing).passed || listing.bulletPoints.some((b) => !b.trim())) {
+        throw new Error('商品标题或卖点未通过校验，请修改后再提交。');
+      }
+    }
+    return { decision, serverItem, safeArgs };
+  });
+}
+
 /** 将数据库中已有的审批执行记录格式化为幂等回显行（用于并发重放或重复点击时直接反馈状态） */
 export function formatExistingExecutionLine(rec: ApprovalExecutionRecord): string {
   if (rec.decision === 'rejected' || rec.executionMode === 'rejected') {
     return `- ⛔ **已拒绝** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，此前已记录）`;
   }
-  if (rec.executionStatus === 'claiming') {
+  if (rec.executionStatus === 'claiming' || rec.executionMode === 'pending') {
     return `- ⏳ **正在处理中** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，重复提交已拦截）`;
   }
   if (rec.executionMode === 'dry_run') {
@@ -130,7 +163,10 @@ export function formatExistingExecutionLine(rec: ApprovalExecutionRecord): strin
   if (rec.executionStatus === 'FAILED') {
     return `- ⚠️ **此前执行失败** \`${rec.toolName}\`（${rec.errorMessage || '请重新发起诊断提案'}）`;
   }
-  return `- ✅ **已实际提交** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，状态：\`${rec.executionStatus}\`，此前已完成）`;
+  if (rec.executionStatus === 'ACCEPTED_BY_SP_API') {
+    return `- **已受理，生效待核实** · ${rec.targetKey}`;
+  }
+  return `- **已实际提交** · ${rec.targetKey}（${rec.executionStatus}）`;
 }
 
 /** 生成注入给 LLM 的强约束执行事实提示，防止模型把演练、未执行或部分失败误报为“已全部生效” */
@@ -149,9 +185,9 @@ export function buildExecutionNoticeForLlm(classification: ExecutionClassificati
       return '【部分提交 PARTIALLY_APPLIED】请按目标分别说明已提交、失败、跳过和待核实的项目，不得将未知结果视为成功或失败，不要重试整批。';
     }
     if (classification.executionStatus === 'ACCEPTED_BY_SP_API') {
-      return '【SP-API 已受理 ACCEPTED_BY_SP_API】亚马逊已异步受理该 Listing 变更（尚未保证前台即时生效），系统已登记基线并在后窗自动观察。';
+      return '【SP-API 已受理 ACCEPTED_BY_SP_API】亚马逊已异步受理该 Listing 变更，尚不能确认已生效，请提示核对前台状态。';
     }
-    return `【已实际提交 ${classification.executionStatus}】本次变更已真实提交至亚马逊，系统已记录同对象基线并在归因窗口结束后自动记录后窗观察。`;
+    return `【已实际提交 ${classification.executionStatus}】本次变更已提交至亚马逊。不要猜测尚未观测的经营效果、基线登记或复盘进度。`;
   }
   return `【状态待确认 ${classification.executionStatus}】本次回执缺少明确的线上提交凭据，汇报时必须标注状态待确认。核实前不要判断成败或重复提交。`;
 }
@@ -162,6 +198,10 @@ export async function handleDemoApprovalBatch(
   guardrails: HarnessGuardrails,
   emit: EmitFn
 ) {
+  if (decisions.some((d) => TOOL_REGISTRY[d.toolName]?.riskLevel !== 'require_approval')) {
+    emit({ type: 'error', message: '演练只支持需要审批的变更工具。' });
+    return;
+  }
   await runWithForcedMockConnector(async () => {
     const approvedCount = decisions.filter((d) => d.approved).length;
     const rejectedCount = decisions.length - approvedCount;
