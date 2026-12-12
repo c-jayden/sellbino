@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertOctagon, CheckCircle2, Code, Eye, RefreshCw } from 'lucide-react';
+import { AlertOctagon, CheckCircle2, Code, Eye } from 'lucide-react';
+import { Alert, AlertDescription } from './ui/alert';
+import { Badge } from './ui/badge';
+import { CodeBlock, CodeBlockContent } from './ui/code-block';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty';
+import { Spinner } from './ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { SandboxArtifact } from '@/lib/harness/protocol';
 import { ThemeMode } from '@/hooks/useTheme';
 
@@ -60,7 +66,6 @@ export function SandboxPreview({
   isHealing,
   onRuntimeError,
 }: SandboxPreviewProps) {
-  const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview');
   const [capturedErrorState, setCapturedErrorState] = useState<{
     key: string;
     message: string;
@@ -140,113 +145,56 @@ export function SandboxPreview({
 
   if (!artifact) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center p-6">
-        <div
-          style={{ background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }}
-          className="w-10 h-10 rounded-xl flex items-center justify-center mb-3"
-        >
-          <Code className="w-4 h-4" strokeWidth={1.75} />
-        </div>
-        <p className="text-xs font-medium text-[var(--sb-text)]">隔离代码沙盒待命中</p>
-        <p className="text-xs text-[var(--sb-text-muted)] mt-1.5 max-w-xs leading-relaxed">
-          点击左侧「调价利润推演」，即可在隔离 iframe 中实时运行并支持报错自动修复
-        </p>
-      </div>
+      <Empty className="h-full">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><Code /></EmptyMedia>
+          <EmptyTitle>暂无沙盒预览</EmptyTitle>
+          <EmptyDescription>输入 /sim 生成调价利润模拟器，在这里调整参数或查看源码。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   }
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="px-4 py-2.5 hairline-b flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-[var(--sb-text)] truncate">{artifact.title}</span>
-            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
-              v{artifact.version}
-            </span>
-            {artifact.healAttempts > 0 && (
-              <span
-                style={{ background: 'var(--sb-success-soft)', color: 'var(--sb-success)' }}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-mono tabular-nums rounded-md"
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                已自愈 {artifact.healAttempts} 次
-              </span>
-            )}
-          </div>
-          <div className="text-[11px] text-[var(--sb-text-subtle)] mt-0.5 font-mono">
-            iframe sandbox=&quot;allow-scripts&quot;
-          </div>
-        </div>
-
-        <div
-          style={{ background: 'var(--sb-pill-bg)', border: '1px solid var(--sb-card-border)' }}
-          className="flex items-center gap-0.5 rounded-lg p-0.5 shrink-0"
-        >
-          <button
-            onClick={() => setViewMode('preview')}
-            style={{ background: viewMode === 'preview' ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-              viewMode === 'preview' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-            }`}
-          >
-            <Eye className="w-3 h-3" />
-            预览
-          </button>
-          <button
-            onClick={() => setViewMode('code')}
-            style={{ background: viewMode === 'code' ? 'var(--sb-pill-active-bg)' : 'transparent' }}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-              viewMode === 'code' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)]'
-            }`}
-          >
-            <Code className="w-3 h-3" />
-            源码
-          </button>
-        </div>
-      </div>
-
-      {(capturedError || isHealing) && (
-        <div
-          style={{
-            background: isHealing ? 'var(--sb-warn-soft)' : 'var(--sb-danger-soft)',
-            color: isHealing ? 'var(--sb-warn)' : 'var(--sb-danger)',
-          }}
-          className="px-4 py-2 hairline-b flex items-center gap-2 text-xs"
-        >
-          {isHealing ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-          ) : (
-            <AlertOctagon className="w-3.5 h-3.5 shrink-0" />
+    <Tabs defaultValue="preview" className="h-full min-h-0 gap-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-medium" title={artifact.title}>{artifact.title}</span>
+          <Badge variant="secondary">v{artifact.version}</Badge>
+          {artifact.healAttempts > 0 && (
+            <Badge variant="outline">
+              <CheckCircle2 data-icon="inline-start" />已修复 {artifact.healAttempts} 次
+            </Badge>
           )}
-          <span className="truncate">
-            {isHealing
-              ? '沙盒探针已将报错堆栈回传至 Agent Harness，正在自动自愈修复...'
-              : `沙盒捕获异常：${capturedError}`}
-          </span>
         </div>
-      )}
-
-      <div className="flex-1 overflow-hidden p-2.5">
-        {viewMode === 'preview' ? (
-          <iframe
-            ref={iframeRef}
-            key={`${artifact.id}-v${artifact.version}`}
-            title={artifact.title}
-            sandbox="allow-scripts"
-            srcDoc={instrumentedSrcDoc}
-            style={{ border: '0.5px solid var(--sb-card-border)', background: 'var(--sb-bg)' }}
-            className="w-full h-full rounded-xl"
-          />
-        ) : (
-          <pre
-            style={{ border: '0.5px solid var(--sb-card-border)' }}
-            className="w-full h-full overflow-auto rounded-xl bg-[#0d111a] p-4 text-[11px] font-mono text-slate-200 leading-relaxed"
-          >
-            {artifact.code}
-          </pre>
-        )}
+        <TabsList aria-label="沙盒视图">
+          <TabsTrigger value="preview"><Eye data-icon="inline-start" />预览</TabsTrigger>
+          <TabsTrigger value="code"><Code data-icon="inline-start" />源码</TabsTrigger>
+        </TabsList>
       </div>
-    </div>
+      {(capturedError || isHealing) && (
+        <Alert variant={isHealing ? 'default' : 'destructive'}>
+          {isHealing ? <Spinner /> : <AlertOctagon />}
+          <AlertDescription>
+            {isHealing ? '检测到运行错误，正在自动修复…' : `沙盒运行出错：${capturedError}`}
+          </AlertDescription>
+        </Alert>
+      )}
+      <TabsContent value="preview" className="min-h-0 p-2.5">
+        <iframe
+          ref={iframeRef}
+          key={`${artifact.id}-v${artifact.version}`}
+          title={artifact.title}
+          sandbox="allow-scripts"
+          srcDoc={instrumentedSrcDoc}
+          className="size-full rounded-xl border bg-background"
+        />
+      </TabsContent>
+      <TabsContent value="code" className="min-h-0 p-2.5">
+        <CodeBlock size="sm" className="h-full">
+          <CodeBlockContent>{artifact.code}</CodeBlockContent>
+        </CodeBlock>
+      </TabsContent>
+    </Tabs>
   );
 }

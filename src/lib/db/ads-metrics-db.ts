@@ -1,7 +1,8 @@
+import { amazonReportKey } from './amazon-settings-db';
 import { getD1 } from './d1';
 
 /**
- * 服务端 Cloudflare D1 亚马逊广告 30 天归因报表缓存 & 持久化异步任务队列（按 user_id 隔离）
+ * 服务端 Cloudflare D1 亚马逊广告 30 天归因报表缓存 & 持久化异步任务队列（按工作区、站点与授权隔离）
  */
 
 export interface AsinAdMetric {
@@ -45,13 +46,15 @@ const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 小时
 const PENDING_TTL_MS = 45 * 60 * 1000; // 单个异步报表最多追踪 45 分钟
 
 export async function getAdsMetricsCacheEntry(
-  userId: string
+  userId: string,
+  scope?: string
 ): Promise<{ metrics: AdsReportMetrics30d; isStale: boolean } | null> {
   try {
     const db = await getD1();
+    const cacheKey = await amazonReportKey(userId, scope);
     const row = await db
       .prepare('SELECT payload_json, fetched_at FROM user_ads_metrics_cache WHERE user_id = ?')
-      .bind(userId)
+      .bind(cacheKey)
       .first<{ payload_json?: string; fetched_at?: number }>();
 
     if (!row?.payload_json || !row.fetched_at) return null;
@@ -64,17 +67,19 @@ export async function getAdsMetricsCacheEntry(
   }
 }
 
-export async function getCachedAdsMetrics30d(userId: string): Promise<AdsReportMetrics30d | null> {
-  const entry = await getAdsMetricsCacheEntry(userId);
+export async function getCachedAdsMetrics30d(userId: string, scope?: string): Promise<AdsReportMetrics30d | null> {
+  const entry = await getAdsMetricsCacheEntry(userId, scope);
   if (!entry || entry.isStale) return null;
   return entry.metrics;
 }
 
 export async function saveCachedAdsMetrics30d(
   userId: string,
-  metrics: AdsReportMetrics30d
+  metrics: AdsReportMetrics30d,
+  scope?: string
 ): Promise<void> {
   const db = await getD1();
+  const cacheKey = await amazonReportKey(userId, scope);
   await db
     .prepare(
       `INSERT INTO user_ads_metrics_cache (user_id, payload_json, fetched_at)
@@ -83,24 +88,25 @@ export async function saveCachedAdsMetrics30d(
          payload_json = excluded.payload_json,
          fetched_at = excluded.fetched_at`
     )
-    .bind(userId, JSON.stringify(metrics), metrics.fetchedAt)
+    .bind(cacheKey, JSON.stringify(metrics), metrics.fetchedAt)
     .run();
-  await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(userId).run();
+  await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(cacheKey).run();
 }
 
-export async function getPendingAdsReportJob(userId: string): Promise<PendingAdsReportJob | null> {
+export async function getPendingAdsReportJob(userId: string, scope?: string): Promise<PendingAdsReportJob | null> {
   try {
     const db = await getD1();
+    const cacheKey = await amazonReportKey(userId, scope);
     const row = await db
       .prepare(
         'SELECT report_id, start_date, end_date, created_at FROM user_ads_pending_reports WHERE user_id = ?'
       )
-      .bind(userId)
+      .bind(cacheKey)
       .first<{ report_id: string; start_date: string; end_date: string; created_at: number }>();
 
     if (!row) return null;
     if (Date.now() - row.created_at > PENDING_TTL_MS) {
-      await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(userId).run();
+      await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(cacheKey).run();
       return null;
     }
     return {
@@ -116,9 +122,11 @@ export async function getPendingAdsReportJob(userId: string): Promise<PendingAds
 
 export async function savePendingAdsReportJob(
   userId: string,
-  job: PendingAdsReportJob
+  job: PendingAdsReportJob,
+  scope?: string
 ): Promise<void> {
   const db = await getD1();
+  const cacheKey = await amazonReportKey(userId, scope);
   await db
     .prepare(
       `INSERT INTO user_ads_pending_reports (user_id, report_id, start_date, end_date, created_at)
@@ -129,11 +137,12 @@ export async function savePendingAdsReportJob(
          end_date = excluded.end_date,
          created_at = excluded.created_at`
     )
-    .bind(userId, job.reportId, job.startDate, job.endDate, job.createdAt)
+    .bind(cacheKey, job.reportId, job.startDate, job.endDate, job.createdAt)
     .run();
 }
 
-export async function clearPendingAdsReportJob(userId: string): Promise<void> {
+export async function clearPendingAdsReportJob(userId: string, scope?: string): Promise<void> {
   const db = await getD1();
-  await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(userId).run();
+  const cacheKey = await amazonReportKey(userId, scope);
+  await db.prepare('DELETE FROM user_ads_pending_reports WHERE user_id = ?').bind(cacheKey).run();
 }

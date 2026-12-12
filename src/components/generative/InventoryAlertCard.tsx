@@ -1,9 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Package } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Package } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 
 export interface InventoryResult {
+  coverageNotes?: string[];
   thresholdDays: number;
   atRiskCount: number;
   items: {
@@ -26,112 +32,61 @@ export function InventoryAlertCard({ data }: { data: InventoryResult }) {
   const hiddenCount = Math.max(0, data.items.length - DEFAULT_VISIBLE);
 
   return (
-    <div className="rounded-2xl glass-card p-4">
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Package className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
-          <span className="text-xs font-semibold text-[var(--sb-text)] truncate">
-            FBA 断货风险雷达
-          </span>
-          <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0">
-            预警线 {data.thresholdDays} 天
-          </span>
-        </div>
-        <span
-          style={{ color: 'var(--sb-danger)' }}
-          className="text-[11px] font-mono tabular-nums font-medium shrink-0"
-        >
-          {data.atRiskCount} 个 SKU 预警
-        </span>
-      </div>
-
-      <div className="space-y-2">
+    <Card className="@container">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <Package aria-hidden className="size-4" />
+          FBA 断货风险雷达
+          <span className="text-xs font-normal text-muted-foreground">预警线 {data.thresholdDays} 天</span>
+        </CardTitle>
+        <Badge variant={data.atRiskCount ? 'destructive' : 'secondary'}>{data.atRiskCount} 个 SKU 预警</Badge>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {Boolean(data.coverageNotes?.length) && (
+          <Alert>
+            <AlertTriangle className="text-warning" />
+            <AlertDescription>{data.coverageNotes?.join('，')}</AlertDescription>
+          </Alert>
+        )}
         {visible.map((item) => {
-          const isCritical = item.severity === 'critical';
+          const critical = item.severity === 'critical';
           return (
-            <div key={item.sku} className="rounded-xl glass-card px-3 sm:px-3.5 py-2.5 space-y-2">
-              <div className="space-y-1 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2">
-                <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 sm:flex-1">
-                  <span
-                    style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                    className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
-                  >
-                    {item.sku}
-                  </span>
-                  <span title={item.title} className="hidden sm:inline truncate text-xs text-[var(--sb-text)] font-medium">
-                    {item.title}
-                  </span>
-                  <span
-                    style={{
-                      background: isCritical ? 'var(--sb-danger-soft)' : 'var(--sb-warn-soft)',
-                      color: isCritical ? 'var(--sb-danger)' : 'var(--sb-warn)',
-                    }}
-                    className="sm:hidden shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10.5px] font-semibold font-mono tabular-nums"
-                  >
-                    {item.daysOfSupply} 天断货
-                  </span>
-                </div>
-                <div title={item.title} className="sm:hidden truncate text-[11px] text-[var(--sb-text-muted)]">
+            <div key={item.sku} className="flex flex-col gap-2 border-t pt-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @min-[520px]:grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto]">
+                <Badge variant="outline" className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]">{item.sku}</Badge>
+                <span title={item.title} className="col-span-full row-start-2 truncate text-sm @min-[520px]:col-span-1 @min-[520px]:row-auto">
                   {item.title}
-                </div>
-                <span
-                  style={{
-                    background: isCritical ? 'var(--sb-danger-soft)' : 'var(--sb-warn-soft)',
-                    color: isCritical ? 'var(--sb-danger)' : 'var(--sb-warn)',
-                  }}
-                  className="hidden sm:inline-flex shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10.5px] font-semibold font-mono tabular-nums"
-                >
-                  {item.daysOfSupply} 天断货
                 </span>
+                <Badge variant={critical ? 'destructive' : 'secondary'} className={cn(!critical && 'text-warning')}>
+                  {item.fbaStock === 0 ? '已断货' : `可售 ${item.daysOfSupply} 天`}
+                </Badge>
               </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="min-w-0">
-                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">FBA 可售</span>
-                  <strong
-                    style={{ color: isCritical ? 'var(--sb-danger)' : 'var(--sb-text)' }}
-                    className="font-mono tabular-nums whitespace-nowrap"
-                  >
-                    {item.fbaStock} 件
-                  </strong>
+              <dl className="grid grid-cols-[1fr_1.3fr_1fr] gap-2 text-sm tabular-nums [overflow-wrap:anywhere]">
+                <div>
+                  <dt className="text-xs text-muted-foreground">FBA 可售</dt>
+                  <dd className={cn('font-medium', critical && 'text-destructive')}>{item.fbaStock} 件</dd>
                 </div>
-                <div className="min-w-0">
-                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">在途 / 日均</span>
-                  <span className="font-mono tabular-nums text-[var(--sb-text)] whitespace-nowrap text-[11px]">
-                    {item.inboundStock}件 · {item.dailyUnits}/天
-                  </span>
+                <div>
+                  <dt className="text-xs text-muted-foreground">在途 / 日均</dt>
+                  <dd>{item.inboundStock} 件 · {item.dailyUnits}/天</dd>
                 </div>
-                <div className="text-right min-w-0">
-                  <span className="text-[11px] text-[var(--sb-text-subtle)] block">建议补货</span>
-                  <strong style={{ color: 'var(--sb-success)' }} className="font-mono tabular-nums whitespace-nowrap">
-                    +{item.recommendedRestock} 件
-                  </strong>
+                <div className="text-right">
+                  <dt className="text-xs text-muted-foreground">建议补货</dt>
+                  <dd className="font-medium text-success">+{item.recommendedRestock} 件</dd>
                 </div>
-              </div>
+              </dl>
             </div>
           );
         })}
-      </div>
-
-      {hiddenCount > 0 && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="mt-2.5 w-full py-1.5 rounded-xl glass-card glass-card-interactive text-[11px] font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] inline-flex items-center justify-center gap-1 transition cursor-pointer"
-        >
-          {expanded ? (
-            <>
-              收起列表
-              <ChevronUp className="w-3.5 h-3.5" />
-            </>
-          ) : (
-            <>
-              展开全部 {data.items.length} 个预警 SKU（还有 {hiddenCount} 个）
-              <ChevronDown className="w-3.5 h-3.5" />
-            </>
-          )}
-        </button>
-      )}
-    </div>
+        {hiddenCount > 0 && (
+          <Button type="button" variant="outline" aria-expanded={expanded} className="min-h-11 sm:min-h-8"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? '收起列表' : `展开全部 ${data.items.length} 个预警 SKU`}
+            {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }

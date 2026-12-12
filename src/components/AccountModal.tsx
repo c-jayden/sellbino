@@ -1,19 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import {
-  Check,
-  Eye,
-  EyeOff,
-  Loader2,
-  Lock,
-  Save,
-  UserCog,
-  X,
-} from 'lucide-react';
-import { ClientAuthUser } from '@/hooks/useAuth';
-import { Tooltip } from './Tooltip';
+import React, { useState } from 'react';
+import { Check, Save, UserCog } from 'lucide-react';
+import type { ClientAuthUser } from '@/hooks/useAuth';
+import { Alert, AlertDescription } from './ui/alert';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from './ui/field';
+import { Input } from './ui/input';
+import { PasswordInput } from './ui/PasswordInput';
+import { Separator } from './ui/separator';
+import { Spinner } from './ui/spinner';
 
 interface AccountModalProps {
   open: boolean;
@@ -67,28 +65,6 @@ export function AccountModal({
   } else if (nextSyncKey === null && syncKey !== null) {
     setSyncKey(null);
   }
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // 忽略中文输入法（IME）选词阶段的按键（keyCode 229 为 Safari/旧内核兼容兜底）
-      if (e.isComposing || e.keyCode === 229) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -160,221 +136,109 @@ export function AccountModal({
     }
   };
 
-  if (!open || typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="sb-modal-surface w-full sm:w-[90vw] max-w-[580px] max-h-[94dvh] sm:max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col"
-      >
-        {/* 顶栏 */}
-        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <UserCog className="w-4 h-4 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
-            <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">个人账户</h2>
-            <span
-              style={
-                isOwner
-                  ? { background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }
-                  : { background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }
-              }
-              className="px-2 py-0.5 rounded-md text-[10px] font-medium"
-            >
-              {isOwner ? '主账号' : '子账号'}
-            </span>
-          </div>
-          <Tooltip content="关闭">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭"
-              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </Tooltip>
-        </div>
-
-        {/* 表单主体 */}
-        <form noValidate onSubmit={handleSubmit} className="p-5 sm:p-7 space-y-6 overflow-y-auto">
-          {/* 基本信息 */}
-          <div className="space-y-4">
-            <div className="text-xs font-semibold text-[var(--sb-text)]">基本信息</div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs text-[var(--sb-text-muted)] mb-1.5">
-                  登录用户名
-                </label>
-                {isOwner ? (
-                  <input
-                    type="text"
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="flex max-h-[94dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px]">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
+          <DialogTitle className="flex items-center gap-2">
+            <UserCog className="size-4 text-muted-foreground" />
+            个人账户
+            <Badge variant="secondary">{isOwner ? '主账号' : '子账号'}</Badge>
+          </DialogTitle>
+        </DialogHeader>
+        <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+          <FieldGroup className="min-h-0 overflow-y-auto p-5 sm:p-6">
+            <FieldSet>
+              <FieldLegend>基本信息</FieldLegend>
+              <FieldGroup className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="account-username">登录用户名</FieldLabel>
+                  <Input
+                    id="account-username"
                     value={username}
+                    readOnly={!isOwner}
                     onChange={(e) => setUsername(e.target.value)}
                     autoComplete="username"
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    className="w-full h-10 px-3.5 rounded-xl hairline-input font-mono text-[13px] text-[var(--sb-text)] focus:outline-none"
                   />
-                ) : (
-                  <div
-                    style={{
-                      background: 'var(--sb-pill-bg)',
-                      border: '0.5px solid var(--sb-card-border)',
-                    }}
-                    className="w-full h-10 px-3.5 rounded-xl flex items-center justify-between gap-2 text-[13px] font-mono text-[var(--sb-text-muted)] select-all"
-                  >
-                    <span className="truncate">{user.username}</span>
-                    <Lock className="w-3.5 h-3.5 opacity-60 shrink-0" />
-                  </div>
-                )}
-                {!isOwner && (
-                  <p className="text-[11px] text-[var(--sb-text-subtle)] mt-1.5">
-                    子账号用户名仅允许由主账号在「团队管理」中修改
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs text-[var(--sb-text-muted)] mb-1.5">
-                  显示名称
-                </label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="显示昵称"
-                  className="w-full h-10 px-3.5 rounded-xl hairline-input text-[13px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="hairline-b" />
-
-          {/* 修改密码 */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--sb-text)]">修改密码</span>
-              <span className="text-[11px] text-[var(--sb-text-subtle)]">
-                不修改密码可留空
-              </span>
-            </div>
-
-            <div>
-              <label className="block text-xs text-[var(--sb-text-muted)] mb-1.5">
-                当前密码
-              </label>
-              <div className="relative">
-                <input
-                  type={showPwd ? 'text' : 'password'}
+                  {!isOwner && (
+                    <FieldDescription>子账号用户名仅允许由主账号在「团队管理」中修改</FieldDescription>
+                  )}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="account-display-name">显示名称</FieldLabel>
+                  <Input
+                    id="account-display-name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    autoComplete="nickname"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="显示昵称"
+                  />
+                </Field>
+              </FieldGroup>
+            </FieldSet>
+            <Separator />
+            <FieldSet>
+              <FieldLegend>修改密码 <span className="text-xs font-normal text-muted-foreground">不修改可留空</span></FieldLegend>
+              <Field>
+                <FieldLabel htmlFor="account-current-password">当前密码</FieldLabel>
+                <PasswordInput
+                  id="account-current-password"
                   autoComplete="current-password"
+                  visible={showPwd}
+                  onToggleVisibility={() => setShowPwd((value) => !value)}
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="输入当前登录密码"
-                  className="w-full h-10 pl-3.5 pr-10 rounded-xl hairline-input text-[13px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
                 />
-                <div className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                  <Tooltip content={showPwd ? '隐藏密码' : '显示密码'}>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setShowPwd((v) => !v)}
-                      aria-label={showPwd ? '隐藏密码' : '显示密码'}
-                      className="p-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer"
-                    >
-                      {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs text-[var(--sb-text-muted)] mb-1.5">
-                  新密码
-                </label>
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="至少 8 位，含大小写字母与数字"
-                  className="w-full h-10 px-3.5 rounded-xl hairline-input text-[13px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[var(--sb-text-muted)] mb-1.5">
-                  确认新密码
-                </label>
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="再次输入新密码"
-                  className="w-full h-10 px-3.5 rounded-xl hairline-input text-[13px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          {error && (
-            <div
-              style={{
-                background: 'var(--sb-danger-soft)',
-                border: '1px solid var(--sb-danger-border)',
-                color: 'var(--sb-danger)',
-              }}
-              className="rounded-xl px-3.5 py-2.5 text-xs"
-            >
-              {error}
+              </Field>
+              <FieldGroup className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="account-new-password">新密码</FieldLabel>
+                  <Input
+                    id="account-new-password"
+                    type={showPwd ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="至少 8 位，含大小写字母与数字"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="account-confirm">确认新密码</FieldLabel>
+                  <Input
+                    id="account-confirm"
+                    type={showPwd ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="再次输入新密码"
+                  />
+                </Field>
+              </FieldGroup>
+            </FieldSet>
+          </FieldGroup>
+          {(error || savedNotice) && (
+            <div className="px-5 pb-4 sm:px-6">
+              <Alert variant={error ? 'destructive' : 'default'} role={error ? 'alert' : 'status'}>
+                {savedNotice && <Check className="text-success" />}
+                <AlertDescription>{error || savedNotice}</AlertDescription>
+              </Alert>
             </div>
           )}
-
-          {savedNotice && (
-            <div
-              style={{
-                background: 'var(--sb-success-soft)',
-                border: '1px solid var(--sb-success-border)',
-                color: 'var(--sb-success)',
-              }}
-              className="rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
-            >
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>{savedNotice}</span>
-            </div>
-          )}
-
-          <div className="pt-1 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-4 rounded-xl glass-card glass-card-interactive text-xs font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
-            >
-              关闭
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              style={{ background: 'var(--sb-accent)' }}
-              className="h-9 px-5 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
-            >
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>保存更改</span>
-            </button>
-          </div>
+          <DialogFooter className="m-0 shrink-0 flex-row justify-end">
+            <DialogClose render={<Button variant="outline" type="button" />}>关闭</DialogClose>
+            <Button type="submit" disabled={saving}>
+              {saving ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
+              保存更改
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>,
-    document.body
+      </DialogContent>
+    </Dialog>
   );
 }

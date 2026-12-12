@@ -246,7 +246,7 @@ export async function listRecentPatrolRuns(userId: string, limit = 10): Promise<
       id: string;
       user_id: string;
       trigger: 'cron' | 'manual';
-      status: 'healthy' | 'anomalies_found' | 'error';
+      status: PatrolRunRecord['status'];
       anomaly_count: number;
       session_id: string | null;
       webhook_sent: number;

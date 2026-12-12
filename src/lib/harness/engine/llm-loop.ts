@@ -1,12 +1,15 @@
 import { generateText, type ModelMessage, tool as aiTool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { getCurrentRequestUser } from '@/lib/auth/session';
-import { getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
+import { runWithApprovalScope } from '@/lib/amazon';
+import type { CampaignBaseline } from '@/lib/amazon/types';
+import { amazonApprovalScope, amazonExecutionMode, getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
 import { extractApprovalTargetKey } from '@/lib/db/approval-executions-db';
 import type { HarnessGuardrails } from '../guardrails';
 import type { HarnessRequestPayload, PendingApproval } from '../protocol';
 import { saveSuspendedRun } from '../suspend-store';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
+import { prepareCampaignApproval } from '../tools/mutate-campaign';
 import { buildLlmContextMessages } from './context-manager';
 import {
   buildApprovalHistoryDiffItems,
@@ -118,6 +121,7 @@ export async function runRealLlmHarnessLoop(
       : Promise.resolve(''),
   ]);
   const customSop = userSettings?.customSop;
+  const approvalScope = userSettings ? amazonApprovalScope(userSettings) : undefined;
 
   // 【Harness 核心控制环：Plan -> Act -> Observe】
   // 每轮循环依次完成：断连检查 → 85% 预算中途压缩自救 → 护栏步数检查 → 动态按权限裁剪工具 → LLM 推理 → 工具执行或 HITL 挂起
@@ -198,6 +202,7 @@ export async function runRealLlmHarnessLoop(
     }> = [];
 
     const pendingApprovals: PendingApproval[] = [];
+    const campaignBaselines = new Map<string, CampaignBaseline>();
     const safeReadCalls: Array<{
       toolCallId: string;
       toolName: string;
@@ -226,7 +231,11 @@ export async function runRealLlmHarnessLoop(
 
       // 高危操作：收集进批量审批队列，绝不直接执行；同时强制挂载同对象近期决策/冷却期提示
       if (toolDef?.riskLevel === 'require_approval') {
-        const preview = toolDef.buildApprovalPreview?.(args);
+        const campaign = tc.toolName === 'mutate_ad_campaign' && approvalScope
+          ? await runWithApprovalScope(approvalScope, () => prepareCampaignApproval(args))
+          : null;
+        if (campaign?.baseline) campaignBaselines.set(tc.toolCallId, campaign.baseline);
+        const preview = campaign?.preview ?? toolDef.buildApprovalPreview?.(args);
         const historyDiffItems =
           reqUser && reqUser.role !== 'demo' && workspaceId
             ? await buildApprovalHistoryDiffItems(workspaceId, tc.toolName, args)
@@ -237,6 +246,7 @@ export async function runRealLlmHarnessLoop(
           toolName: tc.toolName,
           title: preview?.title ?? `审批高危操作：${tc.toolName}`,
           description: preview?.description ?? '该操作将修改线上业务状态，请确认参数。',
+          blockedReason: preview?.blockedReason,
           args,
           diffPreview: mergedDiff.length > 0 ? mergedDiff : undefined,
         });
@@ -311,6 +321,7 @@ export async function runRealLlmHarnessLoop(
       const resumeToken = `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       await saveSuspendedRun({
         resumeToken,
+        approvalScope,
         workspaceUserId: reqUser?.workspaceUserId ?? reqUser?.id ?? undefined,
         mode: 'llm',
         stepIndex: step,
@@ -321,6 +332,7 @@ export async function runRealLlmHarnessLoop(
           toolName: ap.toolName,
           targetKey: extractApprovalTargetKey(ap.toolName, ap.args),
           args: ap.args,
+          campaignBaseline: campaignBaselines.get(ap.callId),
         })),
         completedToolResults: toolResultParts,
         createdAt: Date.now(),
@@ -329,7 +341,7 @@ export async function runRealLlmHarnessLoop(
       emit({
         type: 'approvals_required',
         stepIndex: step,
-        batch: { resumeToken, approvals: pendingApprovals },
+        batch: { resumeToken, executionMode: amazonExecutionMode(userSettings), approvals: pendingApprovals },
       });
 
       if (response.text) {

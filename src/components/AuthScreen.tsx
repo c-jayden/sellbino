@@ -1,16 +1,15 @@
 'use client';
 
 import React, { useState, useSyncExternalStore } from 'react';
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Loader2,
-  Moon,
-  Play,
-  ShieldCheck,
-  Sun,
-} from 'lucide-react';
+import { ArrowRight, Moon, Play, ShieldCheck, Sun } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/PasswordInput';
+import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ClientAuthUser } from '@/hooks/useAuth';
 import { ThemeMode } from '@/hooks/useTheme';
 import { ForceChangePasswordStep } from './auth/ForceChangePasswordStep';
@@ -73,7 +72,6 @@ export function AuthScreen({
   const username = usernameDraft ?? savedUsername;
   const setUsername = (next: string) => setUsernameDraft(next);
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
 
   // Step 2：首次登录 / 重置密码后的内嵌强制改密状态
@@ -196,301 +194,168 @@ export function AuthScreen({
     }
   };
 
+  const busy = submitting || demoLoading;
+  const toggleLabel = theme === 'light' ? '切换深色主题' : '切换浅色主题';
+  const loginForm = (
+    <form noValidate onSubmit={handleSubmit}>
+      <FieldGroup className="gap-4">
+        {sessionNotice && !error && (
+          <Alert><AlertDescription>{sessionNotice}</AlertDescription></Alert>
+        )}
+        <Field data-invalid={!!fieldErrors.username}>
+          <FieldLabel htmlFor="auth-username">用户名</FieldLabel>
+          <Input
+            id="auth-username"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={!!fieldErrors.username}
+            aria-describedby={fieldErrors.username ? 'auth-username-error' : undefined}
+            value={username}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: undefined }));
+            }}
+            placeholder={mode === 'register' ? '3~24 位字母、数字、下划线或连字符' : '输入用户名'}
+            className="h-10"
+          />
+          <FieldError id="auth-username-error">{fieldErrors.username}</FieldError>
+        </Field>
+        {mode === 'register' && (
+          <Field>
+            <FieldLabel htmlFor="auth-displayName">显示昵称（选填）</FieldLabel>
+            <Input
+              id="auth-displayName"
+              autoComplete="nickname"
+              autoCorrect="off"
+              spellCheck={false}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="显示昵称"
+              className="h-10"
+            />
+          </Field>
+        )}
+        <Field data-invalid={!!fieldErrors.password}>
+          <FieldLabel htmlFor="auth-password">密码</FieldLabel>
+          <PasswordInput
+            key={mode}
+            id="auth-password"
+            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+            }}
+            placeholder={mode === 'register' ? '至少 8 位，含大小写字母与数字' : '输入登录密码'}
+            wrapperClassName="h-10"
+          />
+          <FieldError id="auth-password-error">{fieldErrors.password}</FieldError>
+        </Field>
+        {error && (
+          <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+        )}
+        <Button type="submit" disabled={busy} aria-busy={submitting} className="mt-1 h-11">
+          {mode === 'login' ? '进入工作台' : '注册并进入'}
+          {submitting ? <Spinner data-icon="inline-end" /> : <ArrowRight data-icon="inline-end" />}
+        </Button>
+      </FieldGroup>
+    </form>
+  );
+
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center p-4 sm:p-5 relative">
-      {/* 右上角主题切换 */}
-      <div className="fixed top-4 right-4">
-        <Tooltip content={theme === 'light' ? '切换深色主题' : '切换浅色主题'} side="left">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
-            className="p-2.5 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition cursor-pointer"
-          >
-            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-          </button>
+    <main className="flex min-h-dvh flex-col items-center justify-center px-4 pt-16 pb-5 sm:pb-16">
+      <div className="absolute right-4 top-4">
+        <Tooltip content={toggleLabel} side="left">
+          <Button type="button" variant="outline" size="icon" onClick={onToggleTheme} aria-label={toggleLabel}>
+            {theme === 'light' ? <Moon /> : <Sun />}
+          </Button>
         </Tooltip>
       </div>
-
-      <div className="sb-modal-surface w-full max-w-[400px] rounded-2xl p-6 sm:p-8 animate-sb-enter">
-        {/* 品牌头（Logo 与名称横排） */}
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="inline-flex items-center justify-center gap-2.5">
-            <SellBinoLogo className="w-7 h-7 text-[var(--sb-text)] shrink-0" />
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--sb-text)]">SellBino</h1>
-          </div>
-          <p className="text-[13px] text-[var(--sb-text-muted)] mt-2">
-            亚马逊店铺运营工作台
-          </p>
-        </div>
-
-        {/* Step 2：子账号首次登录 / 被重置密码后的内嵌改密步骤 */}
-        {pendingPasswordUser ? (
-          <ForceChangePasswordStep
-            pendingPasswordUser={pendingPasswordUser}
-            newPassword={newPassword}
-            confirmPassword={confirmPassword}
-            showNewPassword={showNewPassword}
-            submitting={submitting}
-            error={error}
-            fieldErrors={fieldErrors}
-            onNewPasswordChange={(val) => {
-              setNewPassword(val);
-              if (fieldErrors.newPassword) {
-                setFieldErrors((p) => ({ ...p, newPassword: undefined }));
-              }
-            }}
-            onConfirmPasswordChange={(val) => {
-              setConfirmPassword(val);
-              if (fieldErrors.confirmPassword) {
-                setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
-              }
-            }}
-            onToggleShowPassword={() => setShowNewPassword((v) => !v)}
-            onSubmit={handleChangePasswordSubmit}
-            onCancel={onCancelPendingPassword}
-          />
-        ) : (
-          <>
-            {/* 登录 / 注册 分段切换（达到注册上限后自动隐藏注册入口） */}
-            {registrationOpen && (
-              <div
-                style={{
-                  background: 'var(--sb-pill-bg)',
-                  border: '0.5px solid var(--sb-card-border)',
-                }}
-                className="grid grid-cols-2 p-1 rounded-xl mb-5"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
+      <Card className="w-full max-w-[400px] gap-6 py-6 sm:py-8">
+        <CardHeader className="justify-items-center text-center">
+          <CardTitle>
+            <h1 className="inline-flex items-center gap-2 text-xl font-semibold">
+              <SellBinoLogo className="size-7" />
+              SellBino
+            </h1>
+          </CardTitle>
+          <CardDescription>亚马逊店铺运营工作台</CardDescription>
+        </CardHeader>
+        <CardContent className="px-5 sm:px-8">
+          {pendingPasswordUser ? (
+            <ForceChangePasswordStep
+              pendingPasswordUser={pendingPasswordUser}
+              newPassword={newPassword}
+              confirmPassword={confirmPassword}
+              showNewPassword={showNewPassword}
+              submitting={submitting}
+              error={error}
+              fieldErrors={fieldErrors}
+              onNewPasswordChange={(val) => {
+                setNewPassword(val);
+                if (fieldErrors.newPassword) {
+                  setFieldErrors((p) => ({ ...p, newPassword: undefined }));
+                }
+              }}
+              onConfirmPasswordChange={(val) => {
+                setConfirmPassword(val);
+                if (fieldErrors.confirmPassword) {
+                  setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
+                }
+              }}
+              onToggleShowPassword={() => setShowNewPassword((v) => !v)}
+              onSubmit={handleChangePasswordSubmit}
+              onCancel={onCancelPendingPassword}
+            />
+          ) : (
+            <div className="flex flex-col gap-5">
+              {registrationOpen ? (
+                <Tabs
+                  className="gap-5"
+                  value={mode}
+                  onValueChange={(value) => {
+                    setMode(value === 'register' ? 'register' : 'login');
                     setError('');
                     setFieldErrors({});
                   }}
-                  style={{
-                    background: mode === 'login' ? 'var(--sb-pill-active-bg)' : 'transparent',
-                  }}
-                  className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    mode === 'login'
-                      ? 'text-[var(--sb-text)]'
-                      : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
-                  }`}
                 >
-                  账号登录
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('register');
-                    setError('');
-                    setFieldErrors({});
-                  }}
-                  style={{
-                    background: mode === 'register' ? 'var(--sb-pill-active-bg)' : 'transparent',
-                  }}
-                  className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    mode === 'register'
-                      ? 'text-[var(--sb-text)]'
-                      : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
-                  }`}
-                >
-                  注册新账号
-                </button>
-              </div>
-            )}
-
-            {/* 登录态失效提示（账号被移除或重置密码时触发） */}
-            {sessionNotice && !error && (
-              <div
-                style={{
-                  background: 'var(--sb-warn-soft)',
-                  border: '1px solid var(--sb-warn-border)',
-                  color: 'var(--sb-warn)',
-                }}
-                className="mb-4 px-3.5 py-2.5 rounded-xl text-xs leading-relaxed animate-sb-enter"
+                  <TabsList className="grid min-h-11 w-full grid-cols-2">
+                    <TabsTrigger value="login">账号登录</TabsTrigger>
+                    <TabsTrigger value="register">注册新账号</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="login">{mode === 'login' && loginForm}</TabsContent>
+                  <TabsContent value="register">{mode === 'register' && loginForm}</TabsContent>
+                </Tabs>
+              ) : loginForm}
+              <FieldSeparator>或快速体验</FieldSeparator>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                aria-busy={demoLoading}
+                onClick={handleDemo}
+                className="h-auto justify-start gap-3 py-3 text-left whitespace-normal"
               >
-                {sessionNotice}
-              </div>
-            )}
-
-            {/* Step 1：登录 / 注册表单 */}
-            <form noValidate onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-[var(--sb-text-muted)] block mb-1.5">
-                  用户名
-                </label>
-                <input
-                  type="text"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    if (fieldErrors.username) {
-                      setFieldErrors((p) => ({ ...p, username: undefined }));
-                    }
-                  }}
-                  style={
-                    fieldErrors.username ? { borderColor: 'var(--sb-danger)' } : undefined
-                  }
-                  placeholder={mode === 'register' ? '3~24 位字母、数字或下划线' : '输入用户名'}
-                  className="w-full h-10 px-3.5 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
-                />
-                {fieldErrors.username && (
-                  <p
-                    style={{ color: 'var(--sb-danger)' }}
-                    className="text-[11px] mt-1.5 pl-0.5 animate-sb-enter"
-                  >
-                    {fieldErrors.username}
-                  </p>
-                )}
-              </div>
-
-              {mode === 'register' && (
-                <div>
-                  <label className="text-xs font-medium text-[var(--sb-text-muted)] block mb-1.5">
-                    显示昵称（选填）
-                  </label>
-                  <input
-                    type="text"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="例如：Alex"
-                    className="w-full h-10 px-3.5 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs font-medium text-[var(--sb-text-muted)] block mb-1.5">
-                  密码
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (fieldErrors.password) {
-                        setFieldErrors((p) => ({ ...p, password: undefined }));
-                      }
-                    }}
-                    style={
-                      fieldErrors.password ? { borderColor: 'var(--sb-danger)' } : undefined
-                    }
-                    placeholder={mode === 'register' ? '至少 8 位，含大小写字母与数字' : '输入登录密码'}
-                    className="w-full h-10 pl-3.5 pr-10 rounded-xl text-[13px] text-[var(--sb-text)] hairline-input outline-none placeholder:text-[var(--sb-text-subtle)] transition"
-                  />
-                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                    <Tooltip content={showPassword ? '隐藏密码' : '显示密码'}>
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        tabIndex={-1}
-                        aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                        className="p-1 text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-3.5 h-3.5" />
-                        ) : (
-                          <Eye className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </Tooltip>
-                  </div>
-                </div>
-                {fieldErrors.password && (
-                  <p
-                    style={{ color: 'var(--sb-danger)' }}
-                    className="text-[11px] mt-1.5 pl-0.5 animate-sb-enter"
-                  >
-                    {fieldErrors.password}
-                  </p>
-                )}
-              </div>
-
-              {error && (
-                <div
-                  style={{
-                    background: 'var(--sb-danger-soft)',
-                    border: '1px solid var(--sb-danger-border)',
-                    color: 'var(--sb-danger)',
-                  }}
-                  className="px-3.5 py-2.5 rounded-xl text-xs leading-relaxed"
-                >
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting || demoLoading}
-                style={{ background: 'var(--sb-accent)' }}
-                className="w-full h-10 rounded-xl text-white text-[13px] font-medium hover:opacity-90 disabled:opacity-50 transition flex items-center justify-center gap-1.5 cursor-pointer mt-2"
-              >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>{mode === 'login' ? '进入工作台' : '注册并进入'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {/* 分割线 */}
-            <div className="flex items-center gap-3 my-6">
-              <div className="flex-1 h-[0.5px]" style={{ background: 'var(--sb-divider)' }} />
-              <span className="text-[11px] text-[var(--sb-text-subtle)]">或快速体验</span>
-              <div className="flex-1 h-[0.5px]" style={{ background: 'var(--sb-divider)' }} />
+                {demoLoading ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
+                <span className="flex min-w-0 flex-col gap-1">
+                  一键体验演示账号
+                  <span className="text-xs font-normal text-muted-foreground">使用模拟数据体验早检与审批，无需注册</span>
+                </span>
+              </Button>
             </div>
-
-            {/* 一键演示账号入口 */}
-            <button
-              type="button"
-              onClick={handleDemo}
-              disabled={submitting || demoLoading}
-              className="w-full px-3.5 py-3 rounded-xl glass-card glass-card-interactive flex items-center justify-between text-left transition cursor-pointer disabled:opacity-50"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                >
-                  {demoLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-[var(--sb-text)]">一键体验演示账号</div>
-                  <div className="text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-                    无需注册，使用模拟店铺数据体验全部功能
-                  </div>
-                </div>
-              </div>
-              <ArrowRight className="w-3.5 h-3.5 text-[var(--sb-text-subtle)] shrink-0 ml-2" />
-            </button>
-
-            {/* 安全提示 */}
-            <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)]">
-              <ShieldCheck
-                style={{ color: 'var(--sb-success)' }}
-                className="w-3.5 h-3.5 shrink-0"
-              />
-              <span>模型密钥与店铺凭证仅保存于服务端，安全隔离</span>
-            </div>
-          </>
+          )}
+        </CardContent>
+        {!pendingPasswordUser && (
+          <CardFooter className="justify-center gap-2 px-5 sm:px-8">
+            <ShieldCheck className="size-4 shrink-0 text-[var(--sb-success)]" />
+            <span className="text-xs text-muted-foreground">模型密钥与店铺凭证仅保存于服务端</span>
+          </CardFooter>
         )}
-      </div>
-    </div>
+      </Card>
+    </main>
   );
 }

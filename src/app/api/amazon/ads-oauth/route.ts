@@ -1,16 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchSellerProfile } from '@/lib/amazon/ads-profiles';
 import { AmazonRegion } from '@/lib/amazon/types';
 import { requireOwnerAuth } from '@/lib/auth/session';
 import {
   getEffectiveAmazonSettings,
   updateAmazonSettings,
 } from '@/lib/db/amazon-settings-db';
-
-const ADS_ENDPOINTS: Record<AmazonRegion, string> = {
-  NA: 'https://advertising-api.amazon.com',
-  EU: 'https://advertising-api-eu.amazon.com',
-  FE: 'https://advertising-api-fe.amazon.com',
-};
 
 /** 从用户粘贴的回调 URL 或纯 code 字符串中提取授权码 */
 function extractAuthCode(rawInput: string): string {
@@ -99,36 +94,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Step 2: 用刚拿到的 access_token 自动拉取店铺 Profiles
-    const profileRes = await fetch(`${ADS_ENDPOINTS[region]}/v2/profiles`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${tokenJson.access_token}`,
-        'Amazon-Advertising-API-ClientId': clientId,
-        Accept: 'application/json',
-      },
-    });
-
-    let profiles: Array<{
-      profileId: number | string;
-      countryCode?: string;
-      accountInfo?: { name?: string; marketplaceStringId?: string; type?: string };
-    }> = [];
-
-    if (profileRes.ok) {
-      profiles = (await profileRes.json()) as typeof profiles;
-    }
-
-    // 优先匹配当前站点 marketplaceId 的 seller profile，否则取第一个
-    const matched =
-      profiles.find(
-        (p) =>
-          p.accountInfo?.marketplaceStringId === current.marketplaceId &&
-          p.accountInfo?.type === 'seller'
-      ) ??
-      profiles.find((p) => p.accountInfo?.type === 'seller') ??
-      profiles[0];
-
-    const resolvedProfileId = matched ? String(matched.profileId) : current.adsProfileId;
+    const { profileId, profiles } = await fetchSellerProfile(
+      region, current.marketplaceId, clientId, tokenJson.access_token
+    );
 
     const updated = await updateAmazonSettings(auth.user.id, {
       region,
@@ -136,8 +104,9 @@ export async function POST(req: NextRequest) {
       adsClientSecret: clientSecret,
       adsRedirectUri: redirectUri,
       adsRefreshToken: tokenJson.refresh_token,
-      adsProfileId: resolvedProfileId,
-    });
+      adsProfileId: profileId,
+      adsVerified: true,
+    }, current.updatedAt);
 
     return NextResponse.json({
       ok: true,

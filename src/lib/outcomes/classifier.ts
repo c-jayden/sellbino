@@ -47,7 +47,7 @@ export function classifyToolExecutionResult(
     };
   }
 
-  if (NOT_APPLIED_STATUSES.has(rawStatus) || obj?.applied === false) {
+  if (NOT_APPLIED_STATUSES.has(rawStatus) || (obj?.applied === false && rawStatus !== 'STATUS_UNVERIFIED')) {
     return {
       executionMode: 'not_applied',
       executionStatus: rawStatus || 'NO_CHANGES_APPLIED',

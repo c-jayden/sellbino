@@ -143,7 +143,7 @@ export function buildApprovalDecisionDoc(params: {
           rawStatus === 'NO_CHANGES_APPLIED' ||
           rawStatus === 'FAILED_UPSTREAM' ||
           rawStatus === 'REJECTED_BY_SP_API' ||
-          resObj.applied === false
+          (resObj.applied === false && rawStatus !== 'STATUS_UNVERIFIED')
         ? 'not_applied'
         : resObj.dryRun === false &&
             resObj.applied !== false &&

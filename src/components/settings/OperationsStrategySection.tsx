@@ -1,7 +1,16 @@
 'use client';
 
+import { Button } from '../ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../ui/empty';
+import { Field, FieldLabel } from '../ui/field';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group';
+import { Spinner } from '../ui/spinner';
+import { Textarea } from '../ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
+
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Loader2, Plus, Search, Sliders } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Plus, Search, Sliders } from 'lucide-react';
 import type { StoreSkuSummary } from '@/app/api/amazon/skus/route';
 import type { SkuStrategyProfile } from '@/lib/harness/store';
 import { StatusNotice } from '../ui/StatusNotice';
@@ -212,187 +221,109 @@ export function OperationsStrategySection({
   const pagedEntries = visibleEntries.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
-    <div className="rounded-xl glass-card overflow-hidden">
-      <div className="px-3.5 py-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Sliders className="w-4 h-4 text-[var(--sb-accent)] shrink-0" />
+    <Collapsible open={expanded} onOpenChange={toggleExpanded} className="rounded-xl border">
+      <div className="flex items-center justify-between gap-2 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Sliders className="size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <div className="font-medium text-[var(--sb-text)]">运营策略与 SKU 成本档案</div>
-            <div className="text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-              已保存 {skuProfiles.length} 个 SKU ·{' '}
-              {customSop.trim() ? '已启用专属 SOP' : '使用默认亚马逊老运营 Playbook'}
+            <div className="text-sm font-medium">运营策略与 SKU 成本档案</div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              已保存 {skuProfiles.length} 个 SKU · {customSop.trim() ? '已启用专属 SOP' : '使用默认规则'}
             </div>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={toggleExpanded}
-          className="inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg glass-card glass-card-interactive text-xs sm:text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
-        >
+        <CollapsibleTrigger render={<Button variant="outline" size="sm" className="min-h-10 sm:min-h-8" />}>
           {expanded ? '收起' : '配置'}
-          {expanded ? (
-            <ChevronUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-          )}
-        </button>
+          {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
+        </CollapsibleTrigger>
       </div>
-
-      {expanded && (
-        <div
-          style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="px-3 sm:px-3.5 pb-4 sm:pb-3.5 pt-3.5 sm:pt-3 space-y-4 sm:space-y-3 animate-sb-enter"
-        >
-          <div className="space-y-3 sm:space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-2">
-              <div className="min-w-0">
-                <div className="text-xs sm:text-[11px] font-medium text-[var(--sb-text)]">
-                  SKU 生命周期与真实成本
-                </div>
-                <div className="text-[11px] sm:text-[10px] text-[var(--sb-text-subtle)] mt-0.5">
-                  默认扣减 15% 佣金 + 3% 退货损耗
-                  <span className="hidden sm:inline">；支持 Tab 键横向快速录入</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 sm:gap-1.5 shrink-0">
-                {!hasSyncedStore && (
-                  <button
-                    type="button"
-                    disabled={syncingSkus}
-                    onClick={() => void handleFetchStoreSkus()}
-                    style={{
-                      background: 'var(--sb-pill-active-bg)',
-                      border: '0.5px solid var(--sb-panel-border)',
-                    }}
-                    className="inline-flex items-center gap-1.5 sm:gap-1 h-9 sm:h-auto px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium text-[var(--sb-text)] hover:brightness-110 active:scale-[0.98] disabled:opacity-50 transition cursor-pointer"
-                  >
-                    {syncingSkus ? (
-                      <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                    )}
-                    {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={addRow}
-                  style={{
-                    background: 'var(--sb-accent-soft)',
-                    border: '0.5px solid transparent',
-                  }}
-                  className="inline-flex items-center gap-1 h-9 sm:h-auto px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium text-[var(--sb-accent)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                  新增
-                </button>
-              </div>
-            </div>
-
-            {syncHint && (
-              <StatusNotice
-                type={syncHint.type}
-                text={syncHint.text}
-                onClose={() => setSyncHint(null)}
-              />
-            )}
-
-            {draftProfiles.length > 3 && (
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-2">
-                <div className="relative w-full sm:w-56">
-                  <Search className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-[var(--sb-text-subtle)] absolute left-3 sm:left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setPage(1);
-                    }}
-                    placeholder={`搜索 ${draftProfiles.length} 个 SKU...`}
-                    className="w-full h-10 sm:h-auto rounded-xl sm:rounded-lg hairline-input pl-8 sm:pl-7 pr-3 sm:pr-2.5 py-2 sm:py-1 text-[13px] sm:text-[11px] text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
-                  />
-                </div>
-                <div
-                  style={{ background: 'var(--sb-pill-bg)' }}
-                  className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto p-1 sm:p-0.5 rounded-xl sm:rounded-lg text-xs sm:text-[10.5px] shrink-0"
-                >
-                  {(
-                    [
-                      { key: 'all', label: `全部 ${draftProfiles.length}` },
-                      { key: 'configured', label: `已改 ${configuredCount}` },
-                      { key: 'launch', label: '新品期' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => {
-                        setFilterMode(tab.key);
-                        setPage(1);
-                      }}
-                      style={{
-                        background:
-                          filterMode === tab.key ? 'var(--sb-pill-active-bg)' : 'transparent',
-                      }}
-                      className={`px-2 py-1.5 sm:py-0.5 rounded-lg sm:rounded-md whitespace-nowrap cursor-pointer transition ${
-                        filterMode === tab.key
-                          ? 'text-[var(--sb-text)] font-medium'
-                          : 'text-[var(--sb-text-muted)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {draftProfiles.length === 0 ? (
-              <div className="rounded-xl glass-card px-3.5 py-3.5 text-xs sm:text-[11px] text-[var(--sb-text-subtle)] leading-relaxed">
-                暂无自定义 SKU 档案。点击上方「从店铺拉取 SKU」即可一键带入所有活跃商品，再按需标注新品期或填写成本。
-              </div>
-            ) : (
-              <SkuProfileList
-                entries={pagedEntries}
-                totalVisible={visibleEntries.length}
-                page={safePage}
-                totalPages={totalPages}
-                onUpdateRow={updateRow}
-                onRemoveRow={removeRow}
-                onPageChange={setPage}
-              />
-            )}
+      <CollapsibleContent className="flex flex-col gap-4 border-t p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-medium">SKU 生命周期与真实成本</h4>
+            <p className="mt-1 text-xs text-muted-foreground">默认扣减 15% 佣金和 3% 退货损耗</p>
           </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs sm:text-[11px] font-medium text-[var(--sb-text)]">
-              店铺专属运营 SOP / 广告打法规则（最高优先级注入 AI）
-            </label>
-            <textarea
-              rows={4}
-              maxLength={2000}
-              value={draftSop}
-              onChange={(e) => setDraftSop(e.target.value)}
-              placeholder="例如：新品前两周主推精准大词，ACOS 100% 内不降价；老品全店 TACOS 控制在 15% 以内；单次调价不超过 $0.15..."
-              className="w-full rounded-xl hairline-input px-3 py-2.5 sm:px-2.5 sm:py-2 text-[13px] sm:text-[11px] leading-relaxed text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none resize-y"
-            />
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              style={{ background: 'var(--sb-accent)' }}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-10 sm:h-auto px-4 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-[13px] sm:text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />}
-              保存运营策略
-            </button>
+          <div className="flex items-center gap-2">
+            {!hasSyncedStore && (
+              <Button type="button" variant="outline" disabled={syncingSkus} onClick={() => void handleFetchStoreSkus()}>
+                {syncingSkus ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
+                {syncingSkus ? '拉取中...' : '从店铺拉取 SKU'}
+              </Button>
+            )}
+            <Button type="button" variant="secondary" onClick={addRow}>
+              <Plus data-icon="inline-start" />
+              新增
+            </Button>
           </div>
         </div>
-      )}
-    </div>
+        {syncHint && (
+          <StatusNotice type={syncHint.type} text={syncHint.text} onClose={() => setSyncHint(null)} />
+        )}
+        {draftProfiles.length > 3 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <InputGroup className="w-full lg:w-60">
+              <InputGroupAddon><Search /></InputGroupAddon>
+              <InputGroupInput
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="搜索 SKU"
+                placeholder={'搜索 ' + draftProfiles.length + ' 个 SKU'}
+              />
+            </InputGroup>
+            <ToggleGroup
+              variant="outline" spacing={0} size="sm" aria-label="筛选 SKU"
+              value={[filterMode]}
+              onValueChange={([key]) => {
+                if (key === 'all' || key === 'configured' || key === 'launch') {
+                  setFilterMode(key);
+                  setPage(1);
+                }
+              }}
+              className="w-full sm:w-auto"
+            >
+              <ToggleGroupItem value="all" className="min-h-11 flex-1 sm:min-h-8">全部 {draftProfiles.length}</ToggleGroupItem>
+              <ToggleGroupItem value="configured" className="min-h-11 flex-1 sm:min-h-8">已改 {configuredCount}</ToggleGroupItem>
+              <ToggleGroupItem value="launch" className="min-h-11 flex-1 sm:min-h-8">新品期</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        )}
+        {draftProfiles.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>暂无自定义 SKU 档案</EmptyTitle>
+              <EmptyDescription>从店铺拉取活跃商品或手动新增，再标记生命周期并填写成本。</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <SkuProfileList
+            entries={pagedEntries}
+            totalVisible={visibleEntries.length}
+            page={safePage}
+            totalPages={totalPages}
+            onUpdateRow={updateRow}
+            onRemoveRow={removeRow}
+            onPageChange={setPage}
+          />
+        )}
+        <Field>
+          <FieldLabel htmlFor="store-sop">店铺专属运营 SOP 与广告规则</FieldLabel>
+          <Textarea
+            id="store-sop"
+            rows={4}
+            maxLength={2000}
+            value={draftSop}
+            onChange={(e) => setDraftSop(e.target.value)}
+            placeholder="例如：新品前两周主推精准大词，ACOS 100% 内不降价；老品全店 TACOS 控制在 15% 以内；单次调价不超过 $0.15..."
+          />
+        </Field>
+        <Button type="button" disabled={saving} onClick={() => void handleSave()} className="sm:self-end">
+          {saving && <Spinner data-icon="inline-start" />}
+          保存运营策略
+        </Button>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

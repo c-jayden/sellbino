@@ -1,5 +1,8 @@
 import { type AdsReportMetrics30d, getAdsMetricsCacheEntry } from '@/lib/db/ads-metrics-db';
 import {
+  amazonApprovalScope, amazonReportScope, getEffectiveAmazonSettings, verifiedAmazonConfig,
+} from '@/lib/db/amazon-settings-db';
+import {
   type DecisionMetricSnapshot,
   type DecisionOutcomeRecord,
   type DecisionOutcomeStatus,
@@ -31,6 +34,7 @@ const ATTRIBUTION_WINDOW_DAYS = 10;
 /** 审批执行后登记决策台账（仅 confirmed live apply 采集同对象基线并进入 T+10 归因队列） */
 export async function recordApprovalDecisionOutcome(params: {
   workspaceUserId: string;
+  approvalScope?: string;
   actorUserId: string;
   callId: string;
   toolName: string;
@@ -84,14 +88,17 @@ export async function recordApprovalDecisionOutcome(params: {
 
   const beforeObj =
     resObj.before && typeof resObj.before === 'object'
-      ? (resObj.before as { bid?: number; dailyBudget?: number; status?: string })
+      ? (resObj.before as { bid?: number; dailyBudget?: number; status?: string; adGroupIds?: string[] })
       : undefined;
 
   let baseline: DecisionMetricSnapshot | null = null;
   if (classification.isApplied) {
+    const settings = await getEffectiveAmazonSettings(params.workspaceUserId, 'user');
+    const scope = amazonReportScope(verifiedAmazonConfig(settings));
+    const sameSite = !params.approvalScope || params.approvalScope === amazonApprovalScope(settings);
     const [adsEntry, spEntry] = await Promise.all([
-      getAdsMetricsCacheEntry(params.workspaceUserId),
-      getSpSalesTrafficCacheEntry(params.workspaceUserId),
+      sameSite ? getAdsMetricsCacheEntry(params.workspaceUserId, scope) : null,
+      sameSite ? getSpSalesTrafficCacheEntry(params.workspaceUserId, scope) : null,
     ]);
     if (!resolvedAsin && rawSku) {
       resolvedAsin = resolveAsinFromAdsCache(adsEntry?.metrics ?? null, rawSku);
@@ -105,6 +112,7 @@ export async function recordApprovalDecisionOutcome(params: {
       asin: resolvedAsin,
       beforeMeta: beforeObj,
     });
+    if (sameSite) baseline.reportScope = scope;
   }
 
   const now = Date.now();
@@ -225,14 +233,18 @@ export async function runScheduledOutcomeEvaluationTick(
 
   const adsByUser = new Map<string, AdsReportMetrics30d | null>();
   const spByUser = new Map<string, SpSalesTrafficReport30d | null>();
+  const scopeByUser = new Map<string, string>();
   const touchedDecisionIds = new Set<string>();
 
   for (const decision of due) {
     touchedDecisionIds.add(decision.decisionId);
     if (!adsByUser.has(decision.workspaceUserId)) {
+      const settings = await getEffectiveAmazonSettings(decision.workspaceUserId, 'user');
+      const scope = amazonReportScope(verifiedAmazonConfig(settings));
+      scopeByUser.set(decision.workspaceUserId, scope);
       const [adsEntry, spEntry] = await Promise.all([
-        getAdsMetricsCacheEntry(decision.workspaceUserId),
-        getSpSalesTrafficCacheEntry(decision.workspaceUserId),
+        getAdsMetricsCacheEntry(decision.workspaceUserId, scope),
+        getSpSalesTrafficCacheEntry(decision.workspaceUserId, scope),
       ]);
       adsByUser.set(decision.workspaceUserId, adsEntry?.metrics ?? null);
       spByUser.set(decision.workspaceUserId, spEntry?.data ?? null);
@@ -242,7 +254,8 @@ export async function runScheduledOutcomeEvaluationTick(
       decision,
       adsByUser.get(decision.workspaceUserId) ?? null,
       spByUser.get(decision.workspaceUserId) ?? null,
-      now
+      now,
+      scopeByUser.get(decision.workspaceUserId)
     );
 
     if (!evalRes.ready) {

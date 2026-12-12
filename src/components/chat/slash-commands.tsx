@@ -16,79 +16,9 @@ export interface QuickPromptItem {
   label: string;
   desc: string;
   prompt: string;
+  icon: typeof Search;
+  technical?: boolean;
 }
-
-/** 真实 LLM 模式：面向亚马逊卖家的日常高频经营场景（6 大核心入口） */
-export const LIVE_QUICK_PROMPTS: QuickPromptItem[] = [
-  {
-    label: '店铺每日早检',
-    desc: '盘点全店 30 天销售额、转化率、ACOS 与断货风险',
-    prompt:
-      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
-  },
-  {
-    label: '广告搜索词诊断',
-    desc: '抓出烧钱 0 出单的否定词与高转化出单核心词',
-    prompt: '帮我分析一下近 30 天哪些广告搜索词在烧钱不出单，哪些词转化最好。',
-  },
-  {
-    label: '在途货件入仓进度',
-    desc: '追踪 FBA 在途货件物流节点、预计送达窗与接收件数',
-    prompt: '帮我查一下目前全部在途货件的入仓进度。',
-  },
-  {
-    label: '广告与商品排查',
-    desc: '查看在投广告绑定的 ASIN/SKU 与预算分布',
-    prompt:
-      '帮我查一下目前正在投放中（ENABLED）的广告活动分别绑了哪些商品（ASIN/SKU），哪些活动值得加预算、哪些需要温和控速或优化。',
-  },
-  {
-    label: '原创 Listing 优化',
-    desc: '调研类目高频词根，避开竞品商标生成合规文案',
-    prompt:
-      '帮我调研类目竞品高频词根，避开竞品品牌词，给核心 SKU 生成一份 100% 原创的优化 Listing 并提交审批。',
-  },
-  {
-    label: '调价利润推演',
-    desc: '在沙盒中实时模拟 CPC 竞价与转化率对利润的影响',
-    prompt: '请帮我生成一个交互式的广告调价利润模拟器，在隔离沙盒里实时推演。',
-  },
-];
-
-/** Demo 引擎模式：面向面试官与卖家演示的 6 大 Agent Harness 招牌剧本 */
-export const DEMO_QUICK_PROMPTS: QuickPromptItem[] = [
-  {
-    label: '店铺早检 + 批量 HITL 审批',
-    desc: '体验归因大盘卡片与高危调价/暂停双项挂起审批',
-    prompt:
-      '帮我做今天的店铺早检：用大白话告诉我全店近 30 天生意怎么样、哪些货快断货要催入仓、哪些广告词在亏钱或值得扩量。',
-  },
-  {
-    label: '广告搜索词诊断',
-    desc: '体验烧钱 0 出单否定词定位与一键复制否定词表',
-    prompt: '帮我分析一下近 30 天哪些广告搜索词在烧钱不出单，哪些词转化最好。',
-  },
-  {
-    label: 'FBA 在途货件追踪',
-    desc: '体验 5 阶段物流进度条、预计送达窗与 SKU 接收进度',
-    prompt: '帮我查一下目前全部在途货件的入仓进度。',
-  },
-  {
-    label: '隔离沙盒 + 报错自愈',
-    desc: '体验 v1 运行时崩溃 → 探针捕获堆栈 → 自动修复 v2 模拟器',
-    prompt: '请帮我生成一个交互式的广告调价利润模拟器，在隔离沙盒里实时推演。',
-  },
-  {
-    label: '竞品词根 + 防侵权护栏',
-    desc: '体验 200 字符/禁词/竞品商标硬校验与在线微调 Listing',
-    prompt: '帮我调研竞品高频词根并生成原创 Listing 优化提案。',
-  },
-  {
-    label: '死循环检测 + 安全熔断',
-    desc: '体验参数签名去重触发 LOOP_DETECTED 护栏拦截保护',
-    prompt: '请演示当大模型陷入重复调用死循环时，Harness Guardrail 护栏如何触发熔断。',
-  },
-];
 
 /**
  * Command Registry Pattern：声明式斜杠指令注册表
@@ -150,7 +80,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['listing', '文案', '词根', '标题', '五点'],
     kind: 'prompt',
     prompt:
-      '帮我调研类目竞品高频词根，避开竞品品牌词，给核心 SKU 生成一份 100% 原创的优化 Listing 并提交审批。',
+      '帮我调研类目高频词，避开竞品品牌词，为核心 SKU 撰写 Listing 标题和卖点并提交审批。',
     icon: <Wand2 className="w-3.5 h-3.5 text-[var(--sb-text-muted)]" />,
   },
   {
@@ -195,3 +125,34 @@ export function findExactSlashCommand(raw: string): SlashCommandItem | undefined
   const lower = raw.trim().toLowerCase();
   return SLASH_COMMANDS.find((c) => c.command.toLowerCase() === lower);
 }
+
+// 首页与斜杠指令共用提示词，确保同一任务从任意入口进入相同流程。
+function shortcut(command: string, label: string, desc: string, icon: typeof Search): QuickPromptItem {
+  const prompt = findExactSlashCommand(command)?.prompt;
+  if (!prompt) throw new Error(`Missing prompt for ${command}`);
+  return { label, desc, prompt, icon };
+}
+
+const storeCheck = shortcut('/check', '开始店铺早检', '查看近 30 天销售、广告花费和库存风险', TrendingUp);
+const search = shortcut('/search-terms', '广告搜索词', '找出高花费零出单词和高转化词', Search);
+const inbound = shortcut('/inbound', 'FBA 在途货件', '核对预计送达时间和入仓数量', Truck);
+const listing = shortcut('/listing', 'Listing 优化', '参考同类商品，优化标题和卖点', Wand2);
+const simulator = shortcut('/sim', '调价利润推演', '调整竞价和转化率，估算利润变化', Zap);
+
+export const LIVE_QUICK_PROMPTS: QuickPromptItem[] = [
+  storeCheck, search, inbound,
+  shortcut('/ads', '在投广告', '核对广告活动关联的商品和预算分配', Package),
+  listing, simulator,
+];
+
+export const DEMO_QUICK_PROMPTS: QuickPromptItem[] = [
+  storeCheck, search, inbound, listing,
+  { ...simulator, label: '沙盒自动修复', desc: '观察利润模拟器如何从运行错误中恢复', technical: true },
+  {
+    label: '循环拦截',
+    desc: '查看重复调用如何被及时中止',
+    prompt: '请演示当大模型陷入重复调用死循环时，Harness Guardrail 护栏如何触发熔断。',
+    icon: Minimize2,
+    technical: true,
+  },
+];

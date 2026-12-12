@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai';
 import { getD1 } from '@/lib/db/d1';
+import { amazonApprovalScope, getEffectiveAmazonSettings } from '@/lib/db/amazon-settings-db';
 
 /**
  * 挂起上下文断点存储（Suspend & Resume Store — Cloudflare D1 持久化）
@@ -7,6 +8,7 @@ import { getD1 } from '@/lib/db/d1';
 
 export interface SuspendedPendingApproval {
   callId: string;
+  campaignBaseline?: import('../amazon/types').CampaignBaseline;
   toolName: string;
   targetKey: string;
   args: Record<string, unknown>;
@@ -15,6 +17,7 @@ export interface SuspendedPendingApproval {
 export interface SuspendedRunState {
   resumeToken: string;
   workspaceUserId?: string;
+  approvalScope?: string;
   mode: 'llm' | 'demo';
   stepIndex: number;
   messages: ModelMessage[];
@@ -37,6 +40,8 @@ const SUSPEND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function saveSuspendedRun(state: SuspendedRunState): Promise<void> {
   const db = await getD1();
+  const approvalScope = state.approvalScope ??
+    amazonApprovalScope(await getEffectiveAmazonSettings(state.workspaceUserId, 'user'));
   await db
     .prepare('DELETE FROM suspended_runs WHERE created_at < ?')
     .bind(Date.now() - SUSPEND_TTL_MS)
@@ -49,14 +54,13 @@ export async function saveSuspendedRun(state: SuspendedRunState): Promise<void> 
          payload_json = excluded.payload_json,
          created_at = excluded.created_at`
     )
-    .bind(state.resumeToken, JSON.stringify(state), state.createdAt || Date.now())
+    .bind(state.resumeToken, JSON.stringify({ ...state, approvalScope }), state.createdAt || Date.now())
     .run();
 }
 
 /**
  * 原子消费挂起断点：
- * 使用单条 `DELETE ... RETURNING` 语句严格按 (resume_token, workspace_user_id) 原子领取并删除，
- * 彻底消除“先 SELECT 后 DELETE”并发双执行窗口；缺少 workspaceUserId 的旧快照拒绝消费，要求重新发起审批。
+ * 同一工作区、站点、授权和执行模式下才可原子领取。缺少绑定信息的历史提案需重新发起。
  */
 export async function consumeSuspendedRun(
   resumeToken: string,
@@ -64,14 +68,17 @@ export async function consumeSuspendedRun(
 ): Promise<SuspendedRunState | undefined> {
   if (!workspaceUserId) return undefined;
   const db = await getD1();
+  const scope = amazonApprovalScope(await getEffectiveAmazonSettings(workspaceUserId, 'user'));
   const row = await db
     .prepare(
       `DELETE FROM suspended_runs
        WHERE resume_token = ?
          AND json_extract(payload_json, '$.workspaceUserId') = ?
+         AND json_extract(payload_json, '$.approvalScope') = ?
+         AND created_at >= ?
        RETURNING payload_json`
     )
-    .bind(resumeToken, workspaceUserId)
+    .bind(resumeToken, workspaceUserId, scope, Date.now() - SUSPEND_TTL_MS)
     .first<{ payload_json?: string }>();
 
   if (!row?.payload_json) return undefined;

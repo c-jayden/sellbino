@@ -70,6 +70,7 @@ export interface PatrolAnomaly {
 export interface PatrolScanResult {
   connectorMode: 'mock' | 'live';
   skuCount: number;
+  coverageNotes: string[];
   anomalies: PatrolAnomaly[];
   scannedAt: number;
 }
@@ -78,7 +79,7 @@ export interface PatrolRunRecord {
   id: string;
   userId: string;
   trigger: 'cron' | 'manual';
-  status: 'healthy' | 'anomalies_found' | 'error';
+  status: 'healthy' | 'incomplete' | 'anomalies_found' | 'error';
   anomalyCount: number;
   sessionId: string | null;
   webhookSent: boolean;

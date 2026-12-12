@@ -1,5 +1,12 @@
 import { getLwaAccessToken } from './lwa-auth';
-import type { AmazonLiveConfig, AmazonRegion, MutationTargetFailure } from './types';
+import type {
+  AmazonLiveConfig,
+  AmazonRegion,
+  CampaignBaseline,
+  CampaignChange,
+  CampaignMutationResult,
+  MutationTargetFailure,
+} from './types';
 
 /**
  * Amazon Ads API v3 客户端（Sponsored Products 广告活动读取、调预算与暂停）
@@ -49,7 +56,8 @@ export async function getAdsHeaders(config: AmazonLiveConfig, contentType: strin
 /** 查询 Sponsored Products 广告活动列表（默认优先返回 ENABLED 投放中的活动） */
 export async function fetchAdsCampaigns(
   config: AmazonLiveConfig,
-  states: Array<'ENABLED' | 'PAUSED'> = ['ENABLED', 'PAUSED']
+  states: Array<'ENABLED' | 'PAUSED'> = ['ENABLED', 'PAUSED'],
+  campaignId?: string
 ): Promise<AdsCampaignSummary[]> {
   const endpoint = ADS_ENDPOINTS[config.region];
   const headers = await getAdsHeaders(
@@ -62,6 +70,7 @@ export async function fetchAdsCampaigns(
     headers,
     body: JSON.stringify({
       stateFilter: { include: states },
+      ...(campaignId ? { campaignIdFilter: { include: [campaignId] } } : {}),
       maxResults: 100,
     }),
   });
@@ -90,19 +99,67 @@ export async function fetchAdsCampaigns(
     .sort((a, b) => (a.state === 'ENABLED' ? -1 : 1) - (b.state === 'ENABLED' ? -1 : 1));
 }
 
+async function fetchEnabledAdGroups(config: AmazonLiveConfig, campaignId: string) {
+  const headers = await getAdsHeaders(config, 'application/vnd.spAdGroup.v3+json');
+  const res = await fetch(`${ADS_ENDPOINTS[config.region]}/sp/adGroups/list`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      campaignIdFilter: { include: [campaignId] },
+      stateFilter: { include: ['ENABLED'] },
+      maxResults: 50,
+    }),
+  });
+  if (!res.ok) throw new Error(`查询广告组失败 (${res.status})`);
+  const json = (await res.json()) as {
+    adGroups?: { campaignId?: string; adGroupId: string; defaultBid: number; state?: string }[];
+    nextToken?: string;
+  };
+  const groups = json.adGroups;
+  // 限制为可在一批内完整核对和提交的目标，禁止只更新第一页。
+  if (
+    json.nextToken || !Array.isArray(groups) ||
+    groups.some((g) =>
+      !g.adGroupId || (g.campaignId !== undefined && g.campaignId !== campaignId) ||
+      (g.state !== undefined && g.state !== 'ENABLED')
+    ) ||
+    new Set(groups.map((g) => g.adGroupId)).size !== groups.length
+  ) {
+    throw new Error('未取得完整且唯一的启用广告组清单，请分组核对。');
+  }
+  return groups.map(({ adGroupId, defaultBid }) => ({ adGroupId, defaultBid }));
+}
+
+/** 审批前和执行前都从 Ads 读取同一活动、同一目标集合，跳过 SKU 估算和缓存。 */
+export async function fetchAdsCampaignBaseline(
+  config: AmazonLiveConfig,
+  change: CampaignChange
+): Promise<CampaignBaseline> {
+  const campaigns = await fetchAdsCampaigns(config, ['ENABLED', 'PAUSED'], change.campaignId);
+  const target = campaigns.find((c) => c.campaignId === change.campaignId);
+  if (!target || (target.state !== 'ENABLED' && target.state !== 'PAUSED')) {
+    throw new Error('未找到目标广告活动。');
+  }
+  const groups = change.newBid === undefined ? undefined : await fetchEnabledAdGroups(config, change.campaignId);
+  if (groups?.some((g) => !Number.isFinite(g.defaultBid) || g.defaultBid <= 0)) {
+    throw new Error('未取得所有广告组的原竞价。');
+  }
+  return {
+    campaignId: target.campaignId,
+    name: target.name,
+    state: target.state,
+    dailyBudget: Number.isFinite(target.dailyBudget) && target.dailyBudget > 0 ? target.dailyBudget : undefined,
+    adGroups: groups?.sort((a, b) => a.adGroupId.localeCompare(b.adGroupId)),
+  };
+}
+
 /** 兼容 Ads API v3 多种嵌套报错结构（errors[].errorValue / message / details），归一化为目标级失败条目 */
 function extractAdsErrorItem(
   item: unknown,
-  fallbackId: string,
+  targetId: string,
   targetType: 'campaign' | 'adGroup' | 'negativeKeyword'
 ): MutationTargetFailure {
   const obj = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-  const id =
-    (typeof obj.campaignId === 'string' && obj.campaignId) ||
-    (typeof obj.adGroupId === 'string' && obj.adGroupId) ||
-    (typeof obj.keywordText === 'string' && obj.keywordText) ||
-    (typeof obj.entityId === 'string' && obj.entityId) ||
-    fallbackId;
   const errorsArr = Array.isArray(obj.errors) ? obj.errors : [];
   const firstErr =
     errorsArr[0] && typeof errorsArr[0] === 'object'
@@ -123,7 +180,7 @@ function extractAdsErrorItem(
     (typeof obj.details === 'string' && obj.details) ||
     code ||
     'Amazon Ads API 返回目标级写入失败';
-  return { targetType, targetId: id, code, message };
+  return { targetType, targetId, code, message };
 }
 
 /**
@@ -135,40 +192,65 @@ export function parseAdsV3BatchResponse(
   resourceKey: 'campaigns' | 'adGroups' | 'campaignNegativeKeywords',
   requestedIds: string[],
   targetType: 'campaign' | 'adGroup' | 'negativeKeyword'
-): { succeededCount: number; failedTargets: MutationTargetFailure[] } {
-  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-  const container =
-    obj && obj[resourceKey] && typeof obj[resourceKey] === 'object'
-      ? (obj[resourceKey] as Record<string, unknown>)
-      : obj;
+) {
+  const obj = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const container = obj[resourceKey] && typeof obj[resourceKey] === 'object'
+    ? obj[resourceKey] as Record<string, unknown> : obj;
+  const successes = new Set<string>();
+  const failures = new Map<string, MutationTargetFailure>();
+  const ambiguous = new Set<string>();
 
-  const hasSuccessArr = Boolean(container && Array.isArray(container.success));
-  const hasErrorArr = Boolean(container && Array.isArray(container.error));
-
-  if (hasSuccessArr || hasErrorArr) {
-    const successArr = hasSuccessArr ? (container!.success as unknown[]) : [];
-    const errorArr = hasErrorArr ? (container!.error as unknown[]) : [];
-    const failedTargets = errorArr.map((item, idx) => {
-      const idxNum =
-        item && typeof item === 'object' && typeof (item as Record<string, unknown>).index === 'number'
-          ? ((item as Record<string, unknown>).index as number)
-          : idx;
-      const fallbackId = requestedIds[idxNum] ?? requestedIds[0] ?? `${targetType}-${idx}`;
-      return extractAdsErrorItem(item, fallbackId, targetType);
-    });
-    return {
-      succeededCount: successArr.length,
-      failedTargets,
-    };
+  for (const kind of ['success', 'error'] as const) {
+    const entries = container[kind];
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' ||
+          (entry.index !== undefined && !Number.isInteger(entry.index))) continue;
+      const id = targetType === 'campaign' ? entry.campaignId
+        : targetType === 'adGroup' ? entry.adGroupId : entry.keywordText;
+      const target = entry.index === undefined ? id : requestedIds[entry.index];
+      if (!requestedIds.includes(target)) continue;
+      if ((id !== undefined && id !== target) || successes.has(target) || failures.has(target)) {
+        ambiguous.add(target);
+      } else if (kind === 'success') {
+        successes.add(target);
+      } else {
+        failures.set(target, extractAdsErrorItem(entry, target, targetType));
+      }
+    }
   }
-
+  for (const target of ambiguous) {
+    successes.delete(target);
+    failures.delete(target);
+  }
   return {
-    succeededCount: requestedIds.length,
-    failedTargets: [],
+    succeededCount: successes.size,
+    failedTargets: [...failures.values()],
+    unverifiedTargetIds: requestedIds.filter((id) => !successes.has(id) && !failures.has(id)),
   };
 }
 
-/** 真实修改 Sponsored Products 广告活动（日预算、状态，以及广告组默认 CPC 竞价；含逐目标成功/失败解析） */
+/** 每次请求单独核对回执，超时、未知格式与未返回的目标均保留为待核实。 */
+async function submitAdsChange(
+  config: AmazonLiveConfig,
+  resource: 'campaigns' | 'adGroups',
+  ids: string[],
+  changes: Record<string, unknown>[]
+) {
+  const campaign = resource === 'campaigns';
+  const type = campaign ? 'campaign' : 'adGroup';
+  const contentType = campaign ? 'application/vnd.spCampaign.v3+json' : 'application/vnd.spAdGroup.v3+json';
+  const headers = await getAdsHeaders(config, contentType);
+  const res = await fetch(`${ADS_ENDPOINTS[config.region]}/sp/${resource}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ [resource]: changes }),
+  }).catch(() => null);
+  const body = res?.ok ? await res.json().catch(() => null) : null;
+  return parseAdsV3BatchResponse(body, resource, ids, type);
+}
+
+/** 分步提交广告活动与广告组，只有回执逐项确认的目标才计为成功。 */
 export async function mutateAdsCampaign(
   config: AmazonLiveConfig,
   params: {
@@ -176,160 +258,77 @@ export async function mutateAdsCampaign(
     state?: 'ENABLED' | 'PAUSED';
     dailyBudget?: number;
     newBid?: number;
+    verifiedAdGroupIds?: string[];
   }
 ) {
-  // 硬安全锁（Fail-Safe）：除非显式关闭 dryRun (=== false)，否则绝不向亚马逊发起任何 PUT 请求
-  if (config.dryRun !== false) {
-    return {
-      dryRun: true,
-      applied: false,
-      status: 'DRY_RUN_VALIDATED' as const,
-      campaignId: params.campaignId,
-      requestedTargetCount: 0,
-      succeededTargetCount: 0,
-      failedTargetCount: 0,
-      updatedAdGroupCount: 0,
-      failedTargets: [] as MutationTargetFailure[],
-      note: 'Dry Run 演练模式已拦截真实 Amazon Ads 写入，仅演练返回成功',
-    };
-  }
-
-  const endpoint = ADS_ENDPOINTS[config.region];
-  let campaignRaw: unknown = null;
-  let adGroupRaw: unknown = null;
-  let requestedTargetCount = 0;
-  let succeededTargetCount = 0;
-  let updatedAdGroupCount = 0;
-  let noAdGroupSkipped = false;
   const failedTargets: MutationTargetFailure[] = [];
+  const unverifiedTargetIds: string[] = [];
+  const dryRun = config.dryRun !== false;
+  const hasCampaignChange = !!params.state || params.dailyBudget !== undefined;
+  let campaignApplied = false;
+  let updatedAdGroupCount = 0;
+  const steps: string[] = [];
 
-  // 1. 广告活动级变更（state / dailyBudget）-> PUT /sp/campaigns
-  if (params.state || typeof params.dailyBudget === 'number') {
-    requestedTargetCount += 1;
-    const headers = await getAdsHeaders(config, 'application/vnd.spCampaign.v3+json');
-    const updateBody: Record<string, unknown> = {
-      campaignId: params.campaignId,
-    };
-    if (params.state) updateBody.state = params.state;
-    if (typeof params.dailyBudget === 'number') {
-      updateBody.budget = { budget: params.dailyBudget, budgetType: 'DAILY' };
-    }
-
-    const res = await fetch(`${endpoint}/sp/campaigns`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({ campaigns: [updateBody] }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Amazon Ads API 修改广告活动失败 (${res.status}): ${errText}`);
-    }
-    campaignRaw = await res.json();
-    const parsedCampaign = parseAdsV3BatchResponse(
-      campaignRaw,
-      'campaigns',
-      [params.campaignId],
-      'campaign'
-    );
-    succeededTargetCount += parsedCampaign.succeededCount;
-    failedTargets.push(...parsedCampaign.failedTargets);
+  // 先取完整目标集，再发出第一笔写入。上层已经复核时只操作该次核准的 ID。
+  const groupIds = dryRun || params.newBid === undefined ? [] :
+    params.verifiedAdGroupIds ?? (await fetchEnabledAdGroups(config, params.campaignId)).map((g) => g.adGroupId);
+  const noGroups = params.newBid !== undefined && groupIds.length === 0;
+  const requestedTargetCount = dryRun ? 0 : Number(hasCampaignChange) + groupIds.length;
+  if (!dryRun && hasCampaignChange && !noGroups) {
+    const change: Record<string, unknown> = { campaignId: params.campaignId };
+    if (params.state) change.state = params.state;
+    if (params.dailyBudget !== undefined) change.budget = { budget: params.dailyBudget, budgetType: 'DAILY' };
+    const result = await submitAdsChange(config, 'campaigns', [params.campaignId], [change]);
+    campaignApplied = result.succeededCount === 1;
+    failedTargets.push(...result.failedTargets);
+    unverifiedTargetIds.push(...result.unverifiedTargetIds);
+    const action = params.state ? '投放状态' : '日预算';
+    steps.push(`${action}${campaignApplied ? '已提交' : result.failedTargets.length ? '被拒绝' : '待核实'}`);
   }
 
-  // 2. 广告组默认 CPC 竞价变更（newBid）-> POST /sp/adGroups/list + PUT /sp/adGroups
-  if (typeof params.newBid === 'number') {
-    const agHeaders = await getAdsHeaders(config, 'application/vnd.spAdGroup.v3+json');
-    const listRes = await fetch(`${endpoint}/sp/adGroups/list`, {
-      method: 'POST',
-      headers: agHeaders,
-      body: JSON.stringify({
-        campaignIdFilter: { include: [params.campaignId] },
-        stateFilter: { include: ['ENABLED'] },
-        maxResults: 50,
-      }),
-    });
-
-    if (!listRes.ok) {
-      const errText = await listRes.text();
-      throw new Error(`Amazon Ads API 查询广告组失败 (${listRes.status}): ${errText}`);
-    }
-
-    const listJson = (await listRes.json()) as {
-      adGroups?: Array<{ adGroupId: string }>;
-    };
-    const adGroupIds = (listJson.adGroups ?? []).map((g) => g.adGroupId).filter(Boolean);
-
-    if (adGroupIds.length > 0) {
-      requestedTargetCount += adGroupIds.length;
-      const putRes = await fetch(`${endpoint}/sp/adGroups`, {
-        method: 'PUT',
-        headers: agHeaders,
-        body: JSON.stringify({
-          adGroups: adGroupIds.map((adGroupId) => ({
-            adGroupId,
-            defaultBid: params.newBid,
-          })),
-        }),
-      });
-      if (!putRes.ok) {
-        const errText = await putRes.text();
-        throw new Error(`Amazon Ads API 修改广告组竞价失败 (${putRes.status}): ${errText}`);
-      }
-      adGroupRaw = await putRes.json();
-      const parsedAdGroups = parseAdsV3BatchResponse(adGroupRaw, 'adGroups', adGroupIds, 'adGroup');
-      updatedAdGroupCount = parsedAdGroups.succeededCount;
-      succeededTargetCount += parsedAdGroups.succeededCount;
-      failedTargets.push(...parsedAdGroups.failedTargets);
+  if (groupIds.length) {
+    if (!hasCampaignChange || campaignApplied) {
+      const changes = groupIds.map((adGroupId) => ({ adGroupId, defaultBid: params.newBid }));
+      const result = await submitAdsChange(config, 'adGroups', groupIds, changes)
+        .catch(() => parseAdsV3BatchResponse(null, 'adGroups', groupIds, 'adGroup'));
+      updatedAdGroupCount = result.succeededCount;
+      failedTargets.push(...result.failedTargets);
+      unverifiedTargetIds.push(...result.unverifiedTargetIds);
+      steps.push(`广告组竞价已提交 ${updatedAdGroupCount}/${groupIds.length} 个`);
     } else {
-      noAdGroupSkipped = true;
+      steps.push('竞价未执行');
     }
   }
 
+  const succeededTargetCount = Number(campaignApplied) + updatedAdGroupCount;
   const failedTargetCount = failedTargets.length;
   const applied = succeededTargetCount > 0;
-  const status = !applied
-    ? failedTargetCount > 0
-      ? ('FAILED_UPSTREAM' as const)
-      : noAdGroupSkipped
-        ? ('NO_ELIGIBLE_AD_GROUPS' as const)
-        : ('NO_CHANGES_APPLIED' as const)
-    : failedTargetCount > 0 || noAdGroupSkipped
-      ? ('PARTIALLY_APPLIED' as const)
-      : ('APPLIED_TO_AMAZON_ADS' as const);
-
-  const failDetailText =
-    failedTargets.length > 0
-      ? failedTargets
-          .slice(0, 3)
-          .map((f) => `${f.targetId}${f.code ? `(${f.code})` : ''}: ${f.message}`)
-          .join('；')
-      : '';
-
-  const note =
-    status === 'FAILED_UPSTREAM'
-      ? `上游业务拒绝：请求 ${requestedTargetCount} 个目标，全部失败（${failDetailText}）`
-      : status === 'NO_ELIGIBLE_AD_GROUPS'
-        ? '目标广告活动下没有可更新的启用广告组（ENABLED adGroups 为空），未向亚马逊发出任何写请求'
-        : status === 'NO_CHANGES_APPLIED'
-          ? '未包含可执行的状态、预算或竞价变更，未向亚马逊发出写请求'
-          : status === 'PARTIALLY_APPLIED'
-            ? failedTargetCount > 0
-              ? `部分成功：请求 ${requestedTargetCount} 个目标，成功 ${succeededTargetCount} 个，失败 ${failedTargetCount} 个（${failDetailText}）`
-              : '已更新广告活动级配置，但目标活动下没有可更新的启用广告组，竞价部分未执行'
-            : undefined;
+  let status: CampaignMutationResult['status'];
+  if (dryRun) status = 'DRY_RUN_VALIDATED';
+  else if (noGroups) status = 'NO_ELIGIBLE_AD_GROUPS';
+  else if (requestedTargetCount === 0) status = 'NO_CHANGES_APPLIED';
+  else if (succeededTargetCount === requestedTargetCount) status = 'APPLIED_TO_AMAZON_ADS';
+  else if (applied) status = 'PARTIALLY_APPLIED';
+  else if (unverifiedTargetIds.length) status = 'STATUS_UNVERIFIED';
+  else status = 'FAILED_UPSTREAM';
+  if (unverifiedTargetIds.length) steps.push(`${unverifiedTargetIds.length} 个目标待核实，请先核对广告后台，避免重复提交`);
+  const note = dryRun ? '仅演练，未向亚马逊写入'
+    : noGroups ? '未找到启用的广告组，未执行本次变更'
+    : steps.join('，') || '没有需要提交的变更';
 
   return {
-    dryRun: false,
+    dryRun,
     applied,
     status,
     campaignId: params.campaignId,
+    campaignApplied,
     requestedTargetCount,
     succeededTargetCount,
     failedTargetCount,
     updatedAdGroupCount,
     failedTargets,
+    unverifiedTargetIds,
     note,
-    raw: { campaignRaw, adGroupRaw },
   };
 }
 
@@ -400,9 +399,10 @@ export async function fetchAdsProductAds(
       });
     }
 
-    if (!json.nextToken) break;
+    if (!json.nextToken) return collected;
     nextToken = json.nextToken;
   }
 
-  return collected;
+  // 不将截断的关系表当作一对一映射。保留既有的调用上限。
+  throw new Error('广告商品映射超过查询范围，无法确认唯一归属，请按广告活动查询。');
 }

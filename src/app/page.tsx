@@ -1,11 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   Code2,
-  Loader2,
   PanelRightClose,
   PanelRightOpen,
   X,
@@ -20,6 +18,10 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { TeamModal } from '@/components/TeamModal';
 import { Tooltip } from '@/components/Tooltip';
 import { TraceTimeline } from '@/components/TracePanel';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
 import { useHarnessSession } from '@/hooks/useHarnessSession';
 import { useTheme } from '@/hooks/useTheme';
@@ -28,27 +30,37 @@ export default function SellBinoWorkspace() {
   const [rightTab, setRightTab] = useState<'trace' | 'sandbox'>('trace');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(true);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [drawer, setDrawer] = useState<'sessions' | 'inspector' | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showTeam, setShowTeam] = useState(false);
   const { theme, preference, setThemePreference, toggleTheme } = useTheme();
   const auth = useAuth();
   const readyUserId = auth.user && !auth.user.mustChangePassword ? auth.user.id : null;
-  const session = useHarnessSession(readyUserId, () => {
+
+  const openSandbox = () => {
     setRightTab('sandbox');
-    setRightCollapsed(false);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      setMobileInspectorOpen(true);
-    }
-  });
+    if (window.matchMedia('(min-width: 1024px)').matches) setRightCollapsed(false);
+    else setDrawer('inspector');
+  };
+  const session = useHarnessSession(readyUserId, openSandbox);
+
+  // Sheet 使用 Portal，跨过工作台断点时同时释放模态焦点和背景滚动锁。
+  useEffect(() => {
+    if (!drawer) return;
+    const query = window.matchMedia(drawer === 'sessions' ? '(min-width: 768px)' : '(min-width: 1024px)');
+    const closeDrawer = () => {
+      if (query.matches) setDrawer(null);
+    };
+    query.addEventListener('change', closeDrawer);
+    return () => query.removeEventListener('change', closeDrawer);
+  }, [drawer]);
 
   if (auth.loading) {
     return (
       <div className="h-dvh flex items-center justify-center">
         <div className="inline-flex items-center gap-2 text-xs text-[var(--sb-text-muted)]">
-          <Loader2 className="w-4 h-4 animate-spin text-[var(--sb-accent)]" />
+          <Spinner aria-hidden />
           <span>正在验证登录状态...</span>
         </div>
       </div>
@@ -79,75 +91,123 @@ export default function SellBinoWorkspace() {
   const activeSession = session.sessions.find((s) => s.id === session.activeSessionId);
   const sessionTitle = activeSession?.title || '新运营会话';
 
+  const userMenu = {
+    user: auth.user,
+    themePreference: preference,
+    onChangeThemePreference: setThemePreference,
+    onOpenSettings: canOpenSettings ? () => {
+      setDrawer(null);
+      setShowSettings(true);
+    } : undefined,
+    onOpenAccount: !isDemo ? () => {
+      setDrawer(null);
+      setShowAccount(true);
+    } : undefined,
+    onOpenTeam: isOwner ? () => {
+      setDrawer(null);
+      setShowTeam(true);
+    } : undefined,
+    onLogout: () => {
+      setShowSettings(false);
+      setShowAccount(false);
+      setShowTeam(false);
+      setDrawer(null);
+      void auth.logout();
+    },
+  };
+
+  const renderInspector = (mobile: boolean) => (
+    <Tabs
+      value={rightTab}
+      onValueChange={(value) => {
+        if (value === 'trace' || value === 'sandbox') setRightTab(value);
+      }}
+      className="h-full min-h-0 gap-0"
+    >
+      <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b px-3">
+        <TabsList aria-label="执行工具" className="min-w-0">
+          <TabsTrigger value="trace" className="cursor-pointer">
+            <Activity data-icon="inline-start" />
+            执行轨迹
+            {session.traces.length > 0 && (
+              <span className="text-xs tabular-nums text-muted-foreground">{session.traces.length}</span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="sandbox" className="cursor-pointer">
+            <Code2 data-icon="inline-start" />
+            隔离沙盒
+            {session.artifact && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+          </TabsTrigger>
+        </TabsList>
+        {mobile ? (
+          <SheetClose
+            aria-label="关闭检查器"
+            render={<Button variant="ghost" size="icon" className="size-11" />}
+          >
+            <X />
+          </SheetClose>
+        ) : (
+          <Tooltip content="收起右侧面板" side="bottom">
+            <Button variant="ghost" size="icon" onClick={() => setRightCollapsed(true)} aria-label="收起右侧面板">
+              <PanelRightClose />
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+      <TabsContent value="trace" className="min-h-0">
+        <TraceTimeline
+          traces={session.traces}
+          checkpoints={session.checkpoints}
+          busy={session.status === 'running' || session.status === 'self_healing'}
+          onRestoreCheckpoint={(cp) => {
+            session.restoreCheckpoint(cp);
+            if (mobile) setDrawer(null);
+          }}
+        />
+      </TabsContent>
+      <TabsContent value="sandbox" className="min-h-0">
+        <SandboxPreview
+          artifact={session.artifact}
+          theme={theme}
+          isHealing={session.status === 'self_healing'}
+          onRuntimeError={session.reportSandboxError}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+
   return (
-    <div className="h-dvh flex flex-col p-2 sm:p-3 gap-2 sm:gap-3 overflow-hidden">
+    <div className="flex h-dvh flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
       <HeaderBar
-        user={auth.user}
-        themePreference={preference}
-        onChangeThemePreference={setThemePreference}
-        onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+        {...userMenu}
+        onOpenMobileSidebar={() => setDrawer('sessions')}
         onCreateSession={session.createSession}
-        onOpenSettings={() => {
-          if (canOpenSettings) setShowSettings(true);
-        }}
-        onOpenAccount={() => {
-          if (!isDemo) setShowAccount(true);
-        }}
-        onOpenTeam={() => {
-          if (isOwner) setShowTeam(true);
-        }}
-        onLogout={() => {
-          setShowSettings(false);
-          setShowAccount(false);
-          setShowTeam(false);
-          setMobileSidebarOpen(false);
-          setMobileInspectorOpen(false);
-          void auth.logout();
-        }}
       />
 
-      <div className="flex-1 flex gap-2 sm:gap-3 min-h-0">
+      <div className="flex min-h-0 flex-1 gap-2 sm:gap-3">
         <SessionSidebar
-          user={auth.user}
-          themePreference={preference}
+          userMenu={userMenu}
           sessions={session.sessions}
           activeSessionId={session.activeSessionId}
-          runningSessionId={session.runningSessionId}
           runningSessionIds={session.runningSessionIds}
           unreadSessionIds={session.unreadSessionIds}
           collapsed={sidebarCollapsed}
-          mobileOpen={mobileSidebarOpen}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
+          mobileOpen={drawer === 'sessions'}
+          onCloseMobile={() => setDrawer(null)}
           onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
           onCreate={session.createSession}
           onSelect={session.switchSession}
           onDuplicate={session.duplicateSession}
           onRename={session.renameSession}
           onDelete={session.deleteSession}
-          onChangeThemePreference={setThemePreference}
-          onOpenSettings={() => {
-            if (canOpenSettings) setShowSettings(true);
-          }}
-          onOpenAccount={() => {
-            if (!isDemo) setShowAccount(true);
-          }}
-          onOpenTeam={() => {
-            if (isOwner) setShowTeam(true);
-          }}
-          onLogout={() => {
-            setShowSettings(false);
-            setShowAccount(false);
-            setShowTeam(false);
-            setMobileSidebarOpen(false);
-            setMobileInspectorOpen(false);
-            void auth.logout();
-          }}
         />
 
         <ChatPanel
           userId={auth.user.id}
           sessionId={session.activeSessionId}
           draftReady={session.hydrated}
+          sessions={session.sessions}
+          onOpenSession={session.switchSession}
           sessionTitle={sessionTitle}
           messages={session.messages}
           pendingApprovalBatch={session.pendingApprovalBatch}
@@ -164,197 +224,61 @@ export default function SellBinoWorkspace() {
           onRemoveQueued={session.removeQueuedPrompt}
           onSteerQueued={session.steerQueuedPrompt}
           onSubmitApprovalBatch={session.submitApprovalBatch}
-          onOpenSandbox={() => {
-            setRightTab('sandbox');
-            setRightCollapsed(false);
-            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-              setMobileInspectorOpen(true);
-            }
-          }}
-          onOpenSettings={() => {
-            if (canOpenSettings) setShowSettings(true);
-          }}
+          onOpenSandbox={openSandbox}
+          onOpenSettings={() => userMenu.onOpenSettings?.()}
           onCreateSession={session.createSession}
-          onOpenMobileInspector={() => setMobileInspectorOpen(true)}
+          onOpenMobileInspector={() => setDrawer('inspector')}
           hasInspectorActivity={session.traces.length > 0 || Boolean(session.artifact)}
           canOpenSettings={canOpenSettings}
           canApproveActions={canApproveActions}
         />
 
         {rightCollapsed ? (
-          <div className="hidden lg:flex flex-col items-center gap-2 glass-panel rounded-2xl py-3 px-1.5 shrink-0">
+          <aside className="border bg-card text-card-foreground shadow-xs dark:shadow-none hidden shrink-0 flex-col items-center gap-2 rounded-2xl px-2 py-3 lg:flex">
             <Tooltip content="展开右侧面板" side="left">
-              <button
-                type="button"
-                onClick={() => setRightCollapsed(false)}
-                aria-label="展开右侧面板"
-                className="p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer"
-              >
-                <PanelRightOpen className="w-4 h-4" />
-              </button>
+              <Button variant="ghost" size="icon" onClick={() => setRightCollapsed(false)} aria-label="展开右侧面板">
+                <PanelRightOpen />
+              </Button>
             </Tooltip>
             <Tooltip content="查看执行轨迹" side="left">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative"
                 onClick={() => {
                   setRightTab('trace');
                   setRightCollapsed(false);
                 }}
                 aria-label="查看执行轨迹"
-                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer"
               >
-                <Activity className="w-4 h-4" strokeWidth={1.75} />
-                {session.traces.length > 0 && (
-                  <span
-                    style={{ background: 'var(--sb-accent)' }}
-                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
-                  />
-                )}
-              </button>
+                <Activity />
+                {session.traces.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
+              </Button>
             </Tooltip>
             <Tooltip content="查看隔离沙盒" side="left">
-              <button
-                type="button"
-                onClick={() => {
-                  setRightTab('sandbox');
-                  setRightCollapsed(false);
-                }}
-                aria-label="查看隔离沙盒"
-                className="relative p-2 rounded-xl glass-card glass-card-interactive text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer"
-              >
-                <Code2 className="w-4 h-4" strokeWidth={1.75} />
-                {session.artifact && (
-                  <span
-                    style={{ background: 'var(--sb-accent)' }}
-                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
-                  />
-                )}
-              </button>
+              <Button variant="ghost" size="icon" className="relative" onClick={openSandbox} aria-label="查看隔离沙盒">
+                <Code2 />
+                {session.artifact && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
+              </Button>
             </Tooltip>
-          </div>
+          </aside>
         ) : (
-          <aside className="w-[36%] max-w-[520px] min-w-[330px] hidden lg:flex flex-col glass-panel rounded-2xl overflow-hidden">
-            <div className="h-12 shrink-0 hairline-b px-3 flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1 min-w-0">
-                <TabButton
-                  active={rightTab === 'trace'}
-                  onClick={() => setRightTab('trace')}
-                  icon={<Activity className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                  label="执行轨迹"
-                  count={session.traces.length}
-                />
-                <TabButton
-                  active={rightTab === 'sandbox'}
-                  onClick={() => setRightTab('sandbox')}
-                  icon={<Code2 className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                  label="隔离沙盒"
-                  dot={Boolean(session.artifact)}
-                />
-              </div>
-
-              <Tooltip content="收起右侧面板" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => setRightCollapsed(true)}
-                  aria-label="收起右侧面板"
-                  className="p-1.5 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer shrink-0"
-                >
-                  <PanelRightClose className="w-4 h-4" strokeWidth={1.75} />
-                </button>
-              </Tooltip>
-            </div>
-
-            <div className="flex-1 min-h-0">
-              {rightTab === 'trace' && (
-                <TraceTimeline
-                  traces={session.traces}
-                  checkpoints={session.checkpoints}
-                  busy={session.status === 'running' || session.status === 'self_healing'}
-                  onRestoreCheckpoint={session.restoreCheckpoint}
-                />
-              )}
-              {rightTab === 'sandbox' && (
-                <SandboxPreview
-                  artifact={session.artifact}
-                  theme={theme}
-                  isHealing={session.status === 'self_healing'}
-                  onRuntimeError={session.reportSandboxError}
-                />
-              )}
-            </div>
+          <aside className="border bg-card text-card-foreground shadow-xs dark:shadow-none hidden w-[36%] min-w-[330px] max-w-[520px] flex-col overflow-hidden rounded-2xl lg:flex">
+            {drawer !== 'inspector' && renderInspector(false)}
           </aside>
         )}
       </div>
 
-      {/* 移动 / 平板端右侧检查器抽屉（< lg 可通过顶栏图标或打开沙盒触发） */}
-      {mobileInspectorOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setMobileInspectorOpen(false)}
-            className="lg:hidden fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[4px]"
-          >
-            <aside
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                background: 'var(--sb-bg)',
-                borderLeft: '0.5px solid var(--sb-panel-border)',
-              }}
-              className="w-[92vw] max-w-[460px] h-dvh flex flex-col overflow-hidden animate-sb-slide-right"
-            >
-              <div className="h-12 shrink-0 hairline-b px-3 flex items-center justify-between gap-1">
-                <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-                  <TabButton
-                    active={rightTab === 'trace'}
-                    onClick={() => setRightTab('trace')}
-                    icon={<Activity className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                    label="执行轨迹"
-                    count={session.traces.length}
-                  />
-                  <TabButton
-                    active={rightTab === 'sandbox'}
-                    onClick={() => setRightTab('sandbox')}
-                    icon={<Code2 className="w-3.5 h-3.5" strokeWidth={1.75} />}
-                    label="隔离沙盒"
-                    dot={Boolean(session.artifact)}
-                  />
-                </div>
-                <Tooltip content="关闭" side="bottom">
-                  <button
-                    type="button"
-                    aria-label="关闭检查器"
-                    onClick={() => setMobileInspectorOpen(false)}
-                    className="p-1.5 rounded-lg text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </Tooltip>
-              </div>
-              <div className="flex-1 min-h-0">
-                {rightTab === 'trace' && (
-                  <TraceTimeline
-                    traces={session.traces}
-                    checkpoints={session.checkpoints}
-                    busy={session.status === 'running' || session.status === 'self_healing'}
-                    onRestoreCheckpoint={(cp) => {
-                      session.restoreCheckpoint(cp);
-                      setMobileInspectorOpen(false);
-                    }}
-                  />
-                )}
-                {rightTab === 'sandbox' && (
-                  <SandboxPreview
-                    artifact={session.artifact}
-                    theme={theme}
-                    isHealing={session.status === 'self_healing'}
-                    onRuntimeError={session.reportSandboxError}
-                  />
-                )}
-              </div>
-            </aside>
-          </div>,
-          document.body
-        )}
+      <Sheet open={drawer === 'inspector'} onOpenChange={(open) => { if (!open) setDrawer(null); }}>
+        <SheetContent
+          side="right"
+          showCloseButton={false}
+          className="gap-0 overflow-hidden data-[side=right]:w-[92vw] data-[side=right]:sm:max-w-[460px]"
+        >
+          <SheetTitle className="sr-only">执行轨迹与沙盒</SheetTitle>
+          {renderInspector(true)}
+        </SheetContent>
+      </Sheet>
 
       {!isDemo && (
         <AccountModal
@@ -378,49 +302,5 @@ export default function SellBinoWorkspace() {
 
       {isOwner && <TeamModal open={showTeam} onClose={() => setShowTeam(false)} />}
     </div>
-  );
-}
-
-function TabButton({
-  active,
-  onClick,
-  icon,
-  label,
-  count,
-  dot,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count?: number;
-  dot?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      style={
-        active
-          ? { background: 'var(--sb-pill-bg)', border: '1px solid var(--sb-card-border)' }
-          : { border: '1px solid transparent' }
-      }
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-        active ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
-      }`}
-    >
-      <span className={active ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'}>{icon}</span>
-      {label}
-      {count !== undefined && count > 0 && (
-        <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
-          {count}
-        </span>
-      )}
-      {dot && (
-        <span
-          style={{ background: 'var(--sb-accent)' }}
-          className="w-1.5 h-1.5 rounded-full"
-        />
-      )}
-    </button>
   );
 }

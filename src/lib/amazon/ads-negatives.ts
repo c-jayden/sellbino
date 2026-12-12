@@ -26,6 +26,7 @@ export async function createCampaignNegativeKeywords(
     | 'DRY_RUN_VALIDATED'
     | 'APPLIED_TO_AMAZON_ADS'
     | 'PARTIALLY_APPLIED'
+    | 'STATUS_UNVERIFIED'
     | 'FAILED_UPSTREAM'
     | 'NO_CHANGES_APPLIED';
   keywords: string[];
@@ -33,6 +34,7 @@ export async function createCampaignNegativeKeywords(
   succeededTargetCount: number;
   failedTargetCount: number;
   failedTargets: MutationTargetFailure[];
+  unverifiedTargetIds?: string[];
   note: string;
 }> {
   const uniqueKeywords = Array.from(
@@ -82,14 +84,8 @@ export async function createCampaignNegativeKeywords(
         state: 'ENABLED',
       })),
     }),
-  });
-
-  if (!res.ok && res.status !== 207) {
-    const errText = await res.text();
-    throw new Error(`Amazon Ads API 否定词提交失败 (${res.status}): ${errText}`);
-  }
-
-  const raw = await res.json().catch(() => null);
+  }).catch(() => null);
+  const raw = res?.ok ? await res.json().catch(() => null) : null;
   const parsed = parseAdsV3BatchResponse(
     raw,
     'campaignNegativeKeywords',
@@ -103,11 +99,14 @@ export async function createCampaignNegativeKeywords(
   const failedTargetCount = failedTargets.length;
   const applied = succeededTargetCount > 0;
 
-  let status: 'APPLIED_TO_AMAZON_ADS' | 'PARTIALLY_APPLIED' | 'FAILED_UPSTREAM' =
+  let status: 'APPLIED_TO_AMAZON_ADS' | 'PARTIALLY_APPLIED' | 'FAILED_UPSTREAM' | 'STATUS_UNVERIFIED' =
     'APPLIED_TO_AMAZON_ADS';
   let note = `已成功添加 ${succeededTargetCount} 个活动级否定词（${params.matchType}）`;
 
-  if (succeededTargetCount === 0 && failedTargetCount > 0) {
+  if (parsed.unverifiedTargetIds.length > 0) {
+    status = applied ? 'PARTIALLY_APPLIED' : 'STATUS_UNVERIFIED';
+    note = `已确认提交 ${succeededTargetCount} 个，失败 ${failedTargetCount} 个，${parsed.unverifiedTargetIds.length} 个待核实。请核对广告后台后再操作。`;
+  } else if (succeededTargetCount === 0 && failedTargetCount > 0) {
     status = 'FAILED_UPSTREAM';
     note = `全部 ${failedTargetCount} 个否定词提交失败（首条原因：${failedTargets[0].message}）`;
   } else if (succeededTargetCount > 0 && failedTargetCount > 0) {
@@ -124,6 +123,7 @@ export async function createCampaignNegativeKeywords(
     succeededTargetCount,
     failedTargetCount,
     failedTargets,
+    unverifiedTargetIds: parsed.unverifiedTargetIds,
     note,
   };
 }

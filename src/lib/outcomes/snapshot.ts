@@ -84,7 +84,7 @@ export function buildStrictObjectSnapshot(params: {
   campaignId?: string | null;
   sku?: string | null;
   asin?: string | null;
-  beforeMeta?: { bid?: number; dailyBudget?: number; status?: string };
+  beforeMeta?: { bid?: number; dailyBudget?: number; status?: string; adGroupIds?: string[] };
 }): DecisionMetricSnapshot {
   const { toolName, ads, sp, campaignId, sku, beforeMeta } = params;
   const isListing = toolName === 'propose_listing_update';
@@ -147,6 +147,7 @@ export function buildStrictObjectSnapshot(params: {
     sessions30d: spAsinMetric?.sessions30d,
     conversionRate: spAsinMetric ? round2(spAsinMetric.conversionRate) : undefined,
     beforeBid: beforeMeta?.bid,
+    beforeAdGroupIds: beforeMeta?.adGroupIds,
     beforeDailyBudget: beforeMeta?.dailyBudget,
     beforeStatus: beforeMeta?.status,
     storeContext,

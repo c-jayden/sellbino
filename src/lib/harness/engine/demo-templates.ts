@@ -46,7 +46,7 @@ export function buildHealedSimulatorCode(): string {
     .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--sb-text-muted); }
     input[type="range"] { width: 100%; accent-color: var(--sb-accent); margin-top: 4px; }
     .bar-track { height: 6px; background: var(--sb-divider); border-radius: 999px; overflow: hidden; margin-top: 12px; }
-    .bar-fill { height: 100%; background: var(--sb-accent); opacity: 0.8; transition: width 0.25s ease; }
+    .bar-fill { height: 100%; background: var(--sb-accent); opacity: 0.8; transform-origin: left; transition: transform 0.2s ease-out; }
   </style>
 </head>
 <body>
@@ -67,7 +67,7 @@ export function buildHealedSimulatorCode(): string {
     <input id="bidSlider" type="range" min="0.80" max="2.20" step="0.05" value="1.35" />
     <div class="row" style="margin-top:12px;"><span>预期广告转化率 (CVR)</span><strong id="cvrLabel" style="color:var(--sb-success);">12.8%</strong></div>
     <input id="cvrSlider" type="range" min="8" max="20" step="0.4" value="12.8" />
-    <div class="bar-track"><div id="healthBar" class="bar-fill" style="width:78%"></div></div>
+    <div class="bar-track"><div id="healthBar" class="bar-fill" style="transform:scaleX(0.78)"></div></div>
     <div id="summaryText" style="font-size:11px;color:var(--sb-text-muted);margin-top:8px;"></div>
   </div>
   <script>
@@ -89,7 +89,7 @@ export function buildHealedSimulatorCode(): string {
       const profitEl = document.getElementById('profitVal');
       profitEl.innerText = (netProfitDelta >= 0 ? '+$' : '-$') + Math.abs(netProfitDelta).toLocaleString();
       profitEl.className = 'kpi-value ' + (netProfitDelta >= 0 ? 'good' : 'bad');
-      document.getElementById('healthBar').style.width = Math.max(10, Math.min(100, Math.round(110 - acos * 1.8))) + '%';
+      document.getElementById('healthBar').style.transform = 'scaleX(' + Math.max(0.1, Math.min(1, (110 - acos * 1.8) / 100)) + ')';
       document.getElementById('summaryText').innerText =
         '预计月点击 ' + estClicks + ' 次，广告出单 ' + estOrders + ' 单，月广告花费 $' + Math.round(estSpend).toLocaleString() + '。';
     }

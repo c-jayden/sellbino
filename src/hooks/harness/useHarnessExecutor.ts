@@ -42,7 +42,7 @@ interface UseHarnessExecutorOptions {
   resolveModelForSession: (sessionId: string) => ModelProfile;
   markUnreadIfBackground: (sessionId: string) => void;
   onArtifactReady?: () => void;
-  onAdsSyncStarted: (sessionId: string) => void;
+  onAdsSyncStarted: (sessionId: string, reportScope: string) => void;
 }
 
 /**
@@ -190,6 +190,14 @@ export function useHarnessExecutor({
       isSteer = false,
       abortedAssistantMsgId?: string
     ) => {
+      // 审批中的追问（含快捷指令和合并引导）沿用待发队列，不覆盖原批次。
+      if (targetSessionId && getSessionById(targetSessionId)?.pendingApprovalBatch) {
+        updateRuntimeById(targetSessionId, (rt) => ({
+          ...rt,
+          queuedPrompts: [...rt.queuedPrompts, trimmed],
+        }));
+        return;
+      }
       void dispatchHarnessPrompt({
         userId,
         targetSessionId,
@@ -220,6 +228,7 @@ export function useHarnessExecutor({
       runContextCompactionForSession,
       setActiveSessionId,
       setSessionsDirect,
+      updateRuntimeById,
       updateSessionById,
       userId,
     ]
@@ -338,7 +347,7 @@ export function useHarnessExecutor({
       if (isBusyStatus(rt.status) || rt.isCompacting) return;
 
       const currentSess = getSessionById(sid);
-      if (!currentSess) return;
+      if (!currentSess || currentSess.pendingApprovalBatch) return;
 
       const plan = buildMessageRetryPlan(currentSess, messageId, buildPayloadConfigForSession(sid));
       if (!plan) return;
@@ -385,7 +394,7 @@ export function useHarnessExecutor({
       const sid = activeSessionIdRef.current;
       if (!sid) return;
       const target = runtimeBySessionRef.current[sid]?.queuedPrompts[index];
-      if (!target) return;
+      if (!target || getSessionById(sid)?.pendingApprovalBatch) return;
       updateRuntimeById(sid, (prev) => ({
         ...prev,
         queuedPrompts: prev.queuedPrompts.filter((_, i) => i !== index),
@@ -393,7 +402,7 @@ export function useHarnessExecutor({
       const abortedMsgId = abortSessionRun(sid, 'steer');
       dispatchPromptForSession(sid, target, true, abortedMsgId);
     },
-    [abortSessionRun, activeSessionIdRef, dispatchPromptForSession, runtimeBySessionRef, updateRuntimeById]
+    [abortSessionRun, activeSessionIdRef, dispatchPromptForSession, getSessionById, runtimeBySessionRef, updateRuntimeById]
   );
 
   /** 提交 HITL 批量审批决策并恢复挂起的执行流 */

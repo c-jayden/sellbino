@@ -73,7 +73,7 @@ export async function dispatchHarnessPrompt({
     syncSessionIdToUrl(fresh.id);
   } else {
     const existing = getSession(sessionId);
-    if (!existing) return;
+    if (!existing || existing.pendingApprovalBatch) return;
     currentMessages = isSteer
       ? finalizeSteeredMessages(existing.messages, abortedAssistantMsgId)
       : existing.messages;
@@ -82,7 +82,6 @@ export async function dispatchHarnessPrompt({
 
   const unfinishedPrompts = isSteer ? collectUnfinishedUserPrompts(currentMessages) : [];
 
-  updateSessionById(sessionId, (s) => ({ ...s, pendingApprovalBatch: null }));
   let effectiveHistory = buildEffectiveLlmHistory(currentMessages);
 
   const modelForSession = resolveModelForSession(sessionId);

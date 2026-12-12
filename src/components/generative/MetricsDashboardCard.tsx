@@ -2,6 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Empty, EmptyDescription } from '@/components/ui/empty';
+import { Progress } from '@/components/ui/progress';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { formatAcos } from '@/lib/amazon/ad-metrics';
 
 export interface MetricsResult {
   adMetricsSynced?: boolean;
@@ -9,7 +17,8 @@ export interface MetricsResult {
   adsReportWindow?: string;
   summary: {
     skuCount: number;
-    totalSales30d: number;
+    coverageNotes?: string[];
+    totalSales30d: number | null;
     totalAdSpend30d: number | null;
     totalAdSales30d?: number | null;
     blendedAcos: number | null;
@@ -24,6 +33,7 @@ export interface MetricsResult {
     totalSales30d: number;
     adSales30d: number;
     adSpend30d: number;
+    hasAdMetrics?: boolean;
     acos: number | null;
     tacos: number | null;
     roas: number | null;
@@ -78,223 +88,163 @@ export function MetricsDashboardCard({
   const hiddenCount = Math.max(0, sortedItems.length - DEFAULT_VISIBLE_SKUS);
 
   return (
-    <div className="@container glass-card rounded-2xl p-4">
-      {/* 顶栏：标题 + 耗时 + 快捷筛选 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--sb-text)]">
-            店铺归因诊断大盘
-          </span>
-          {durationMs !== undefined && (
-            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
-              {durationMs}ms
-            </span>
-          )}
+    <Card className="@container">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <span>店铺归因诊断大盘</span>
+          {durationMs !== undefined && <Badge variant="secondary">{durationMs} ms</Badge>}
+        </CardTitle>
+        <ToggleGroup
+          variant="outline"
+          spacing={0}
+          size="sm"
+          aria-label="筛选 SKU"
+          value={[filter]}
+          onValueChange={([next]) => {
+            if (next === 'all' || next === 'issues' || next === 'healthy') {
+              setFilter(next);
+              setExpanded(false);
+            }
+          }}
+          className="tabular-nums"
+        >
+          <ToggleGroupItem value="all" className="min-h-11 @min-[480px]:min-h-8">全部 {counts.all}</ToggleGroupItem>
+          <ToggleGroupItem value="issues" className="min-h-11 @min-[480px]:min-h-8">异常 {counts.issues}</ToggleGroupItem>
+          <ToggleGroupItem value="healthy" className="min-h-11 @min-[480px]:min-h-8">健康 {counts.healthy}</ToggleGroupItem>
+        </ToggleGroup>
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        {Boolean(data.summary.coverageNotes?.length) && (
+          <Alert>
+            <AlertTriangle className="text-warning" />
+            <AlertDescription>{data.summary.coverageNotes?.join('，')}</AlertDescription>
+          </Alert>
+        )}
+
+        <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
+          <KpiBox
+            label="30 天总销售额"
+            value={data.summary.totalSales30d == null ? '—' : `$${data.summary.totalSales30d.toLocaleString()}`}
+          />
+          <KpiBox
+            label="30 天广告花费"
+            value={
+              data.summary.totalAdSpend30d !== null
+                ? `$${data.summary.totalAdSpend30d.toLocaleString()}`
+                : data.adsSyncStatus === 'syncing'
+                  ? '后台同步中...'
+                  : '未同步'
+            }
+            colorVar={
+              data.summary.totalAdSpend30d === null && data.adsSyncStatus === 'syncing'
+                ? 'var(--sb-accent)'
+                : undefined
+            }
+          />
+          <KpiBox
+            label="综合广告 ACOS"
+            value={formatAcos(data.summary.blendedAcos, data.summary.totalAdSpend30d, data.summary.totalAdSales30d)}
+            colorVar={
+              data.summary.totalAdSales30d === 0 && (data.summary.totalAdSpend30d ?? 0) > 0
+                ? 'var(--sb-danger)'
+                : undefined
+            }
+          />
+          <KpiBox
+            label="综合 TACOS"
+            value={data.summary.blendedTacos !== null ? `${data.summary.blendedTacos}%` : '—'}
+          />
         </div>
 
-        {/* 一键筛选：全部 / 异常 / 健康 */}
-        <div
-          style={{
-            background: 'var(--sb-pill-bg)',
-            border: '1px solid var(--sb-card-border)',
-          }}
-          className="inline-flex p-0.5 rounded-lg text-[11px] tabular-nums"
-        >
-          {(
-            [
-              { key: 'all', label: `全部 ${counts.all}` },
-              { key: 'issues', label: `异常 ${counts.issues}` },
-              { key: 'healthy', label: `健康 ${counts.healthy}` },
-            ] as const
-          ).map((tab) => {
-            const active = filter === tab.key;
+        {/* SKU 精简卡片列表 */}
+        <div className="flex flex-col gap-3">
+          {!visibleItems.length && (
+            <Empty className="p-3"><EmptyDescription>当前筛选下没有商品</EmptyDescription></Empty>
+          )}
+          {visibleItems.map((item) => {
+            const adSynced = item.hasAdMetrics ?? data.adMetricsSynced ?? (item.roas !== null);
+            const isZeroSalesAcos = adSynced && item.adSpend30d > 0 && item.adSales30d === 0;
+            const overTarget = isZeroSalesAcos || (item.acos !== null && item.acos > item.targetAcos);
+            const lowStock = item.daysOfSupply < 14;
+            const tightStock = !lowStock && item.daysOfSupply < 21;
+
             return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => {
-                  setFilter(tab.key);
-                  setExpanded(false);
-                }}
-                style={{
-                  background: active ? 'var(--sb-pill-active-bg)' : 'transparent',
-                  color:
-                    active && tab.key === 'issues' && counts.issues > 0
-                      ? 'var(--sb-danger)'
-                      : active
-                        ? 'var(--sb-text)'
-                        : 'var(--sb-text-muted)',
-                }}
-                className="px-2 py-0.5 rounded-md font-medium transition cursor-pointer"
-              >
-                {tab.label}
-              </button>
+              <div key={item.sku} className="border-t pt-3 flex flex-col gap-2.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 @min-[520px]:grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto]">
+                  <Badge variant="outline" className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]">{item.sku}</Badge>
+                  <span title={item.title} className="col-span-full row-start-2 truncate text-sm @min-[520px]:col-span-1 @min-[520px]:row-auto">
+                    {item.title}
+                  </span>
+                  <StatusBadge status={item.healthStatus} />
+                </div>
+
+                {/* 第二行：按容器宽度自适应 2 列 / 4 列，确保毛利率与 ROAS 在平板与窄栏下不截断 */}
+                <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-2 pt-0.5">
+                  <MetricCell
+                    label="30 天总销"
+                    value={`$${item.totalSales30d.toLocaleString()}`}
+                    sub={
+                      item.conversionRate !== undefined
+                        ? `转化率 ${item.conversionRate}%`
+                        : item.grossMarginRate !== null
+                          ? `毛利率 ${item.grossMarginRate}%`
+                          : undefined
+                    }
+                  />
+                  <MetricCell
+                    label="广告归因"
+                    value={item.roas !== null ? `$${item.adSales30d.toLocaleString()}` : '未同步'}
+                    sub={item.roas !== null ? `ROAS ${item.roas}x` : undefined}
+                  />
+                  <MetricCell
+                    label={`ACOS (目标 ≤${item.targetAcos}%)`}
+                    value={adSynced ? formatAcos(item.acos, item.adSpend30d, item.adSales30d) : '—'}
+                    valueColor={
+                      overTarget ? 'var(--sb-danger)' : item.acos !== null ? 'var(--sb-success)' : undefined
+                    }
+                    barPct={
+                      isZeroSalesAcos ? 100 : item.acos === null
+                        ? undefined
+                        : Math.min(100, (item.acos / Math.max(item.targetAcos * 2, 50)) * 100)
+                    }
+                    barColor={overTarget ? 'var(--sb-danger)' : 'var(--sb-success)'}
+                  />
+                  <MetricCell
+                    label="可售天数"
+                    value={item.daysOfSupply === 999 ? '暂无销量' : `${item.daysOfSupply} 天`}
+                    valueColor={
+                      lowStock
+                        ? 'var(--sb-danger)'
+                        : tightStock
+                          ? 'var(--sb-warn)'
+                          : 'var(--sb-text)'
+                    }
+                  />
+                </div>
+
+                {item.issues.length > 0 && (
+                  <Alert variant={item.healthStatus === 'critical' ? 'destructive' : 'default'}>
+                    <AlertTriangle />
+                    <AlertDescription>
+                      {item.issues.map((issue, idx) => <p key={idx}>{issue}</p>)}
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </div>
             );
           })}
         </div>
-      </div>
 
-      {/* 顶部 4 项核心 KPI（按容器实际宽度自适应，避免平板或右侧展开时挤压截断） */}
-      <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-2 mb-3">
-        <KpiBox label="30天总销售额" value={`$${data.summary.totalSales30d.toLocaleString()}`} />
-        <KpiBox
-          label="30天广告花费"
-          value={
-            data.summary.totalAdSpend30d !== null
-              ? `$${data.summary.totalAdSpend30d.toLocaleString()}`
-              : data.adsSyncStatus === 'syncing'
-                ? '后台同步中...'
-                : '未同步'
-          }
-          colorVar={
-            data.summary.totalAdSpend30d === null && data.adsSyncStatus === 'syncing'
-              ? 'var(--sb-accent)'
-              : undefined
-          }
-        />
-        <KpiBox
-          label="综合广告 ACOS"
-          value={data.summary.blendedAcos !== null ? `${data.summary.blendedAcos}%` : '—'}
-          colorVar="var(--sb-warn)"
-        />
-        <KpiBox
-          label="综合 TACOS"
-          value={data.summary.blendedTacos !== null ? `${data.summary.blendedTacos}%` : '—'}
-          colorVar="var(--sb-success)"
-        />
-      </div>
-
-      {/* SKU 精简卡片列表 */}
-      <div className="space-y-2">
-        {visibleItems.map((item) => {
-          const hasAcos = item.acos !== null;
-          const isZeroSalesAcos = hasAcos && item.acos! >= 999;
-          const overTarget = hasAcos && item.acos! > item.targetAcos;
-          const lowStock = item.daysOfSupply < 14;
-          const tightStock = !lowStock && item.daysOfSupply < 21;
-
-          return (
-            <div key={item.sku} className="rounded-xl glass-card px-3.5 py-3 flex flex-col gap-2.5">
-              {/* 第一行：移动端 SKU+状态放首行、标题单起一行防挤压；桌面端单行对齐 */}
-              <div className="space-y-1 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2.5">
-                <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 sm:flex-1">
-                  <span
-                    style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                    className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold"
-                  >
-                    {item.sku}
-                  </span>
-                  <span
-                    title={item.title}
-                    className="hidden sm:inline truncate text-xs text-[var(--sb-text)] font-medium"
-                  >
-                    {item.title}
-                  </span>
-                  <div className="sm:hidden">
-                    <StatusBadge status={item.healthStatus} />
-                  </div>
-                </div>
-                <div
-                  title={item.title}
-                  className="sm:hidden truncate text-[11px] text-[var(--sb-text-muted)]"
-                >
-                  {item.title}
-                </div>
-                <div className="hidden sm:block shrink-0">
-                  <StatusBadge status={item.healthStatus} />
-                </div>
-              </div>
-
-              {/* 第二行：按容器宽度自适应 2 列 / 4 列，确保毛利率与 ROAS 在平板与窄栏下不截断 */}
-              <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-2 pt-0.5">
-                <MetricCell
-                  label="30天总销"
-                  value={`$${item.totalSales30d.toLocaleString()}`}
-                  sub={
-                    item.conversionRate !== undefined
-                      ? `转化率 ${item.conversionRate}%`
-                      : item.grossMarginRate !== null
-                        ? `毛利率 ${item.grossMarginRate}%`
-                        : undefined
-                  }
-                />
-                <MetricCell
-                  label="广告归因"
-                  value={item.roas !== null ? `$${item.adSales30d.toLocaleString()}` : '未同步'}
-                  sub={item.roas !== null ? `ROAS ${item.roas}x` : undefined}
-                />
-                <MetricCell
-                  label={`ACOS (目标 ≤${item.targetAcos}%)`}
-                  value={!hasAcos ? '—' : isZeroSalesAcos ? '∞ (0单)' : `${item.acos}%`}
-                  valueColor={
-                    !hasAcos
-                      ? 'var(--sb-text-subtle)'
-                      : overTarget
-                        ? 'var(--sb-danger)'
-                        : 'var(--sb-success)'
-                  }
-                  barPct={
-                    !hasAcos
-                      ? 0
-                      : isZeroSalesAcos
-                        ? 100
-                        : Math.min(100, (item.acos! / Math.max(item.targetAcos * 2, 50)) * 100)
-                  }
-                  barColor={overTarget ? 'var(--sb-danger)' : 'var(--sb-success)'}
-                />
-                <MetricCell
-                  label="可售天数"
-                  value={item.daysOfSupply >= 999 ? '充足' : `${item.daysOfSupply} 天`}
-                  valueColor={
-                    lowStock
-                      ? 'var(--sb-danger)'
-                      : tightStock
-                        ? 'var(--sb-warn)'
-                        : 'var(--sb-text)'
-                  }
-                />
-              </div>
-
-              {/* 第三行：仅存在异常时显示紧凑告警标签 */}
-              {item.issues.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {item.issues.map((issue, idx) => (
-                    <span
-                      key={idx}
-                      style={{ background: 'var(--sb-danger-soft)', color: 'var(--sb-danger)' }}
-                      className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-md"
-                    >
-                      <AlertTriangle className="w-3 h-3 shrink-0" />
-                      {issue}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {hiddenCount > 0 && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="mt-2.5 w-full py-1.5 rounded-xl glass-card glass-card-interactive text-[11px] font-medium text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] inline-flex items-center justify-center gap-1 transition cursor-pointer"
-        >
-          {expanded ? (
-            <>
-              收起列表
-              <ChevronUp className="w-3.5 h-3.5" />
-            </>
-          ) : (
-            <>
-              展开全部 {sortedItems.length} 个 SKU（还有 {hiddenCount} 个）
-              <ChevronDown className="w-3.5 h-3.5" />
-            </>
-          )}
-        </button>
-      )}
-    </div>
+        {hiddenCount > 0 && (
+          <Button type="button" variant="outline" className="w-full min-h-11 sm:min-h-8"
+            aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? '收起列表' : `展开全部 ${sortedItems.length} 个 SKU（还有 ${hiddenCount} 个）`}
+            {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -315,27 +265,24 @@ function MetricCell({
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] text-[var(--sb-text-subtle)] truncate">{label}</div>
-      <div className="flex items-baseline gap-1.5 mt-0.5">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="flex flex-wrap items-baseline gap-x-1.5 mt-0.5">
         <span
           style={{ color: valueColor ?? 'var(--sb-text)' }}
-          className="text-xs font-semibold font-mono tabular-nums"
+          className="text-[13px] font-semibold font-mono tabular-nums [overflow-wrap:anywhere]"
         >
           {value}
         </span>
-        {sub && <span className="text-[11px] text-[var(--sb-text-muted)] truncate">{sub}</span>}
+        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
       </div>
       {barPct !== undefined && (
-        <div className="h-1 w-full rounded-full bg-[var(--sb-pill-bg)] overflow-hidden mt-1.5">
-          <div
-            className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            style={{
-              transform: `scaleX(${Math.max(0, Math.min(1, barPct / 100))})`,
-              background: barColor ?? 'var(--sb-accent)',
-              opacity: 0.9,
-            }}
-          />
-        </div>
+        <Progress
+          aria-label={label}
+          aria-valuetext={value}
+          value={Math.max(0, Math.min(100, barPct))}
+          className="mt-1.5"
+          style={{ '--primary': barColor ?? 'var(--sb-accent)' } as React.CSSProperties}
+        />
       )}
     </div>
   );
@@ -343,14 +290,11 @@ function MetricCell({
 
 function KpiBox({ label, value, colorVar }: { label: string; value: string; colorVar?: string }) {
   return (
-    <div
-      style={{ background: 'var(--sb-panel-bg)', border: '1px solid var(--sb-card-border)' }}
-      className="rounded-xl px-3 py-2.5"
-    >
-      <div className="text-[11px] text-[var(--sb-text-subtle)]">{label}</div>
+    <div className="min-w-0">
+      <div className="text-xs text-muted-foreground">{label}</div>
       <div
         style={{ color: colorVar ?? 'var(--sb-text)' }}
-        className="text-base font-semibold font-mono tabular-nums mt-0.5"
+        className="text-base font-semibold tabular-nums mt-1 [overflow-wrap:anywhere]"
       >
         {value}
       </div>
@@ -359,17 +303,7 @@ function KpiBox({ label, value, colorVar }: { label: string; value: string; colo
 }
 
 function StatusBadge({ status }: { status: 'healthy' | 'warning' | 'critical' }) {
-  const map = {
-    critical: { bg: 'var(--sb-danger-soft)', color: 'var(--sb-danger)', label: '高危异常' },
-    warning: { bg: 'var(--sb-warn-soft)', color: 'var(--sb-warn)', label: '需关注' },
-    healthy: { bg: 'var(--sb-success-soft)', color: 'var(--sb-success)', label: '健康' },
-  }[status];
-  return (
-    <span
-      style={{ background: map.bg, color: map.color }}
-      className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-medium"
-    >
-      {map.label}
-    </span>
-  );
+  if (status === 'critical') return <Badge variant="destructive">高危异常</Badge>;
+  if (status === 'warning') return <Badge variant="secondary" className="text-warning">需关注</Badge>;
+  return <Badge variant="secondary" className="text-success">健康</Badge>;
 }

@@ -1,13 +1,14 @@
+import { campaignBlockReason, MAX_CAMPAIGN_BID } from '../harness/campaign-diff';
 import type { AmazonSkuRecord, SkuStrategyProfile } from '../harness/store';
 import { type AdsReportMetrics30d, getAdsMetricsCacheEntry } from '../db/ads-metrics-db';
-import { getEffectiveAmazonSettings } from '../db/amazon-settings-db';
+import { amazonReportScope, getEffectiveAmazonSettings } from '../db/amazon-settings-db';
 import {
   type AdsSearchTermsReport30d,
   getAdsSearchTermsCacheEntry,
   getSpSalesTrafficCacheEntry,
 } from '../db/reports-cache-db';
 import { ensureUserSyncJob } from '../db/sync-jobs-db';
-import { fetchAdsCampaigns, fetchAdsProductAds, mutateAdsCampaign } from './ads-api';
+import { fetchAdsCampaignBaseline, fetchAdsCampaigns, fetchAdsProductAds, mutateAdsCampaign } from './ads-api';
 import { createCampaignNegativeKeywords } from './ads-negatives';
 import { getAmazonCacheMaps, triggerBackgroundAdsSync } from './ads-sync';
 import {
@@ -20,6 +21,8 @@ import {
 import type {
   AmazonConnector,
   AmazonLiveConfig,
+  CampaignBaseline,
+  CampaignChange,
   CampaignListItem,
   CampaignMutationResult,
   CompetitorItem,
@@ -28,6 +31,7 @@ import type {
   NegativeKeywordMatchType,
   NegativeKeywordMutationResult,
   ProductAdMapping,
+  SkuSnapshot,
 } from './types';
 
 const SKU_CACHE_TTL_MS = 60_000;
@@ -37,10 +41,12 @@ export class LiveAmazonConnector implements AmazonConnector {
   readonly mode = 'live' as const;
   private readonly userId: string;
   private readonly config: AmazonLiveConfig;
+  private readonly reportScope: string;
 
   constructor(userId: string, config: AmazonLiveConfig) {
     this.userId = userId;
     this.config = config;
+    this.reportScope = amazonReportScope(config);
   }
 
   async fetchStoreTotalSales30d(): Promise<number | null> {
@@ -57,18 +63,19 @@ export class LiveAmazonConnector implements AmazonConnector {
   async fetchSearchTerms30d(campaignFilter?: string): Promise<{
     status: 'ready' | 'syncing' | 'not_configured';
     report?: AdsSearchTermsReport30d;
+    isStale?: boolean;
   }> {
     if (!this.config.adsRefreshToken || !this.config.adsProfileId) {
       return { status: 'not_configured' };
     }
     await ensureUserSyncJob(this.userId, 'ads_search_terms_30d');
-    const entry = await getAdsSearchTermsCacheEntry(this.userId);
+    const entry = await getAdsSearchTermsCacheEntry(this.userId, this.reportScope);
     if (!entry) {
       return { status: 'syncing' };
     }
     const kw = campaignFilter?.trim().toLowerCase();
     if (!kw) {
-      return { status: 'ready', report: entry.data };
+      return { status: 'ready', report: entry.data, isStale: entry.isStale };
     }
     const match = (r: { campaignId: string; campaignName: string; searchTerm: string }) =>
       r.campaignId.toLowerCase().includes(kw) ||
@@ -77,6 +84,7 @@ export class LiveAmazonConnector implements AmazonConnector {
 
     return {
       status: 'ready',
+      isStale: entry.isStale,
       report: {
         ...entry.data,
         wastedTerms: entry.data.wastedTerms.filter(match),
@@ -95,13 +103,14 @@ export class LiveAmazonConnector implements AmazonConnector {
   private async getCachedOrTriggerAdsMetrics30d(): Promise<{
     status: 'ready' | 'syncing' | 'not_configured';
     report: AdsReportMetrics30d | null;
+    isStale?: boolean;
   }> {
-    const entry = await getAdsMetricsCacheEntry(this.userId);
+    const entry = await getAdsMetricsCacheEntry(this.userId, this.reportScope);
     if (entry) {
       if (entry.isStale) {
         await triggerBackgroundAdsSync(this.userId, this.config);
       }
-      return { status: 'ready', report: entry.metrics };
+      return { status: 'ready', report: entry.metrics, isStale: entry.isStale };
     }
     const status = await triggerBackgroundAdsSync(this.userId, this.config);
     return { status, report: null };
@@ -121,7 +130,7 @@ export class LiveAmazonConnector implements AmazonConnector {
         endDate: report.endDate,
       };
     }
-    return { status };
+    return { status, reportScope: this.reportScope };
   }
 
   async fetchCampaigns(onlyEnabled = true): Promise<CampaignListItem[]> {
@@ -136,11 +145,16 @@ export class LiveAmazonConnector implements AmazonConnector {
       fetchAdsCampaigns(this.config, ['ENABLED', 'PAUSED']),
       fetchAdsProductAds(this.config, campaignIds),
     ]);
-    const campNameMap = new Map(campaigns.map((c) => [c.campaignId, c.name]));
-    return productAds.map((p) => ({
-      ...p,
-      campaignName: campNameMap.get(p.campaignId) ?? p.campaignId,
-    }));
+    const byId = new Map(campaigns.map((c) => [c.campaignId, c]));
+    return productAds.map((p) => {
+      const campaign = byId.get(p.campaignId);
+      return {
+        ...p,
+        campaignName: campaign?.name ?? p.campaignId,
+        campaignStatus: campaign?.state === 'ENABLED' ? 'enabled' : campaign?.state === 'PAUSED' ? 'paused' : undefined,
+        dailyBudget: campaign && campaign.dailyBudget > 0 ? campaign.dailyBudget : undefined,
+      };
+    });
   }
 
   async searchCompetitors(keywords: string): Promise<CompetitorItem[]> {
@@ -148,214 +162,207 @@ export class LiveAmazonConnector implements AmazonConnector {
     return searchCompetitorCatalog(this.config, keywords);
   }
 
-  private async loadLiveSkuRecordsUncached(): Promise<AmazonSkuRecord[]> {
-    const [{ report: adsMetrics }, userSettings] = await Promise.all([
+  private async loadLiveSkuRecordsUncached(): Promise<SkuSnapshot> {
+    if (!this.config.spRefreshToken) {
+      return { records: [], inventoryNotes: ['库存未连接，无法检查 SKU'] };
+    }
+    await ensureUserSyncJob(this.userId, 'sp_sales_traffic_30d');
+    const [ads, userSettings, traffic, inventory, productAds] = await Promise.all([
       this.getCachedOrTriggerAdsMetrics30d(),
       getEffectiveAmazonSettings(this.userId, 'user'),
+      getSpSalesTrafficCacheEntry(this.userId, this.reportScope),
+      fetchSpFbaInventory(this.config),
+      // 商品映射只作查询参考。缺失或多对多时，不以名称或返回顺序推断归属。
+      this.fetchProductAds().catch(() => []),
     ]);
     const profileMap = new Map<string, SkuStrategyProfile>(
-      (userSettings.skuProfiles ?? []).map((p) => [p.sku.toLowerCase(), p])
+      userSettings.skuProfiles.map((p) => [p.sku.toLowerCase(), p])
     );
-
-    if (this.config.spRefreshToken) {
-      await ensureUserSyncJob(this.userId, 'sp_sales_traffic_30d');
+    const uniqueAds = new Map<string, ProductAdMapping | null>();
+    const owners = new Map<string, string>();
+    for (const ad of productAds) {
+      const prior = uniqueAds.get(ad.sku);
+      uniqueAds.set(ad.sku, prior === undefined || prior?.campaignId === ad.campaignId ? ad : null);
+      const owner = owners.get(ad.campaignId);
+      owners.set(ad.campaignId, owner === undefined || owner === ad.sku ? ad.sku : '');
     }
-    const spTrafficEntry = await getSpSalesTrafficCacheEntry(this.userId);
 
-    const [inventory, campaigns] = await Promise.all([
-      this.config.spRefreshToken ? fetchSpFbaInventory(this.config) : Promise.resolve([]),
-      this.config.adsRefreshToken
-        ? fetchAdsCampaigns(this.config, ['ENABLED', 'PAUSED'])
-        : Promise.resolve([]),
-    ]);
+    const inventoryNotes: string[] = [];
+    if (inventory.hasMore) inventoryNotes.push('库存仅覆盖第一页');
+    if (traffic?.isStale) inventoryNotes.push('销量报表已过期');
+    const { report: adsMetrics } = ads;
+    let adsNote = !adsMetrics
+      ? ads.status === 'syncing' ? '广告报表同步中' : '广告报表未连接'
+      : ads.isStale ? '广告报表已过期' : undefined;
 
-    const allActiveInventory = inventory
-      .filter((inv) => inv.fulfillableQuantity > 0 || inv.inboundQuantity > 0)
-      .sort(
-        (a, b) =>
-          b.fulfillableQuantity + b.inboundQuantity - (a.fulfillableQuantity + a.inboundQuantity)
-      );
-
-    const buildProfileFields = (sku: string) => {
+    // 报表初次同步前仍限制为 8 次实时销量查询，优先核对低库存，明确标注取样范围。
+    const stock = inventory.items;
+    const selected = traffic
+      ? stock
+      : stock.toSorted((a, b) => a.fulfillableQuantity - b.fulfillableQuantity).slice(0, 8);
+    const salesByAsin = new Map<string, { units30d: number; sales30d: number }>();
+    if (!traffic && stock.length) {
+      inventoryNotes.push(`销量报表待同步，已抽查 ${selected.length}/${stock.length} 个 SKU`);
+      const asins = [...new Set(selected.map((inv) => inv.asin))];
+      const sales = await Promise.all(asins.map((asin) => fetchSpAsinSales30d(this.config, asin)));
+      for (const row of sales) salesByAsin.set(row.asin, row);
+    }
+    const records: AmazonSkuRecord[] = [];
+    for (const inv of selected) {
+      const sku = inv.sellerSku;
+      const st = traffic?.data.byAsin[inv.asin];
+      const sales = st ?? salesByAsin.get(inv.asin);
+      const totalUnits30d = sales?.units30d ?? 0;
+      const totalSales30d = sales?.sales30d ?? 0;
+      // 广告按 SKU 汇总，不将整个 ASIN 的花费重复分摊到多个 SKU。
+      const adStat = adsMetrics?.bySku[sku];
+      const ambiguousAd = !adStat && Boolean(adsMetrics?.byAsin[inv.asin]?.spend);
+      if (ambiguousAd) adsNote ??= '部分 ASIN 的广告花费无法归到具体 SKU';
+      if (!inv.fulfillableQuantity && !inv.inboundQuantity && !totalUnits30d && !adStat?.spend) {
+        continue;
+      }
       const prof = profileMap.get(sku.toLowerCase());
       const unitCost = prof?.unitCost ?? 0;
       const fbaFee = prof?.fbaFee ?? 0;
-      return {
+      const mapping = uniqueAds.get(sku);
+      const campaign = mapping && owners.get(mapping.campaignId) === sku &&
+        (mapping.asin === 'UNKNOWN' || mapping.asin === inv.asin) && sku !== 'UNKNOWN'
+        ? mapping : null;
+      records.push({
+        sku,
+        asin: inv.asin,
+        title: inv.productName,
+        category: 'Amazon Live',
+        price: totalUnits30d > 0 ? Number((totalSales30d / totalUnits30d).toFixed(2)) : 0,
         unitCost,
         fbaFee,
         inboundShippingCost: prof?.inboundShippingCost ?? 0,
         referralFeeRate: prof?.referralFeeRate ?? 0.15,
         refundRate: prof?.refundRate ?? 0.03,
-        lifecycleStage: prof?.lifecycleStage ?? ('mature' as const),
+        lifecycleStage: prof?.lifecycleStage ?? 'mature',
         targetAcos: prof?.targetAcos ?? 25,
-        hasCostData: Boolean(prof && (unitCost > 0 || fbaFee > 0)),
-      };
-    };
-
-    if (spTrafficEntry) {
-      const byAsin = spTrafficEntry.data.byAsin;
-      return allActiveInventory.map((inv, idx) => {
-        const matchedCamp =
-          campaigns.find((c) => c.name.toLowerCase().includes(inv.sellerSku.toLowerCase())) ??
-          campaigns[idx];
-        const st = byAsin[inv.asin];
-        const totalUnits30d = st?.units30d ?? 0;
-        const totalSales30d = st?.sales30d ?? 0;
-        const estPrice = totalUnits30d > 0 ? Number((totalSales30d / totalUnits30d).toFixed(2)) : 0;
-        const adStat = adsMetrics?.bySku[inv.sellerSku] ?? adsMetrics?.byAsin[inv.asin];
-        const pf = buildProfileFields(inv.sellerSku);
-
-        return {
-          sku: inv.sellerSku,
-          asin: inv.asin,
-          title: inv.productName,
-          category: 'Amazon Live',
-          price: estPrice,
-          unitCost: pf.unitCost,
-          fbaFee: pf.fbaFee,
-          inboundShippingCost: pf.inboundShippingCost,
-          referralFeeRate: pf.referralFeeRate,
-          refundRate: pf.refundRate,
-          lifecycleStage: pf.lifecycleStage,
-          totalUnits30d,
-          totalSales30d,
-          adSales30d: adStat?.sales ?? 0,
-          adSpend30d: adStat?.spend ?? 0,
-          adClicks30d: adStat?.clicks,
-          adImpressions30d: adStat?.impressions,
-          adSpend7d: adStat?.spend7d,
-          adSales7d: adStat?.sales7d,
-          hasCostData: pf.hasCostData,
-          hasAdMetrics: Boolean(adsMetrics),
-          sessions30d: st?.sessions30d,
-          conversionRate: st?.conversionRate,
-          fbaStock: inv.fulfillableQuantity,
-          inboundStock: inv.inboundQuantity,
-          campaignId: matchedCamp?.campaignId ?? `UNLINKED-${idx + 1}`,
-          campaignName: matchedCamp?.name ?? '未匹配广告活动',
-          campaignStatus: matchedCamp?.state === 'PAUSED' ? 'paused' : 'enabled',
-          currentBid: 1.0,
-          dailyBudget: matchedCamp?.dailyBudget ?? 0,
-          targetAcos: pf.targetAcos,
-        };
-      });
-    }
-
-    // 首次冷启动兜底（定时报表尚未完成前，先快速拉取前 8 个活跃 SKU 的实时销量）
-    const activeInventory = allActiveInventory.slice(0, 8);
-    const salesList = await Promise.all(
-      activeInventory.map((inv) => fetchSpAsinSales30d(this.config, inv.asin))
-    );
-    const salesMap = new Map(salesList.map((s) => [s.asin, s]));
-
-    return activeInventory.map((inv, idx) => {
-      const matchedCamp =
-        campaigns.find((c) => c.name.toLowerCase().includes(inv.sellerSku.toLowerCase())) ??
-        campaigns[idx];
-      const sales = salesMap.get(inv.asin);
-      const totalUnits30d = sales?.units30d ?? 0;
-      const totalSales30d = sales?.sales30d ?? 0;
-      const estPrice = totalUnits30d > 0 ? Number((totalSales30d / totalUnits30d).toFixed(2)) : 0;
-      const adStat = adsMetrics?.bySku[inv.sellerSku] ?? adsMetrics?.byAsin[inv.asin];
-      const pf = buildProfileFields(inv.sellerSku);
-
-      return {
-        sku: inv.sellerSku,
-        asin: inv.asin,
-        title: inv.productName,
-        category: 'Amazon Live',
-        price: estPrice,
-        unitCost: pf.unitCost,
-        fbaFee: pf.fbaFee,
-        inboundShippingCost: pf.inboundShippingCost,
-        referralFeeRate: pf.referralFeeRate,
-        refundRate: pf.refundRate,
-        lifecycleStage: pf.lifecycleStage,
+        hasCostData: unitCost > 0 || fbaFee > 0,
         totalUnits30d,
         totalSales30d,
+        sessions30d: st?.sessions30d,
+        conversionRate: st?.conversionRate,
         adSales30d: adStat?.sales ?? 0,
         adSpend30d: adStat?.spend ?? 0,
         adClicks30d: adStat?.clicks,
         adImpressions30d: adStat?.impressions,
         adSpend7d: adStat?.spend7d,
         adSales7d: adStat?.sales7d,
-        hasCostData: pf.hasCostData,
-        hasAdMetrics: Boolean(adsMetrics),
+        hasAdMetrics: Boolean(adsMetrics) && !ambiguousAd,
         fbaStock: inv.fulfillableQuantity,
         inboundStock: inv.inboundQuantity,
-        campaignId: matchedCamp?.campaignId ?? `UNLINKED-${idx + 1}`,
-        campaignName: matchedCamp?.name ?? '未匹配广告活动',
-        campaignStatus: matchedCamp?.state === 'PAUSED' ? 'paused' : 'enabled',
-        currentBid: 1.0,
-        dailyBudget: matchedCamp?.dailyBudget ?? 0,
-        targetAcos: pf.targetAcos,
-      };
-    });
+        campaignId: campaign?.campaignId ?? '',
+        campaignName: campaign?.campaignName ?? '',
+        campaignStatus: campaign?.campaignStatus,
+        dailyBudget: campaign?.dailyBudget,
+      });
+    }
+
+    if (!records.length) inventoryNotes.push('没有可核对的库存与销量记录');
+    return { records, inventoryNotes, adsNote };
   }
 
-  /** 带 60 秒 TTL 缓存 + 并发 Promise 复用的 SKU 拉取（按 userId 隔离） */
   async fetchSkuRecords(skuFilter?: string): Promise<AmazonSkuRecord[]> {
+    return (await this.fetchSkuSnapshot(skuFilter)).records;
+  }
+
+  /** 数据与覆盖说明同时缓存，避免复用子集时误报全店健康。 */
+  async fetchSkuSnapshot(skuFilter?: string): Promise<SkuSnapshot> {
     const { cacheMap, inFlightMap } = getAmazonCacheMaps();
-    const cached = cacheMap.get(this.userId);
-    let records: AmazonSkuRecord[];
+    const key = `${this.userId}:${this.reportScope}`;
+    const cached = cacheMap.get(key);
+    let snapshot: SkuSnapshot;
 
     if (cached && cached.expiresAt > Date.now()) {
-      records = cached.data;
+      snapshot = cached.data;
     } else {
-      let inFlight = inFlightMap.get(this.userId);
+      let inFlight = inFlightMap.get(key);
       if (!inFlight) {
         inFlight = this.loadLiveSkuRecordsUncached().finally(() => {
-          inFlightMap.delete(this.userId);
+          inFlightMap.delete(key);
         });
-        inFlightMap.set(this.userId, inFlight);
+        inFlightMap.set(key, inFlight);
       }
-      records = await inFlight;
-      cacheMap.set(this.userId, {
-        data: records,
+      snapshot = await inFlight;
+      cacheMap.set(key, {
+        data: snapshot,
         expiresAt: Date.now() + SKU_CACHE_TTL_MS,
       });
     }
 
-    if (!skuFilter) return records;
+    if (!skuFilter) return snapshot;
     const kw = skuFilter.toLowerCase();
-    return records.filter(
+    const records = snapshot.records.filter(
       (r) =>
         r.sku.toLowerCase().includes(kw) ||
         r.title.toLowerCase().includes(kw) ||
+        r.asin.toLowerCase().includes(kw) ||
         r.campaignId.toLowerCase().includes(kw)
     );
+    return { ...snapshot, records };
   }
 
-  async mutateCampaign(params: {
-    action: 'adjust_budget_bid' | 'pause' | 'enable';
-    campaignId: string;
-    newBid?: number;
-    newDailyBudget?: number;
-  }): Promise<CampaignMutationResult> {
-    if (params.newBid !== undefined && params.newBid > 10) {
-      throw new Error(`安全护栏拒绝：目标 CPC $${params.newBid} 超过安全上限 $10.00`);
+  async fetchCampaignBaseline(params: CampaignChange) {
+    return fetchAdsCampaignBaseline(this.config, params);
+  }
+
+  async mutateCampaign(params: CampaignChange, baseline?: CampaignBaseline): Promise<CampaignMutationResult> {
+    if (params.newBid !== undefined && params.newBid > MAX_CAMPAIGN_BID) {
+      throw new Error(`目标 CPC 超过上限 $${MAX_CAMPAIGN_BID.toFixed(2)}`);
     }
-
-    const nextState =
-      params.action === 'pause' ? 'PAUSED' : params.action === 'enable' ? 'ENABLED' : undefined;
-
-    const res = await mutateAdsCampaign(this.config, {
+    const common = {
+      action: params.action,
       campaignId: params.campaignId,
-      state: nextState,
-      dailyBudget: params.newDailyBudget,
-      newBid: params.newBid,
+      campaignName: baseline?.name || params.campaignId,
+      sku: '',
+      connectorMode: this.mode,
+    };
+    const skipped = (note: string): CampaignMutationResult => ({
+      ...common,
+      before: { status: baseline?.state.toLowerCase() ?? 'unknown' },
+      after: {},
+      dryRun: this.config.dryRun !== false,
+      applied: false,
+      status: 'NO_CHANGES_APPLIED',
+      note,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (!baseline) return skipped('缺少已核对的活动原值，未执行。请重新发起审批。');
+    const reason = campaignBlockReason(params, baseline);
+    if (reason) return skipped(reason);
+    const adGroupIds = baseline.adGroups?.map((g) => g.adGroupId);
+    const oldBid = baseline.adGroups?.[0]?.defaultBid;
+    if (this.config.dryRun === false) {
+      const current = await this.fetchCampaignBaseline(params).catch(() => null);
+      if (!current || current.state !== baseline.state ||
+          (params.newDailyBudget !== undefined && current.dailyBudget !== baseline.dailyBudget) ||
+          (params.newBid !== undefined && JSON.stringify(current.adGroups) !== JSON.stringify(baseline.adGroups))) {
+        return skipped('原值或广告组清单已变化，或暂时无法核对。未执行，请重新发起审批。');
+      }
+    }
+    const state = params.action === 'pause' ? 'PAUSED' : params.action === 'enable' ? 'ENABLED' : undefined;
+    const newBid = params.newBid === oldBid ? undefined : params.newBid;
+    const dailyBudget = params.newDailyBudget === baseline.dailyBudget ? undefined : params.newDailyBudget;
+    const res = await mutateAdsCampaign(this.config, {
+      campaignId: params.campaignId, state, dailyBudget, newBid, verifiedAdGroupIds: adGroupIds,
     });
 
     return {
-      action: params.action,
-      campaignId: params.campaignId,
-      campaignName: params.campaignId,
-      sku: '',
-      before: { bid: 0, dailyBudget: 0, status: params.action === 'enable' ? 'paused' : 'enabled' },
+      ...common,
+      before: {
+        status: baseline.state.toLowerCase(),
+        ...(newBid !== undefined ? { bid: oldBid, adGroupIds } : {}),
+        ...(dailyBudget !== undefined ? { dailyBudget: baseline.dailyBudget } : {}),
+      },
       after: {
-        bid: params.newBid ?? 0,
-        dailyBudget: params.newDailyBudget ?? 0,
-        status: nextState ? nextState.toLowerCase() : 'enabled',
+        bid: res.dryRun || res.updatedAdGroupCount > 0 ? newBid : undefined,
+        dailyBudget: res.dryRun || res.campaignApplied ? dailyBudget : undefined,
+        status: res.dryRun || res.campaignApplied ? state?.toLowerCase() : undefined,
       },
       dryRun: res.dryRun,
       applied: res.applied,
@@ -365,8 +372,8 @@ export class LiveAmazonConnector implements AmazonConnector {
       failedTargetCount: res.failedTargetCount,
       updatedAdGroupCount: res.updatedAdGroupCount,
       failedTargets: res.failedTargets.length > 0 ? res.failedTargets : undefined,
+      unverifiedTargetIds: res.unverifiedTargetIds,
       note: res.note,
-      connectorMode: 'live',
       updatedAt: new Date().toISOString(),
     };
   }
@@ -381,7 +388,7 @@ export class LiveAmazonConnector implements AmazonConnector {
     // 解析已核实的 SKU -> ASIN 映射，供归因效果复盘按 ASIN 匹配 SP-API 销售流量报表
     let resolvedAsin: string | undefined;
     try {
-      const adsEntry = await getAdsMetricsCacheEntry(this.userId);
+      const adsEntry = await getAdsMetricsCacheEntry(this.userId, this.reportScope);
       const map = adsEntry?.metrics.skuToAsin;
       if (map) {
         resolvedAsin =
@@ -447,6 +454,7 @@ export class LiveAmazonConnector implements AmazonConnector {
       succeededTargetCount: res.succeededTargetCount,
       failedTargetCount: res.failedTargetCount,
       failedTargets: res.failedTargets.length > 0 ? res.failedTargets : undefined,
+      unverifiedTargetIds: res.unverifiedTargetIds,
       note: res.note,
       connectorMode: 'live',
       updatedAt: new Date().toISOString(),

@@ -27,7 +27,7 @@ export interface HarnessStreamRequestContext {
   markUnreadIfBackground: () => void;
   saveCheckpoint: (label: string) => void;
   onArtifactReady?: () => void;
-  onAdsSyncStarted: (sessionId: string) => void;
+  onAdsSyncStarted: (sessionId: string, reportScope: string) => void;
 }
 
 /**

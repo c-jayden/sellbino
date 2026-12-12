@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -21,7 +22,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased sellbino-ambient selection:bg-[#3B66D4]/20">
-        {children}
+        <TooltipProvider delay={350}>{children}</TooltipProvider>
       </body>
     </html>
   );

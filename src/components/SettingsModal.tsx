@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { BarChart3, Cpu, KeyRound, Radar, SlidersHorizontal, X } from 'lucide-react';
+import React, { useState, useSyncExternalStore } from 'react';
+import { BarChart3, Cpu, KeyRound, Radar, SlidersHorizontal } from 'lucide-react';
 import {
   ModelProfile,
   ModelRegistrySavePayload,
@@ -14,7 +13,22 @@ import { ModelListView } from './settings/ModelListView';
 import { PatrolSettingsTab } from './settings/PatrolSettingsTab';
 import { StrategySettingsTab } from './settings/StrategySettingsTab';
 import { UsageOverviewTab } from './settings/UsageOverviewTab';
-import { Tooltip } from './Tooltip';
+import { Badge } from './ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+
+const sections = [
+  { id: 'model', label: '模型配置', description: 'AI 模型与安全护栏', icon: Cpu },
+  { id: 'amazon', label: '亚马逊', description: 'SP-API 与广告授权', icon: KeyRound },
+  { id: 'patrol', label: '主动巡检', description: '异常规则与群推送', icon: Radar },
+  { id: 'usage', label: '使用概览', description: '本地活跃与能力统计', icon: BarChart3 },
+] as const;
+
+function subscribeWideLayout(notify: () => void) {
+  const media = window.matchMedia('(min-width: 768px)');
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -36,7 +50,12 @@ export function SettingsModal({
   onOpenPatrolSession,
   onClose,
 }: SettingsModalProps) {
-  const [navSection, setNavSection] = useState<'model' | 'amazon' | 'patrol' | 'usage'>('model');
+  const [navSection, setNavSection] = useState<(typeof sections)[number]['id']>('model');
+  const wide = useSyncExternalStore(
+    subscribeWideLayout,
+    () => window.matchMedia('(min-width: 768px)').matches,
+    () => false
+  );
   const [modelsState, setModelsState] = useState<ModelRegistryState>(registry);
   const [editor, setEditor] = useState<ModelEditorState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,33 +77,6 @@ export function SettingsModal({
   } else if (!open && syncedState.open) {
     setSyncedState({ open: false, registry });
   }
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (e.isComposing || e.keyCode === 229) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (editor) {
-        setEditor(null);
-      } else {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, editor, onClose]);
-
-  if (!open || typeof document === 'undefined') return null;
 
   const toSavePayload = (
     state: ModelRegistryState,
@@ -204,172 +196,91 @@ export function SettingsModal({
     }
   };
 
-  return createPortal(
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/45 backdrop-blur-[6px]"
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (details.reason === 'escape-key' && editor) {
+          details.cancel();
+          setEditor(null);
+          setStatusMsg(null);
+          return;
+        }
+        onClose();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="sb-modal-surface w-full sm:w-[92vw] max-w-[1160px] h-[94dvh] sm:h-[84vh] md:min-h-[600px] sm:max-h-[860px] rounded-2xl overflow-hidden flex flex-col animate-sb-enter"
-      >
-        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--sb-text-muted)]" strokeWidth={1.75} />
-            <h3 className="text-[15px] font-semibold text-[var(--sb-text)]">
-              {isOwner ? '系统设置' : '运营策略设置'}
-            </h3>
-          </div>
-          <Tooltip content="关闭">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭"
-              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)] transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </Tooltip>
-        </div>
-
+      <DialogContent className="flex h-[94dvh] max-h-[860px] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[86dvh] sm:max-w-[min(94vw,1160px)]">
+        <DialogHeader className="shrink-0 border-b px-4 py-4 sm:px-6">
+          <DialogTitle className="flex items-center gap-2">
+            <SlidersHorizontal className="size-4 text-muted-foreground" />
+            {isOwner ? '系统设置' : '运营策略设置'}
+          </DialogTitle>
+        </DialogHeader>
         {!isOwner ? (
-          <div className="flex-1 min-w-0 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <StrategySettingsTab />
           </div>
         ) : (
-        <div className="flex-1 flex flex-col md:flex-row min-h-0">
-          <nav
-            className="w-full md:w-56 lg:w-60 shrink-0 p-2 sm:p-3 md:p-4 grid grid-cols-4 md:flex md:flex-col gap-1 md:gap-1.5 md:overflow-y-auto hairline-b md:border-b-0 md:border-r md:border-[var(--sb-divider)]"
+          <Tabs
+            value={navSection}
+            orientation={wide ? 'vertical' : 'horizontal'}
+            onValueChange={(value) => {
+              const section = sections.find(({ id }) => id === value);
+              if (!section) return;
+              setNavSection(section.id);
+              setEditor(null);
+              setStatusMsg(null);
+            }}
+            className="min-h-0 flex-1 gap-0"
           >
-            <button
-              type="button"
-              onClick={() => {
-                setNavSection('model');
-                setStatusMsg(null);
-              }}
-              style={navSection === 'model' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }}
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-between gap-1 md:gap-2 cursor-pointer ${
-                navSection === 'model'
-                  ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
-              }`}
-            >
-              <div className="flex flex-col md:flex-row items-center md:items-start gap-1 md:gap-2.5 min-w-0">
-                <Cpu
-                  className={`w-4 h-4 shrink-0 md:mt-0.5 ${
-                    navSection === 'model' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
-                  }`}
-                  strokeWidth={1.75}
-                />
-                <div className="min-w-0">
-                  <div className="text-[11px] md:text-[13px] font-medium truncate">模型配置</div>
-                  <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-                    AI 模型与安全护栏
-                  </div>
-                </div>
-              </div>
-              <span className="hidden md:inline-block text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0 md:mt-0.5">
-                {modelsState.models.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setNavSection('amazon');
-                setEditor(null);
-                setStatusMsg(null);
-              }}
-              style={
-                navSection === 'amazon' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
-              }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
-                navSection === 'amazon'
-                  ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
-              }`}
-            >
-              <KeyRound
-                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
-                  navSection === 'amazon' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-medium truncate">亚马逊</div>
-                <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-                  SP-API 与广告授权
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setNavSection('patrol');
-                setEditor(null);
-                setStatusMsg(null);
-              }}
-              style={
-                navSection === 'patrol' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
-              }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
-                navSection === 'patrol'
-                  ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
-              }`}
-            >
-              <Radar
-                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
-                  navSection === 'patrol' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-medium truncate">主动巡检</div>
-                <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-                  异常规则与群推送
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setNavSection('usage');
-                setEditor(null);
-                setStatusMsg(null);
-              }}
-              style={
-                navSection === 'usage' ? { background: 'var(--sb-card-bg)', border: '1px solid var(--sb-card-border)' } : { border: '1px solid transparent' }
-              }
-              className={`md:w-full text-center md:text-left px-1.5 md:px-3.5 py-2 md:py-2.5 rounded-xl transition-colors flex flex-col md:flex-row items-center md:items-start justify-center md:justify-start gap-1 md:gap-2.5 cursor-pointer ${
-                navSection === 'usage'
-                  ? 'text-[var(--sb-text)]'
-                  : 'text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-pill-bg)]'
-              }`}
-            >
-              <BarChart3
-                className={`w-4 h-4 shrink-0 md:mt-0.5 ${
-                  navSection === 'usage' ? 'text-[var(--sb-text)]' : 'text-[var(--sb-text-subtle)]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <div className="min-w-0">
-                <div className="text-[11px] md:text-[13px] font-medium truncate">使用概览</div>
-                <div className="hidden md:block text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-                  本地活跃与能力统计
-                </div>
-              </div>
-            </button>
-          </nav>
-
-          {navSection === 'amazon' ? (
-            <div className="flex-1 min-w-0 overflow-y-auto">
-              <AmazonSettingsTab />
+            <div className="shrink-0 border-b p-2 md:w-52 md:overflow-y-auto md:border-r md:border-b-0 lg:w-60">
+              <TabsList aria-label="设置分类" className="min-h-14 w-full gap-1 md:items-stretch">
+                {sections.map(({ id, icon: Icon, label, description }) => (
+                  <TabsTrigger key={id} value={id} className="h-auto min-w-0 flex-col gap-1 px-1 py-1.5 md:flex-row md:gap-2 md:px-3 md:py-3">
+                    <Icon data-icon="inline-start" />
+                    <span className="flex min-w-0 flex-col gap-1 md:text-left">
+                      <span>{label}</span>
+                      <span className="hidden truncate text-xs font-normal text-muted-foreground md:block">{description}</span>
+                    </span>
+                    {id === 'model' && (
+                      <Badge variant="outline" className="ml-auto hidden tabular-nums md:inline-flex">{modelsState.models.length}</Badge>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
             </div>
-          ) : navSection === 'patrol' ? (
-            <div className="flex-1 min-w-0 overflow-y-auto">
+            <TabsContent value="model" className="flex min-h-0 min-w-0 flex-col">
+              {editor ? (
+                <ModelEditorForm
+                  editor={editor}
+                  saving={saving}
+                  statusMsg={statusMsg}
+                  onChangeEditor={setEditor}
+                  onBack={() => {
+                    setEditor(null);
+                    setStatusMsg(null);
+                  }}
+                  onSubmit={handleSaveEditor}
+                />
+              ) : (
+                <ModelListView
+                  modelsState={modelsState}
+                  busyModelId={busyModelId}
+                  confirmDeleteId={confirmDeleteId}
+                  statusMsg={statusMsg}
+                  onCreateModel={openCreateEditor}
+                  onEditModel={openEditEditor}
+                  onRequestDelete={setConfirmDeleteId}
+                  onCancelDelete={() => setConfirmDeleteId(null)}
+                  onConfirmDelete={(m) => void handleDeleteModel(m)}
+                />
+              )}
+            </TabsContent>
+            <TabsContent value="amazon" className="min-h-0 min-w-0 overflow-y-auto">
+              <AmazonSettingsTab />
+            </TabsContent>
+            <TabsContent value="patrol" className="min-h-0 min-w-0 overflow-y-auto">
               <PatrolSettingsTab
                 models={modelsState.models}
                 onOpenPatrolSession={(sid) => {
@@ -377,38 +288,13 @@ export function SettingsModal({
                   onClose();
                 }}
               />
-            </div>
-          ) : navSection === 'usage' ? (
-            <UsageOverviewTab />
-          ) : editor ? (
-            <ModelEditorForm
-              editor={editor}
-              saving={saving}
-              statusMsg={statusMsg}
-              onChangeEditor={setEditor}
-              onBack={() => {
-                setEditor(null);
-                setStatusMsg(null);
-              }}
-              onSubmit={handleSaveEditor}
-            />
-          ) : (
-            <ModelListView
-              modelsState={modelsState}
-              busyModelId={busyModelId}
-              confirmDeleteId={confirmDeleteId}
-              statusMsg={statusMsg}
-              onCreateModel={openCreateEditor}
-              onEditModel={openEditEditor}
-              onRequestDelete={setConfirmDeleteId}
-              onCancelDelete={() => setConfirmDeleteId(null)}
-              onConfirmDelete={(m) => void handleDeleteModel(m)}
-            />
-          )}
-        </div>
+            </TabsContent>
+            <TabsContent value="usage" className="flex min-h-0 min-w-0 flex-col">
+              <UsageOverviewTab />
+            </TabsContent>
+          </Tabs>
         )}
-      </div>
-    </div>,
-    document.body
+      </DialogContent>
+    </Dialog>
   );
 }

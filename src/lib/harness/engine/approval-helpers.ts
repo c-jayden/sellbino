@@ -4,7 +4,6 @@ import {
   extractApprovalTargetKey,
 } from '@/lib/db/approval-executions-db';
 import {
-  classifyToolExecutionResult,
   type ExecutionClassification,
 } from '@/lib/outcomes/outcome-evaluator';
 import type { HarnessGuardrails } from '../guardrails';
@@ -27,10 +26,11 @@ export function buildValidatedExecutionArgs(
 
   if (serverItem.toolName === 'mutate_ad_campaign') {
     if (baseArgs.action === 'adjust_budget_bid') {
-      if (typeof modifiedArgs.newBid === 'number' && Number.isFinite(modifiedArgs.newBid)) {
+      if (baseArgs.newBid !== undefined && typeof modifiedArgs.newBid === 'number' && Number.isFinite(modifiedArgs.newBid)) {
         baseArgs.newBid = modifiedArgs.newBid;
       }
       if (
+        baseArgs.newDailyBudget !== undefined &&
         typeof modifiedArgs.newDailyBudget === 'number' &&
         Number.isFinite(modifiedArgs.newDailyBudget)
       ) {
@@ -118,11 +118,14 @@ export function formatExistingExecutionLine(rec: ApprovalExecutionRecord): strin
   if (rec.executionMode === 'dry_run') {
     return `- 🧪 **已批准，仅演练（未写入亚马逊）** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，此前已完成）`;
   }
-  if (rec.executionMode === 'not_applied') {
-    return `- ⏭️ **已批准，未执行** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，状态：\`${rec.executionStatus}\`，此前未发出写请求）`;
-  }
-  if (rec.executionMode === 'unverified') {
-    return `- ❓ **已批准，状态待确认** \`${rec.toolName}\`（对象：\`${rec.targetKey}\`，此前回执缺少明确提交凭据）`;
+  if (rec.executionMode === 'not_applied' || rec.executionMode === 'unverified' ||
+      rec.executionStatus === 'PARTIALLY_APPLIED') {
+    const note = (rec.result as { note?: string } | null)?.note;
+    const state = rec.executionMode === 'unverified' ? '状态待核实'
+      : rec.executionStatus === 'PARTIALLY_APPLIED' ? '部分提交'
+      : rec.executionStatus === 'FAILED_UPSTREAM' || rec.executionStatus === 'REJECTED_BY_SP_API'
+        ? '上游拒绝' : '未执行';
+    return `- **${state}** · ${rec.targetKey}${note ? `（${note}）` : ''}`;
   }
   if (rec.executionStatus === 'FAILED') {
     return `- ⚠️ **此前执行失败** \`${rec.toolName}\`（${rec.errorMessage || '请重新发起诊断提案'}）`;
@@ -143,14 +146,14 @@ export function buildExecutionNoticeForLlm(classification: ExecutionClassificati
   }
   if (classification.isApplied) {
     if (classification.executionStatus === 'PARTIALLY_APPLIED') {
-      return '【部分提交 PARTIALLY_APPLIED】本次仅部分目标成功提交、仍有失败或跳过项，汇报时必须明确区分成功与失败目标，严禁说成全部成功。';
+      return '【部分提交 PARTIALLY_APPLIED】请按目标分别说明已提交、失败、跳过和待核实的项目，不得将未知结果视为成功或失败，不要重试整批。';
     }
     if (classification.executionStatus === 'ACCEPTED_BY_SP_API') {
       return '【SP-API 已受理 ACCEPTED_BY_SP_API】亚马逊已异步受理该 Listing 变更（尚未保证前台即时生效），系统已登记基线并在后窗自动观察。';
     }
     return `【已实际提交 ${classification.executionStatus}】本次变更已真实提交至亚马逊，系统已记录同对象基线并在归因窗口结束后自动记录后窗观察。`;
   }
-  return `【状态待确认 ${classification.executionStatus}】本次回执缺少明确的线上提交凭据，汇报时必须标注状态待确认，严禁声称已生效。`;
+  return `【状态待确认 ${classification.executionStatus}】本次回执缺少明确的线上提交凭据，汇报时必须标注状态待确认。核实前不要判断成败或重复提交。`;
 }
 
 /** Demo 演练模式专属审批路径（服务端强制锁定 MockAmazonConnector，绝对不可能触碰真实店铺） */
@@ -173,12 +176,17 @@ export async function handleDemoApprovalBatch(
     const summaryLines: string[] = [];
     for (const decision of decisions) {
       const toolDef = TOOL_REGISTRY[decision.toolName];
+      const args = decision.modifiedArgs ?? {};
+      const subject = String(args.campaignId ?? args.sku ?? '变更');
+      const label = decision.toolName === 'propose_listing_update' ? '更新 Listing'
+        : decision.toolName === 'add_negative_keywords' ? '添加否定词'
+        : args.action === 'pause' ? '暂停广告'
+        : args.action === 'enable' ? '恢复投放' : '调整广告出价与预算';
       if (!decision.approved) {
-        summaryLines.push(`- ⛔ **已拒绝** \`${decision.toolName}\`（未做任何修改）`);
+        summaryLines.push(`- **已拒绝** · ${label}（${subject}）`);
         continue;
       }
 
-      const args = decision.modifiedArgs ?? {};
       const call: ToolCallRecord = {
         callId: decision.callId,
         toolName: decision.toolName,
@@ -192,7 +200,6 @@ export async function handleDemoApprovalBatch(
       await sleep(220);
 
       const { result, durationMs, uiComponent } = await executeToolViaGateway(decision.toolName, args);
-      const classification = classifyToolExecutionResult(decision.toolName, result);
       const total = guardrails.recordTokens(160);
       emit({ type: 'token_usage', tokens: 160, totalTokens: total });
       emit({
@@ -204,16 +211,13 @@ export async function handleDemoApprovalBatch(
         uiComponent,
       });
 
-      summaryLines.push(
-        `- 🧪 **${classification.summaryPrefix}** \`${decision.toolName}\`（入参：\`${JSON.stringify(args)}\`）`
-      );
+      summaryLines.push(`- **已演练** · ${label}（${subject}）`);
     }
 
-    const footerNote =
-      approvedCount > 0
-        ? '演练回执已生成并自动保存 Checkpoint 快照（强制隔离 Mock，未触碰任何真实店铺），可在右侧「执行轨迹 → 快照」随时回滚。'
-        : '本次审批队列已全部拒绝，未做任何修改。';
-    const finalMessage = `### 批量 HITL 审批回执\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
+    const footerNote = approvedCount > 0
+      ? '本次仅模拟变更，未写入亚马逊。'
+      : '全部变更已拒绝，店铺数据未改动。';
+    const finalMessage = `### 审批结果\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
     emit({ type: 'text_delta', delta: finalMessage });
     emit({
       type: 'run_completed',

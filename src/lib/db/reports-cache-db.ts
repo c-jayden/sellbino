@@ -1,7 +1,8 @@
+import { amazonReportKey } from './amazon-settings-db';
 import { getD1 } from './d1';
 
 /**
- * 服务端 Cloudflare D1 通用报表 SWR 缓存仓库（按 user_id 隔离，6 小时新鲜期 + 过期可降级复用）
+ * 服务端 Cloudflare D1 通用报表 SWR 缓存仓库（按工作区、站点与授权隔离，6 小时新鲜期 + 过期可降级复用）
  */
 
 export interface AsinSalesTrafficMetric {
@@ -78,18 +79,18 @@ async function saveCacheEntry(cacheKey: string, data: unknown, fetchedAt: number
     .run();
 }
 
-export function getSpSalesTrafficCacheEntry(userId: string) {
-  return getCacheEntry<SpSalesTrafficReport30d>(`${userId}:sp_sales_traffic_30d`);
+export async function getSpSalesTrafficCacheEntry(userId: string, scope?: string) {
+  return getCacheEntry<SpSalesTrafficReport30d>(`${await amazonReportKey(userId, scope)}:sp_sales_traffic_30d`);
 }
 
-export function saveSpSalesTrafficCache(userId: string, report: SpSalesTrafficReport30d) {
-  return saveCacheEntry(`${userId}:sp_sales_traffic_30d`, report, report.fetchedAt);
+export async function saveSpSalesTrafficCache(userId: string, report: SpSalesTrafficReport30d, scope?: string) {
+  return saveCacheEntry(`${await amazonReportKey(userId, scope)}:sp_sales_traffic_30d`, report, report.fetchedAt);
 }
 
-export function getAdsSearchTermsCacheEntry(userId: string) {
-  return getCacheEntry<AdsSearchTermsReport30d>(`${userId}:ads_search_terms_30d`);
+export async function getAdsSearchTermsCacheEntry(userId: string, scope?: string) {
+  return getCacheEntry<AdsSearchTermsReport30d>(`${await amazonReportKey(userId, scope)}:ads_search_terms_30d`);
 }
 
-export function saveAdsSearchTermsCache(userId: string, report: AdsSearchTermsReport30d) {
-  return saveCacheEntry(`${userId}:ads_search_terms_30d`, report, report.fetchedAt);
+export async function saveAdsSearchTermsCache(userId: string, report: AdsSearchTermsReport30d, scope?: string) {
+  return saveCacheEntry(`${await amazonReportKey(userId, scope)}:ads_search_terms_30d`, report, report.fetchedAt);
 }

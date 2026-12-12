@@ -1,21 +1,21 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  AlertTriangle,
-  Brain,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  History,
-  Loader2,
-  PauseCircle,
-  RotateCcw,
-  ShieldAlert,
-  Wrench,
+  Activity, AlertTriangle, Brain, CheckCircle2, History, PauseCircle, RotateCcw, ShieldAlert, Wrench,
 } from 'lucide-react';
-import { HarnessCheckpoint, TraceStep } from '@/lib/harness/protocol';
+import type { HarnessCheckpoint, TraceStep } from '@/lib/harness/protocol';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Marker, MarkerContent } from '@/components/ui/marker';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger,
+  TraceDescription, TraceIcon, TraceLine, TraceTitle,
+} from '@/components/ui/trace';
 import { ConfirmPopover } from './ConfirmPopover';
 
 const TOOL_CN_LABELS: Record<string, string> = {
@@ -34,159 +34,79 @@ const TOOL_CN_LABELS: Record<string, string> = {
   rename_current_session: '智能重命名会话',
 };
 
-interface ParsedToolDetail {
-  riskLabel?: string;
-  isHighRisk?: boolean;
-  durationLabel?: string;
-  argsText?: string;
-  plainText?: string;
-}
+const STEP_ICONS = {
+  thought: Brain, tool_call: Wrench, approval: PauseCircle, sandbox_error: AlertTriangle,
+  guardrail: ShieldAlert, final_answer: CheckCircle2,
+};
 
-/** 解析工具执行轨迹的 detail 文本，提取权限等级、耗时与 JSON 入参供结构化展示 */
-function parseToolDetail(detail?: string): ParsedToolDetail {
-  if (!detail) return {};
-  const riskMatch = detail.match(/权限等级:\s*([a-z_]+)/i);
-  const durationMatch = detail.match(/耗时:\s*(\d+ms)/i);
-  const argsMatch = detail.match(/入参:\s*(\{[\s\S]*?\})(?:\s*\|\s*耗时:|$)/);
-
-  if (!riskMatch && !argsMatch) {
-    return { plainText: detail };
-  }
-
-  const riskRaw = riskMatch?.[1];
-  const isHighRisk = riskRaw === 'require_approval';
-  const riskLabel = isHighRisk ? '高危审批' : riskRaw === 'safe_read' ? '只读' : undefined;
-  const rawArgs = argsMatch?.[1]?.trim();
-  const argsText = rawArgs && rawArgs !== '{}' ? rawArgs : undefined;
-
+// 巡检快照直接保存参数 JSON，交互会话另有权限和耗时字段。
+function parseTool(step: TraceStep) {
+  const name = step.title.match(/调用工具[：:\s]+([a-z0-9_]+)/i)?.[1];
+  const detail = step.detail ?? '';
+  const risk = detail.match(/权限等级:\s*([a-z_]+)/i)?.[1];
+  const duration = detail.match(/耗时:\s*(\d+ms)/i)?.[1];
+  const args = detail.match(/入参:\s*(\{[\s\S]*\})(?:\s*\|\s*耗时:|$)/)?.[1] ??
+    (!risk && !duration ? detail : undefined);
   return {
-    riskLabel,
-    isHighRisk,
-    durationLabel: durationMatch?.[1],
-    argsText,
+    name,
+    title: name ? TOOL_CN_LABELS[name] ?? name : step.title,
+    permission: risk === 'require_approval' ? '需审批' : risk === 'safe_read' ? '只读' : undefined,
+    duration,
+    args: args && args !== '{}' ? args : undefined,
   };
 }
 
-/** 将英文工具调用标题映射为可读中文名称，并保留原始 toolName 作为副标题 */
-function formatTraceTitle(step: TraceStep): { title: string; subtitle?: string } {
-  if (step.type === 'tool_call') {
-    const match = step.title.match(/调用工具[：:\s]+([a-z0-9_]+)/i);
-    if (match?.[1]) {
-      const toolName = match[1];
-      return {
-        title: TOOL_CN_LABELS[toolName] ?? toolName,
-        subtitle: toolName,
-      };
-    }
-  }
-  return { title: step.title };
-}
-
-/** 单条轨迹详情块：工具类轨迹展示权限徽标与可折叠入参，普通长文本自动截断并支持展开 */
-function TraceDetailBlock({ detail, isTool }: { detail: string; isTool: boolean }) {
-  const [expanded, setExpanded] = useState(false);
-
-  if (isTool) {
-    const parsed = parseToolDetail(detail);
-    if (!parsed.plainText) {
-      if (!parsed.riskLabel && !parsed.durationLabel && !parsed.argsText) return null;
-      return (
-        <div className="mt-1.5 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {parsed.riskLabel && (
-              <span
-                style={{
-                  background: parsed.isHighRisk ? 'var(--sb-warn-soft)' : 'var(--sb-pill-bg)',
-                  color: parsed.isHighRisk ? 'var(--sb-warn)' : 'var(--sb-text-subtle)',
-                }}
-                className="px-1.5 py-0.5 rounded text-[10px] font-medium leading-none"
-              >
-                {parsed.riskLabel}
-              </span>
-            )}
-            {parsed.durationLabel && (
-              <span className="text-[10px] font-mono text-[var(--sb-text-subtle)]">
-                {parsed.durationLabel}
-              </span>
-            )}
-            {parsed.argsText && (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                style={{ color: 'var(--sb-accent)' }}
-                className="inline-flex items-center gap-0.5 text-[10px] font-medium hover:underline cursor-pointer"
-              >
-                {expanded ? (
-                  <>
-                    <ChevronUp className="w-3 h-3" />
-                    收起参数
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="w-3 h-3" />
-                    查看入参
-                  </>
-                )}
-              </button>
+// shadcn AI Elements · Tool  https://ui.shadcn.com/docs/ai-elements/base/tool
+function ExecutionStep({ step, active }: { step: TraceStep; active: boolean }) {
+  const Icon = STEP_ICONS[step.type];
+  const tool = step.type === 'tool_call' ? parseTool(step) : null;
+  const running = active && step.status === 'running';
+  const error = step.status === 'error';
+  const line = (
+    <TraceLine status={error ? 'error' : running ? 'running' : undefined} className="w-full py-1.5">
+      <TraceIcon className={cn(
+        (step.status === 'paused' || step.status === 'warning') && 'text-warning',
+        step.type === 'final_answer' && !error && 'text-success'
+      )}>
+        <Icon />
+      </TraceIcon>
+      <TraceTitle className="flex-1 whitespace-normal [overflow-wrap:anywhere]">
+        {tool?.title ?? step.title}
+        {running && <span className="sr-only">执行中</span>}
+        {error && <span className="sr-only">执行失败</span>}
+      </TraceTitle>
+      <TraceDescription>
+        <time className="text-xs text-muted-foreground">
+          {new Date(step.timestamp).toLocaleTimeString('zh-CN', { hour12: false })}
+        </time>
+      </TraceDescription>
+    </TraceLine>
+  );
+  if (!step.detail && !tool?.name) return line;
+  return (
+    <TraceCollapsible defaultOpen={error || step.status === 'paused'}>
+      <TraceCollapsibleTrigger className="w-full min-h-10">{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        {tool ? (
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {tool.name && <code className="break-all">{tool.name}</code>}
+              {tool.permission && <Badge variant="secondary">{tool.permission}</Badge>}
+              {tool.duration && <span className="tabular-nums">{tool.duration}</span>}
+            </div>
+            {tool.args && (
+              <CodeBlock size="sm">
+                <CodeBlockContent aria-label="工具入参" wrap className="max-h-48">{tool.args}</CodeBlockContent>
+              </CodeBlock>
             )}
           </div>
-          {expanded && parsed.argsText && (
-            <pre
-              style={{
-                background: 'var(--sb-pill-bg)',
-                border: '0.5px solid var(--sb-card-border)',
-              }}
-              className="p-2 rounded-lg text-[10px] font-mono text-[var(--sb-text-muted)] overflow-x-auto max-h-48 leading-relaxed whitespace-pre-wrap break-all"
-            >
-              {parsed.argsText}
-            </pre>
-          )}
-        </div>
-      );
-    }
-  }
-
-  const isLong = detail.length > 110;
-  if (!isLong) {
-    return (
-      <p className="text-[11px] text-[var(--sb-text-muted)] mt-1 leading-relaxed break-words">
-        {detail}
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-1">
-      <p
-        className={`text-[11px] text-[var(--sb-text-muted)] leading-relaxed break-words ${
-          expanded ? 'max-h-56 overflow-y-auto' : 'line-clamp-2'
-        }`}
-      >
-        {detail}
-      </p>
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        style={{ color: 'var(--sb-accent)' }}
-        className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-medium hover:underline cursor-pointer"
-      >
-        {expanded ? (
-          <>
-            <ChevronUp className="w-3 h-3" />
-            收起
-          </>
         ) : (
-          <>
-            <ChevronDown className="w-3 h-3" />
-            展开全文
-          </>
+          <p className="max-h-56 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{step.detail}</p>
         )}
-      </button>
-    </div>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
-
-type TraceFilterMode = 'all' | 'key' | 'checkpoints';
 
 interface TraceTimelineProps {
   traces: TraceStep[];
@@ -195,311 +115,115 @@ interface TraceTimelineProps {
   onRestoreCheckpoint?: (cp: HarnessCheckpoint) => void;
 }
 
-/** 右侧检查器执行轨迹时间轴（支持全量/关键步骤/快照筛选与内嵌 Checkpoint 回滚） */
 export function TraceTimeline({
-  traces,
-  checkpoints = [],
-  busy = false,
-  onRestoreCheckpoint,
+  traces, checkpoints = [], busy = false, onRestoreCheckpoint,
 }: TraceTimelineProps) {
-  const [filterMode, setFilterMode] = useState<TraceFilterMode>('all');
-  const [pendingRestore, setPendingRestore] = useState<{
-    cp: HarnessCheckpoint;
-    rect: DOMRect;
-  } | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  const stats = useMemo(() => {
-    let tools = 0;
-    for (const t of traces) {
-      if (t.type === 'tool_call') tools += 1;
-    }
-    return { total: traces.length, tools, checkpoints: checkpoints.length };
-  }, [traces, checkpoints.length]);
-
-  // 将每个 Checkpoint 映射到对应的轨迹节点索引（用于在时间轴节点内嵌「回滚到此」入口）
-  const checkpointByTraceIdx = useMemo(() => {
-    const map = new Map<number, HarnessCheckpoint>();
-    if (traces.length === 0) return map;
-    for (const cp of checkpoints) {
-      const targetIdx = Math.min(traces.length - 1, Math.max(0, cp.traces.length - 1));
-      map.set(targetIdx, cp);
-    }
-    return map;
-  }, [traces.length, checkpoints]);
-
-  const visibleEntries = useMemo(() => {
-    const indexed = traces.map((step, origIdx) => ({ step, origIdx }));
-    if (filterMode === 'key') {
-      return indexed.filter(({ step, origIdx }) => step.type !== 'thought' || checkpointByTraceIdx.has(origIdx));
-    }
-    return indexed;
-  }, [traces, filterMode, checkpointByTraceIdx]);
+  const [filter, setFilter] = useState('all');
+  const [restore, setRestore] = useState<HarnessCheckpoint | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tools = traces.filter((step) => step.type === 'tool_call').length;
+  const snapshots = new Map(checkpoints.map((cp) => [cp.traces.at(-1)?.id, cp]));
+  const steps = filter === 'key'
+    ? traces.filter((step) => step.type !== 'thought' || snapshots.has(step.id))
+    : traces;
 
   useEffect(() => {
-    if (filterMode === 'checkpoints') return;
-    const raf = requestAnimationFrame(() => {
-      const el = scrollContainerRef.current;
-      if (!el) return;
-      el.scrollTop = el.scrollHeight;
+    if (filter === 'checkpoints') return;
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
     });
-    return () => cancelAnimationFrame(raf);
-  }, [traces.length, checkpoints.length, filterMode]);
+    return () => cancelAnimationFrame(frame);
+  }, [traces.length, checkpoints.length, filter]);
 
-  if (traces.length === 0 && checkpoints.length === 0) {
+  if (!traces.length && !checkpoints.length) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center p-6">
-        <div
-          style={{ background: 'var(--sb-pill-bg)', color: 'var(--sb-text-muted)' }}
-          className="w-10 h-10 rounded-xl flex items-center justify-center mb-3"
-        >
-          <Activity className="w-4 h-4" strokeWidth={1.75} />
-        </div>
-        <p className="text-xs font-medium text-[var(--sb-text)]">暂无执行轨迹</p>
-        <p className="text-xs text-[var(--sb-text-muted)] mt-1 max-w-[236px] leading-relaxed">
-          发送指令后，这里将实时追踪思考步骤、工具调用、上下文压缩与可回滚快照
-        </p>
-      </div>
+      <Empty className="h-full">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><Activity /></EmptyMedia>
+          <EmptyTitle>暂无执行轨迹</EmptyTitle>
+          <EmptyDescription>发送指令后可在这里查看执行步骤、工具调用和会话快照。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  // shadcn AI Elements · Checkpoint  https://ui.shadcn.com/docs/ai-elements/base/checkpoint
+  function checkpoint(cp: HarnessCheckpoint, index?: number) {
+    return (
+      <Marker key={cp.id} variant={index === undefined ? 'separator' : 'border'}>
+        <MarkerContent className={cn(
+          'flex min-w-0 flex-1 items-center justify-between gap-2',
+          index === undefined && 'max-w-[calc(100%-1.5rem)]'
+        )}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {index !== undefined && <Badge variant="secondary" className="mr-1">#{index}</Badge>}
+            {cp.label}
+            {index !== undefined && (
+              <span className="mt-1 block text-xs tabular-nums">
+                {cp.messages.length} 条消息 · {cp.traces.length} 步 · {cp.totalTokens.toLocaleString()} Tokens
+              </span>
+            )}
+          </span>
+          {onRestoreCheckpoint && (
+            <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setRestore(cp)}>
+              <RotateCcw data-icon="inline-start" />{index === undefined ? '回滚到此' : '回滚'}
+            </Button>
+          )}
+        </MarkerContent>
+      </Marker>
     );
   }
 
   return (
-    <div className="h-full flex flex-col min-h-0">
-      {/* 顶部统计 + 三态过滤（全部 / 关键 / 快照） */}
-      <div className="px-3.5 py-2 hairline-b flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 text-[11px] text-[var(--sb-text-subtle)] font-mono tabular-nums truncate">
-          <span>{stats.total} 步</span>
-          <span>·</span>
-          <span>{stats.tools} 工具</span>
-        </div>
-
-        <div
-          style={{
-            background: 'var(--sb-pill-bg)',
-            border: '0.5px solid var(--sb-card-border)',
-          }}
-          className="inline-flex items-center p-0.5 rounded-lg gap-0.5 shrink-0"
-        >
-          {(
-            [
-              { id: 'all', label: '全部' },
-              { id: 'key', label: '关键' },
-              { id: 'checkpoints', label: `快照${stats.checkpoints > 0 ? ` ${stats.checkpoints}` : ''}` },
-            ] as const
-          ).map((tab) => {
-            const active = filterMode === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterMode(tab.id)}
-                style={active ? { background: 'var(--sb-pill-active-bg)' } : undefined}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition cursor-pointer ${
-                  active
-                    ? 'text-[var(--sb-text)]'
-                    : 'text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+    <Tabs className="h-full min-h-0 gap-0" value={filter} onValueChange={(value) => setFilter(String(value))}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <span className="text-xs text-muted-foreground tabular-nums">{traces.length} 步 · {tools} 工具</span>
+        <TabsList aria-label="筛选执行轨迹" className="min-h-11 sm:min-h-8">
+          <TabsTrigger value="all">全部</TabsTrigger>
+          <TabsTrigger value="key">关键</TabsTrigger>
+          <TabsTrigger value="checkpoints">快照 {checkpoints.length}</TabsTrigger>
+        </TabsList>
       </div>
-
-      {/* 快照视图：按最新倒序列出全部可回滚节点 */}
-      {filterMode === 'checkpoints' ? (
-        <div className="flex-1 min-h-0 p-3.5 overflow-y-auto space-y-2">
-          {checkpoints.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6">
-              <div
-                style={{ background: 'var(--sb-warn-soft)', color: 'var(--sb-warn)' }}
-                className="w-9 h-9 rounded-xl flex items-center justify-center mb-2.5"
-              >
-                <History className="w-4 h-4" />
-              </div>
-              <p className="text-xs font-medium text-[var(--sb-text)]">暂无可回滚快照</p>
-              <p className="text-[11px] text-[var(--sb-text-muted)] mt-1 max-w-[220px]">
-                每次任务完成、上下文压缩或进入高危审批前会自动保存快照。
-              </p>
-            </div>
-          ) : (
-            checkpoints
-              .slice()
-              .reverse()
-              .map((cp, idx) => (
-                <div
-                  key={cp.id}
-                  className="glass-card rounded-xl p-3 flex items-center justify-between gap-3 animate-sb-enter"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                        className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-md shrink-0"
-                      >
-                        #{checkpoints.length - idx}
-                      </span>
-                      <span className="text-xs font-medium text-[var(--sb-text)] truncate">
-                        {cp.label}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[var(--sb-text-subtle)] mt-1 font-mono tabular-nums">
-                      {cp.messages.length} 条对话 · {cp.traces.length} 步 · {cp.totalTokens.toLocaleString()} Tokens
-                    </div>
-                  </div>
-                  {onRestoreCheckpoint && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPendingRestore({
-                          cp,
-                          rect: e.currentTarget.getBoundingClientRect(),
-                        });
-                      }}
-                      style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:opacity-85 text-[11px] font-medium transition cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      回滚
-                    </button>
-                  )}
-                </div>
-              ))
+      {filter === 'checkpoints' ? (
+        <TabsContent value="checkpoints" className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
+          {checkpoints.length ? checkpoints.toReversed().map((cp, i) => checkpoint(cp, checkpoints.length - i)) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><History /></EmptyMedia>
+                <EmptyTitle>暂无可回滚快照</EmptyTitle>
+                <EmptyDescription>任务完成、压缩会话或进入审批前会自动保存快照。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )}
-        </div>
+        </TabsContent>
       ) : (
-        /* 统一执行轨迹时间轴（含内嵌快照回滚入口 + 仅对当前活跃末节点显示微旋转提示） */
-        <div ref={scrollContainerRef} className="flex-1 min-h-0 px-3.5 py-3 overflow-y-auto">
-          {visibleEntries.map(({ step, origIdx }, idx) => {
-            const isLastOverall = origIdx === traces.length - 1;
-            const isActiveRunning = busy && isLastOverall;
-            const isFirstVisible = idx === 0;
-            const isLastVisible = idx === visibleEntries.length - 1;
-            const { title, subtitle } = formatTraceTitle(step);
-            const attachedCp = checkpointByTraceIdx.get(origIdx);
-
-            const iconConfig: Record<TraceStep['type'], { color: string; icon: React.ReactNode }> = {
-              thought: { color: 'var(--sb-accent)', icon: <Brain className="w-3.5 h-3.5" /> },
-              tool_call: { color: 'var(--sb-info)', icon: <Wrench className="w-3.5 h-3.5" /> },
-              approval: { color: 'var(--sb-warn)', icon: <PauseCircle className="w-3.5 h-3.5" /> },
-              sandbox_error: { color: 'var(--sb-danger)', icon: <AlertTriangle className="w-3.5 h-3.5" /> },
-              guardrail: { color: 'var(--sb-danger)', icon: <ShieldAlert className="w-3.5 h-3.5" /> },
-              final_answer: { color: 'var(--sb-success)', icon: <CheckCircle2 className="w-3.5 h-3.5" /> },
-            };
-            const cfg = iconConfig[step.type];
-
-            return (
-              <div
-                key={step.id}
-                className="flex items-stretch gap-2.5 animate-sb-enter"
-              >
-                {/* 左侧时间轴轨道：上连线 + 裸图标 + 下连线，居中对齐且上下留白不粘连 */}
-                <div className="w-4 shrink-0 flex flex-col items-center">
-                  <div
-                    className="w-px h-1 shrink-0"
-                    style={{
-                      background: isFirstVisible ? 'transparent' : 'var(--sb-divider)',
-                    }}
-                  />
-                  <div
-                    style={{ color: cfg.color }}
-                    className="w-4 h-4 my-1 shrink-0 flex items-center justify-center"
-                  >
-                    {isActiveRunning ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      cfg.icon
-                    )}
-                  </div>
-                  {!isLastVisible && (
-                    <div
-                      className="w-px flex-1 min-h-2"
-                      style={{ background: 'var(--sb-divider)' }}
-                    />
-                  )}
-                </div>
-
-                {/* 右侧卡片区域 */}
-                <div className={`flex-1 min-w-0 ${isLastVisible ? 'pb-0' : 'pb-2.5'}`}>
-                  <div className="glass-card rounded-xl px-3 py-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-medium text-[var(--sb-text)] leading-snug">
-                          {title}
-                        </span>
-                        {subtitle && (
-                          <span className="text-[11px] font-mono text-[var(--sb-text-subtle)] truncate">
-                            {subtitle}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)] shrink-0 mt-0.5">
-                        {new Date(step.timestamp).toLocaleTimeString('zh-CN', {
-                          hour12: false,
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        })}
-                      </span>
-                    </div>
-
-                    {step.detail && (
-                      <TraceDetailBlock detail={step.detail} isTool={step.type === 'tool_call'} />
-                    )}
-
-                    {attachedCp && onRestoreCheckpoint && (
-                      <div className="mt-2 pt-1.5 hairline-t flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[var(--sb-text-subtle)] truncate">
-                          <History className="w-3 h-3 shrink-0 opacity-75" />
-                          <span className="truncate">快照：{attachedCp.label}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingRestore({
-                              cp: attachedCp,
-                              rect: e.currentTarget.getBoundingClientRect(),
-                            });
-                          }}
-                          style={{ color: 'var(--sb-accent)' }}
-                          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-slate-400/10 text-[10px] font-medium transition cursor-pointer"
-                        >
-                          <RotateCcw className="w-2.5 h-2.5" />
-                          回滚到此
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <TabsContent key={filter} value={filter} ref={scrollRef} className="min-h-0 overflow-y-auto p-4">
+          <Trace>
+            {steps.map((step) => {
+              const cp = snapshots.get(step.id);
+              return (
+                <Fragment key={step.id}>
+                  <ExecutionStep step={step} active={busy && step === traces.at(-1)} />
+                  {cp && checkpoint(cp)}
+                </Fragment>
+              );
+            })}
+          </Trace>
+        </TabsContent>
       )}
-
       <ConfirmPopover
-        open={Boolean(pendingRestore)}
-        anchorRect={pendingRestore?.rect ?? null}
-        preferredSide="top"
+        open={Boolean(restore)}
         title="回滚到此快照？"
-        description={
-          pendingRestore
-            ? `将恢复到「${pendingRestore.cp.label}」，该节点之后的对话和轨迹会被清除。`
-            : undefined
-        }
+        description={restore ? `将恢复到「${restore.label}」并移除后续对话和轨迹。已提交的店铺变更不会撤销。` : undefined}
         confirmLabel="确认回滚"
         tone="accent"
-        onCancel={() => setPendingRestore(null)}
+        onCancel={() => setRestore(null)}
         onConfirm={() => {
-          if (pendingRestore && onRestoreCheckpoint) {
-            onRestoreCheckpoint(pendingRestore.cp);
-          }
-          setPendingRestore(null);
+          if (restore) onRestoreCheckpoint?.(restore);
+          setRestore(null);
         }}
       />
-    </div>
+    </Tabs>
   );
 }

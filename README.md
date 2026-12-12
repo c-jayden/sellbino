@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Client["前端工作台层 (Next.js 16 + React 19 + Glassmorphism UI)"]
+    subgraph Client["前端工作台层 (Next.js 16 + React 19 + shadcn/ui + AI Elements)"]
         Hook["useHarnessSession<br/>(SSE 状态机 / Checkpoint 快照 / localStorage 持久化)"]
         GenUI["Generative UI 组件注册表<br/>(ACOS 归因大盘 / 断货预警雷达 / 变更回执)"]
         HITL["批量 HITL 审批队列<br/>(逐条批准或拒绝 / 入参微调 / resumeToken 续传)"]
@@ -104,8 +104,10 @@ src/
 │   └── amazon/                    # SP-API / Ads API v3 / LWA 自动续期适配器
 ├── hooks/
 │   ├── useHarnessSession.ts       # 前端 SSE 状态机、Checkpoint 与 localStorage 持久化
-│   └── useTheme.ts                # 低饱和毛玻璃浅/深双色主题切换
+│   └── useTheme.ts                # 通过 data-theme 同步明暗主题
 └── components/
+    ├── ui/                        # shadcn/ui 基础组件（Base UI + Nova）
+    ├── chat/                      # AI Elements 消息、提示词输入、模型选择与上下文
     ├── GenerativeUI.tsx           # 动态组件注册表
     ├── generative/                # 归因大盘、断货预警、变更回执子卡片
     ├── ApprovalCard.tsx           # 批量 HITL 审批队列与参数微调卡片
@@ -114,6 +116,19 @@ src/
 ```
 
 ---
+
+## 前端组件约定
+
+在 [components.json](components.json) 中配置 shadcn/ui，新增通用控件用 `pnpm exec shadcn add <组件名>`。先检查 `src/components/ui` 是否已有实现。浅色和深色共用 [globals.css](src/app/globals.css) 的语义变量。
+
+[shadcn AI Elements](https://ui.shadcn.com/docs/ai-elements) 使用可直接组合的源码模式。组件消费现有的 `HarnessMessage`、`TraceStep` 与 `PendingApprovalBatch`，会话和审批仍由 Harness 管理。
+
+| 交互 | 接入位置 | 使用的组件 |
+| --- | --- | --- |
+| Chat、Message、Suggestion | [ChatPanel](src/components/ChatPanel.tsx)、[MessageItem](src/components/chat/MessageItem.tsx) | MessageScroller、Message、Bubble、Marker、Button |
+| Prompt Input、Model Selector、Context | [ChatComposer](src/components/chat/ChatComposer.tsx)、[ComposerPopovers](src/components/chat/ComposerPopovers.tsx)、[ContextUsage](src/components/chat/ContextUsage.tsx) | InputGroup、DropdownMenu、Command、Popover、Progress |
+| Tool、Checkpoint | [TracePanel](src/components/TracePanel.tsx) | Trace、CodeBlock、Marker、AlertDialog |
+| Confirmation | [ApprovalCard](src/components/ApprovalCard.tsx) | Item、ToggleGroup、Field、InputGroup、Button |
 
 ## 快速开始
 
@@ -129,6 +144,6 @@ pnpm eval:rag
 ```
 
 打开 `http://localhost:3000`：
-- **免 Key 体验**：默认开启内置确定性 Demo Harness，直接点击首页 3 个快捷指令即可完整体验 Generative UI、批量 HITL 审批、沙盒报错自愈与死循环熔断。
-- **真实大模型模式**：点击右上角 **「Demo 引擎」** 切换至「真实 LLM」，支持 OpenAI / DeepSeek / 通义千问等 OpenAI 兼容协议（配置自动持久化至 `localStorage`）。
+- **免 Key 体验**：选择「一键体验演示账号」，点击「开始店铺早检」体验批量审批。「技术演示」内可查看沙盒自愈和循环拦截。
+- **真实大模型模式**：登录主账号，在系统设置中配置模型，然后从输入框下方的模型菜单切换。
 - **接入真实亚马逊店铺**：复制 `.env.example` 为 `.env.local`，填入 SP-API 与 Ads API 的 LWA 凭证，将 `AMAZON_CONNECTOR_MODE=live`（首次联调请保持 `AMAZON_DRY_RUN=true`）。

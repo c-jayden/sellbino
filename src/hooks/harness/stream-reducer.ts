@@ -20,7 +20,7 @@ export interface StreamEventDispatchContext {
   markUnreadIfBackground: () => void;
   saveCheckpoint: (label: string) => void;
   onArtifactReady?: () => void;
-  onAdsSyncStarted: (sessionId: string) => void;
+  onAdsSyncStarted: (sessionId: string, reportScope: string) => void;
 }
 
 type StreamEventHandler<T extends HarnessStreamEvent['type']> = (
@@ -109,13 +109,9 @@ const STREAM_EVENT_HANDLERS: StreamEventHandlerMap = {
       ),
     }));
 
-    // 若工具触发了后台 Amazon Ads 异步报表同步，精准绑定当前 sessionId 开启监听
-    if (
-      event.result &&
-      typeof event.result === 'object' &&
-      (event.result as { adsSyncStatus?: string }).adsSyncStatus === 'syncing'
-    ) {
-      ctx.onAdsSyncStarted(ctx.sessionId);
+    const sync = event.result as { adsSyncStatus?: string; reportScope?: string } | null;
+    if (sync?.adsSyncStatus === 'syncing' && typeof sync.reportScope === 'string' && sync.reportScope) {
+      ctx.onAdsSyncStarted(ctx.sessionId, sync.reportScope);
     }
   },
 

@@ -10,7 +10,8 @@ import {
   findExactSlashCommand,
   SlashCommandItem,
 } from './slash-commands';
-import { TokenRingIndicator } from './TokenRingIndicator';
+import { ContextUsage } from './ContextUsage';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '../ui/input-group';
 import { clearSessionDraft, loadSessionDraft, saveSessionDraft } from './message-utils';
 
 interface ChatComposerProps {
@@ -40,7 +41,7 @@ interface ChatComposerProps {
   onOpenSettings: () => void;
 }
 
-/** 底部复合输入区（待发队列 + `/` 快捷指令浮层 + 方向键历史提示词 + Token 圆环 + 模型切换） */
+/** https://ui.shadcn.com/docs/ai-elements/base/prompt-input — 草稿、命令与合并引导沿用会话协议。 */
 export function ChatComposer({
   userId,
   sessionId = null,
@@ -68,7 +69,6 @@ export function ChatComposer({
   onOpenSettings,
 }: ChatComposerProps) {
   const [input, setInput] = useState('');
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -77,8 +77,6 @@ export function ChatComposer({
   const [prevSlashQuery, setPrevSlashQuery] = useState<string | null>(null);
   const draftBeforeHistoryRef = useRef('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const modelMenuRef = useRef<HTMLDivElement>(null);
-  const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // 渲染期在切换历史作用域时重置方向键游标，避免 useEffect 级联更新
   if (prevHistoryResetKey !== historyResetKey) {
@@ -107,23 +105,6 @@ export function ChatComposer({
     }
   };
 
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(120, Math.max(24, el.scrollHeight))}px`;
-  }, [input]);
-
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
-        setModelMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, []);
-
   const slashQuery = useMemo(() => {
     if (slashDismissed) return null;
     if (!input.startsWith('/')) return null;
@@ -132,8 +113,10 @@ export function ChatComposer({
   }, [input, slashDismissed]);
 
   const filteredSlashCommands = useMemo(
-    () => (slashQuery === null ? [] : filterSlashCommands(slashQuery)),
-    [slashQuery]
+    () => slashQuery === null ? [] : filterSlashCommands(slashQuery).filter(
+      (item) => !hasPendingApproval || item.kind !== 'compact'
+    ),
+    [slashQuery, hasPendingApproval]
   );
 
   const slashMenuOpen = slashQuery !== null && filteredSlashCommands.length > 0;
@@ -142,14 +125,6 @@ export function ChatComposer({
     setPrevSlashQuery(slashQuery);
     setSlashSelectedIdx(0);
   }
-
-  // 上下方向键切换快捷指令时，自动滚动定位到当前高亮项
-  useEffect(() => {
-    if (!slashMenuOpen) return;
-    slashItemRefs.current[slashSelectedIdx]?.scrollIntoView({
-      block: 'nearest',
-    });
-  }, [slashSelectedIdx, slashMenuOpen]);
 
   const resetInput = () => {
     setInput('');
@@ -160,6 +135,7 @@ export function ChatComposer({
   };
 
   const executeSlashCommand = (item: SlashCommandItem, steerNow = false) => {
+    if (hasPendingApproval && item.kind === 'compact') return;
     resetInput();
     if (item.kind === 'new_session') {
       onCreateSession?.();
@@ -186,6 +162,18 @@ export function ChatComposer({
     }
     resetInput();
     onSubmitPrompt(val, steerNow);
+  };
+
+  // 切换历史记录后，避免延迟的光标定位打断用户已经开始的新输入。
+  const showHistory = (index: number, text: string, position = text.length) => {
+    const field = textareaRef.current;
+    setHistoryIndex(index);
+    updateInput(text);
+    requestAnimationFrame(() => {
+      if (field && field.value === text && document.activeElement === field) {
+        field.setSelectionRange(position, position);
+      }
+    });
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -240,14 +228,7 @@ export function ChatComposer({
       if (historyIndex === -1) draftBeforeHistoryRef.current = input;
       const nextIdx = Math.min(historyIndex + 1, promptHistoryList.length - 1);
       const nextText = promptHistoryList[nextIdx];
-      setHistoryIndex(nextIdx);
-      updateInput(nextText);
-      requestAnimationFrame(() => {
-        const target = textareaRef.current;
-        if (!target) return;
-        const pos = nextText.includes('\n') ? 0 : nextText.length;
-        target.setSelectionRange(pos, pos);
-      });
+      showHistory(nextIdx, nextText, nextText.includes('\n') ? 0 : nextText.length);
       return;
     }
 
@@ -257,157 +238,102 @@ export function ChatComposer({
 
       e.preventDefault();
       if (historyIndex === 0) {
-        const draft = draftBeforeHistoryRef.current;
-        setHistoryIndex(-1);
-        updateInput(draft);
-        requestAnimationFrame(() => {
-          textareaRef.current?.setSelectionRange(draft.length, draft.length);
-        });
+        showHistory(-1, draftBeforeHistoryRef.current);
       } else {
-        const nextIdx = historyIndex - 1;
-        const nextText = promptHistoryList[nextIdx];
-        setHistoryIndex(nextIdx);
-        updateInput(nextText);
-        requestAnimationFrame(() => {
-          textareaRef.current?.setSelectionRange(nextText.length, nextText.length);
-        });
+        showHistory(historyIndex - 1, promptHistoryList[historyIndex - 1]);
       }
     }
   };
 
+  const hasText = Boolean(input.trim());
+  const queue = busy || hasPendingApproval;
+  const blockedCompact = hasPendingApproval && input.trim().toLowerCase() === '/compact';
+  const inputHint = hasPendingApproval ? '追问将排队，审批完成后发送'
+    : busy ? 'Enter 排队，⌘ / Ctrl + Enter 合并引导' : '输入 SKU、ASIN 或问题，按 / 查看指令';
+
   return (
-    <div className="shrink-0 px-3 sm:px-5 pb-3 sm:pb-4 pt-2">
-      <div className="max-w-3xl mx-auto">
+    <div className="shrink-0 px-3 pt-2 pb-3 sm:px-5 sm:pb-4">
+      <form
+        className="relative mx-auto max-w-3xl"
+        onSubmit={(event) => { event.preventDefault(); handleSubmit(); }}
+      >
         <QueuedPromptsBar
           queuedPrompts={queuedPrompts}
-          onSteerQueued={onSteerQueued}
+          onSteerQueued={hasPendingApproval ? undefined : onSteerQueued}
           onRemoveQueued={onRemoveQueued}
         />
-
-        <div className="relative">
-          {slashMenuOpen && (
-            <SlashCommandMenu
-              commands={filteredSlashCommands}
-              selectedIdx={slashSelectedIdx}
-              itemRefs={slashItemRefs}
-              onHoverIdx={setSlashSelectedIdx}
-              onSelectCommand={(item) => executeSlashCommand(item)}
+        {blockedCompact && (
+          <p role="status" className="mb-2 text-sm text-warning">请先完成审批，再压缩会话。</p>
+        )}
+        {slashMenuOpen && (
+          <SlashCommandMenu
+            commands={filteredSlashCommands}
+            selectedIdx={slashSelectedIdx}
+            onHoverIdx={setSlashSelectedIdx}
+            onSelectCommand={executeSlashCommand}
+          />
+        )}
+        <InputGroup className="rounded-xl">
+          <InputGroupTextarea
+            aria-label="输入运营问题"
+            aria-haspopup="listbox"
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => {
+              const next = e.target.value;
+              updateInput(next);
+              if (!next.startsWith('/')) setSlashDismissed(false);
+              if (historyIndex !== -1) setHistoryIndex(-1);
+            }}
+            onBlur={() => { if (input.startsWith('/')) setSlashDismissed(true); }}
+            onKeyDown={handleComposerKeyDown}
+            placeholder={inputHint}
+            className="max-h-32 min-h-11 overflow-y-auto px-3 py-3"
+          />
+          <InputGroupAddon align="block-end" className="gap-1">
+            <ModelPickerPopover
+              models={models}
+              activeModel={activeModel}
+              canOpenSettings={canOpenSettings}
+              onSelectModel={onSelectModel}
+              onOpenSettings={onOpenSettings}
             />
-          )}
-
-          <div className="rounded-xl hairline-input px-3.5 pt-2.5 pb-2">
-            <div className="flex items-end gap-2 pb-2">
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={input}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  updateInput(nextVal);
-                  if (!nextVal.startsWith('/')) {
-                    setSlashDismissed(false);
-                  }
-                  if (historyIndex !== -1) setHistoryIndex(-1);
-                }}
-                onBlur={() => {
-                  if (input.startsWith('/')) {
-                    setSlashDismissed(true);
-                  }
-                }}
-                onKeyDown={handleComposerKeyDown}
-                placeholder={
-                  busy
-                    ? '处理中，Enter 排队 · ⌘+Enter 合并引导 · / 调出指令'
-                    : hasPendingApproval
-                    ? '高危操作待审批，请先在上方确认'
-                    : '输入 SKU、ASIN 或运营问题，输入 / 调出指令'
-                }
-                className="flex-1 bg-transparent text-sm leading-6 text-[var(--sb-text)] placeholder:text-[var(--sb-text-subtle)] focus:outline-none resize-none max-h-32 overflow-y-auto py-0.5"
-              />
-              {busy && !isCompacting && onStop && !input.trim() ? (
+            <ContextUsage
+              used={totalTokens}
+              budget={tokenBudget}
+              pct={tokenPct}
+              canCompact={canCompact}
+              isCompacting={isCompacting}
+              onCompact={() => onExecuteCompact(false)}
+            />
+            <div className="ml-auto flex items-center gap-1">
+              {busy && !isCompacting && onStop && (
                 <Tooltip content="停止生成">
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    aria-label="停止生成"
-                    style={{
-                      background: 'var(--sb-pill-bg)',
-                      border: '1px solid var(--sb-card-border)',
-                      color: 'var(--sb-text)',
-                    }}
-                    className="w-7 h-7 rounded-lg hover:opacity-85 flex items-center justify-center transition-[opacity,background-color] duration-150 cursor-pointer shrink-0"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                  </button>
+                  <InputGroupButton aria-label="停止生成" onClick={onStop} variant="secondary"
+                    size="icon-sm" className="max-sm:size-10">
+                    <Square />
+                  </InputGroupButton>
                 </Tooltip>
-              ) : (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {busy && !isCompacting && onStop && (
-                    <Tooltip content="停止当前生成">
-                      <button
-                        type="button"
-                        onClick={onStop}
-                        aria-label="停止当前生成"
-                        style={{
-                          background: 'var(--sb-pill-bg)',
-                          border: '1px solid var(--sb-card-border)',
-                          color: 'var(--sb-text-muted)',
-                        }}
-                        className="w-7 h-7 rounded-lg hover:text-[var(--sb-text)] flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0"
-                      >
-                        <Square className="w-2.5 h-2.5 fill-current" />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip content={busy ? '加入待发队列 (Enter)' : '发送 (Enter)'}>
-                    <button
-                      type="button"
-                      disabled={!input.trim()}
-                      onClick={() => handleSubmit(false)}
-                      aria-label={busy ? '加入待发队列' : '发送'}
-                      style={{ background: 'var(--sb-accent)' }}
-                      className="w-7 h-7 rounded-lg hover:opacity-90 text-white flex items-center justify-center transition-opacity duration-150 disabled:opacity-30 cursor-pointer shrink-0"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                  </Tooltip>
-                </div>
+              )}
+              {(!busy || isCompacting || !onStop || hasText) && (
+                <Tooltip content={queue ? '加入待发队列 (Enter)' : '发送 (Enter)'}>
+                  <InputGroupButton
+                    type="submit"
+                    size="icon-sm"
+                    className="max-sm:size-10"
+                    variant="default"
+                    disabled={!hasText || blockedCompact}
+                    aria-label={queue ? '加入待发队列' : '发送'}
+                  >
+                    <ArrowUp />
+                  </InputGroupButton>
+                </Tooltip>
               )}
             </div>
-
-            <div
-              style={{ borderTop: '1px solid var(--sb-divider)' }}
-              className="flex items-center justify-end pt-1.5 gap-2"
-            >
-              <TokenRingIndicator
-                used={totalTokens}
-                budget={tokenBudget}
-                pct={tokenPct}
-                canCompact={canCompact}
-                isCompacting={isCompacting}
-                onCompact={() => onExecuteCompact(false)}
-              />
-
-              <ModelPickerPopover
-                open={modelMenuOpen}
-                models={models}
-                activeModel={activeModel}
-                canOpenSettings={canOpenSettings}
-                menuRef={modelMenuRef}
-                onToggle={() => setModelMenuOpen((v) => !v)}
-                onSelectModel={(id) => {
-                  onSelectModel(id);
-                  setModelMenuOpen(false);
-                }}
-                onOpenSettings={() => {
-                  setModelMenuOpen(false);
-                  onOpenSettings();
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+          </InputGroupAddon>
+        </InputGroup>
+      </form>
     </div>
   );
 }

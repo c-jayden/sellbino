@@ -1,4 +1,5 @@
 import { getCurrentRequestUser } from '@/lib/auth/session';
+import type { CampaignBaseline } from '@/lib/amazon/types';
 import { recordUsageEvent } from '@/lib/db/usage-db';
 import { addNegativeKeywordsTool } from './add-negative-keywords';
 import { analyzeSearchTermsTool } from './analyze-search-terms';
@@ -47,7 +48,8 @@ export const TOOL_REGISTRY: Record<string, RegisteredTool> = {
  */
 export async function executeToolViaGateway(
   toolName: string,
-  rawArgs: Record<string, unknown>
+  rawArgs: Record<string, unknown>,
+  campaignBaseline?: CampaignBaseline
 ) {
   const tool = TOOL_REGISTRY[toolName];
   if (!tool) {
@@ -60,7 +62,7 @@ export async function executeToolViaGateway(
   }
 
   const start = Date.now();
-  const result = await tool.execute(parsed.data);
+  const result = await tool.execute(parsed.data, campaignBaseline);
   const durationMs = Date.now() - start;
 
   const reqUser = getCurrentRequestUser();

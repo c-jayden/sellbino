@@ -1,7 +1,13 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
+
 import React from 'react';
-import { ChevronDown, ChevronUp, HelpCircle, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
 import { PasswordInput } from '../../ui/PasswordInput';
 
 interface AmazonCredentialCardProps {
@@ -54,109 +60,73 @@ export function AmazonCredentialCard({
   onRefreshTokenChange,
   onSaveAndVerify,
 }: AmazonCredentialCardProps) {
+  const id = React.useId();
   return (
-    <div className="rounded-xl glass-card overflow-hidden">
-      <div className="px-3.5 py-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <Collapsible open={expanded} onOpenChange={onToggleExpand} className="rounded-xl border">
+      <div className="flex items-center justify-between gap-2 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
           {icon}
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-medium text-[var(--sb-text)]">{title}</span>
-              <button
-                type="button"
-                onClick={onOpenHelp}
-                title={helpTitle}
-                className="inline-flex items-center gap-0.5 text-[11px] text-[var(--sb-text-subtle)] hover:text-[var(--sb-accent)] transition cursor-pointer"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-              </button>
+            <div className="flex items-center gap-1">
+              <span className="text-sm font-medium">{title}</span>
+              <Button variant="ghost" size="icon-xs" onClick={onOpenHelp} title={helpTitle} aria-label={helpTitle}>
+                <HelpCircle />
+              </Button>
             </div>
-            <div className="text-[11px] text-[var(--sb-text-subtle)] mt-0.5 truncate">
-              {statusNode}
-            </div>
+            <div className="text-xs break-all text-muted-foreground">{statusNode}</div>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          className="inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg glass-card glass-card-interactive text-xs sm:text-[11px] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] cursor-pointer shrink-0"
-        >
+        <CollapsibleTrigger render={<Button variant="outline" size="sm" className="min-h-10 sm:min-h-8" />}>
           {expanded ? '收起' : verified ? '修改凭证' : '去配置'}
-          {expanded ? (
-            <ChevronUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-          )}
-        </button>
+          {expanded ? <ChevronUp data-icon="inline-end" /> : <ChevronDown data-icon="inline-end" />}
+        </CollapsibleTrigger>
       </div>
-
-      {expanded && (
-        <div
-          style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="px-3.5 pb-3.5 pt-2.5 space-y-2.5 animate-sb-enter"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">Client ID</label>
-              <input
-                type="text"
+      <CollapsibleContent>
+        <FieldGroup className="gap-4 border-t p-4">
+          <FieldGroup className="grid gap-4 lg:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor={id + '-client-id'}>Client ID</FieldLabel>
+              <Input
+                id={id + '-client-id'}
                 placeholder={clientIdPlaceholder}
                 value={clientId}
+                autoComplete="off"
                 onChange={(e) => onClientIdChange(e.target.value)}
-                className="w-full rounded-xl hairline-input px-2.5 py-1.5 font-mono text-[11px] text-[var(--sb-text)] placeholder:font-sans placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
               />
-            </div>
-            <div>
-              <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">
-                Client Secret
-              </label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={id + '-secret'}>Client Secret</FieldLabel>
               <PasswordInput
+                id={id + '-secret'}
                 autoComplete="off"
                 placeholder={clientSecretPlaceholder}
                 value={clientSecret}
                 onChange={(e) => onClientSecretChange(e.target.value)}
-                className="w-full rounded-xl hairline-input px-2.5 py-1.5 font-mono text-[11px] text-[var(--sb-text)] placeholder:font-sans placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
               />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[10px] text-[var(--sb-text-muted)] mb-1">
-              {refreshTokenLabel}
-            </label>
+            </Field>
+          </FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={id + '-token'}>{refreshTokenLabel}</FieldLabel>
             <PasswordInput
+              id={id + '-token'}
               autoComplete="off"
               placeholder={refreshTokenPlaceholder}
               value={refreshToken}
               onChange={(e) => onRefreshTokenChange(e.target.value)}
-              className="w-full rounded-xl hairline-input px-2.5 py-1.5 font-mono text-[11px] text-[var(--sb-text)] placeholder:font-sans placeholder:text-[var(--sb-text-subtle)] focus:outline-none"
             />
-          </div>
-
-          <div className="flex items-center justify-between pt-0.5">
-            <button
-              type="button"
-              onClick={onOpenHelp}
-              style={{ color: 'var(--sb-accent)' }}
-              className="inline-flex items-center gap-1 text-[11px] hover:underline cursor-pointer"
-            >
-              <HelpCircle className="w-3 h-3" />
+          </Field>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button type="button" variant="link" size="sm" onClick={onOpenHelp}>
+              <HelpCircle data-icon="inline-start" />
               {helpLinkText}
-            </button>
-            <button
-              type="button"
-              disabled={disableSave}
-              onClick={onSaveAndVerify}
-              style={{ background: 'var(--sb-accent)' }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+            </Button>
+            <Button type="button" disabled={disableSave} onClick={onSaveAndVerify}>
+              {saving && <Spinner data-icon="inline-start" />}
               保存并验证
-            </button>
+            </Button>
           </div>
-        </div>
-      )}
-    </div>
+        </FieldGroup>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

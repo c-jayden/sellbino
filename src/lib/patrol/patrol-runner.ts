@@ -58,14 +58,17 @@ export async function runProactivePatrolForUser(params: {
       }
 
       const anomalies = scan.anomalies;
+      const coverage = scan.coverageNotes.length ? `数据不完整，${scan.coverageNotes.join('、')}。` : '';
+      const scanSummary = `已检查 ${scan.skuCount} 个 SKU。${coverage}`;
+      const status = anomalies.length > 0 ? 'anomalies_found' : coverage ? 'incomplete' : 'healthy';
 
       if (anomalies.length === 0 && !forceBriefing) {
-        const summary = `已扫描 ${scan.skuCount} 个 SKU，库存、ACOS、ROAS 与搜索词均在健康阈值内，无需唤醒 LLM（节省 Token）。`;
+        const summary = coverage ? scanSummary : `${scanSummary}库存、广告和搜索词均未触发预警。`;
         const run: PatrolRunRecord = {
           id: runId,
           userId: user.id,
           trigger,
-          status: 'healthy',
+          status,
           anomalyCount: 0,
           sessionId: null,
           webhookSent: false,
@@ -84,8 +87,7 @@ export async function runProactivePatrolForUser(params: {
       const briefing = await executePatrolHarnessBriefing({
         user,
         preferredModelId: config.modelId,
-        anomalies,
-        skuCount: scan.skuCount,
+        scan,
       });
 
       const sessionId = `patrol-${Date.now()}`;
@@ -151,7 +153,7 @@ export async function runProactivePatrolForUser(params: {
             webhookUrl: config.webhookUrl,
             webhookSecret: config.webhookSecret || undefined,
             title: `🛰️ SellBino 店铺异常巡检告警（${anomalies.length} 项）`,
-            summary: `全店扫描 ${scan.skuCount} 个 SKU，发现 ${anomalies.length} 项需关注异常，AI 运营助理已生成诊断早报会话。`,
+            summary: `${scanSummary}发现 ${anomalies.length} 项异常，已生成诊断早报。`,
             anomalies,
             sessionUrl,
             pendingApprovalCount: approvalCount,
@@ -164,16 +166,16 @@ export async function runProactivePatrolForUser(params: {
 
       const summary =
         anomalies.length > 0
-          ? `发现 ${anomalies.length} 项异常，已生成早报会话「${sessionTitle}」${
+          ? `${scanSummary}发现 ${anomalies.length} 项异常，已生成早报会话「${sessionTitle}」${
               webhookSent ? '并推送至外部通知群' : ''
             }。`
-          : `全店健康（0 异常），已按手动要求生成经营早报会话。`;
+          : `${scanSummary}已生成经营早报。`;
 
       const run: PatrolRunRecord = {
         id: runId,
         userId: user.id,
         trigger,
-        status: anomalies.length > 0 ? 'anomalies_found' : 'healthy',
+        status,
         anomalyCount: anomalies.length,
         sessionId,
         webhookSent,

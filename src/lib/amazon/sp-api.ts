@@ -21,7 +21,7 @@ export interface SpInventorySummary {
 /** 拉取店铺 FBA 库存汇总（合并 working / shipped / receiving 三段在途数量） */
 export async function fetchSpFbaInventory(
   config: AmazonLiveConfig
-): Promise<SpInventorySummary[]> {
+): Promise<{ items: SpInventorySummary[]; hasMore: boolean }> {
   const res = await spFetch(config, '/fba/inventory/v1/summaries', {
     query: {
       details: 'true',
@@ -36,6 +36,7 @@ export async function fetchSpFbaInventory(
   }
 
   const json = (await res.json()) as {
+    pagination?: { nextToken?: string };
     payload?: {
       inventorySummaries?: Array<{
         asin?: string;
@@ -51,7 +52,7 @@ export async function fetchSpFbaInventory(
     };
   };
 
-  return (json.payload?.inventorySummaries ?? []).map((item) => {
+  const items = (json.payload?.inventorySummaries ?? []).map((item) => {
     const d = item.inventoryDetails;
     const inbound =
       (d?.inboundWorkingQuantity ?? 0) +
@@ -66,6 +67,7 @@ export async function fetchSpFbaInventory(
       inboundQuantity: inbound,
     };
   });
+  return { items, hasMore: Boolean(json.pagination?.nextToken) };
 }
 
 export interface SpAsinSales30d {

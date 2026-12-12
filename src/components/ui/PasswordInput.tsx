@@ -1,41 +1,39 @@
 'use client';
 
-import React, { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './input-group';
 
-export interface PasswordInputProps
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface PasswordInputProps extends Omit<ComponentProps<typeof InputGroupInput>, 'type'> {
   wrapperClassName?: string;
+  visible?: boolean;
+  onToggleVisibility?: () => void;
 }
 
-/**
- * 统一带明文/密文切换小眼睛图标的密码输入框
- * 完整透传原生 input 属性，并在末尾预留图标空间防止文字遮挡。
- */
 export function PasswordInput({
-  className = '',
-  wrapperClassName = '',
+  wrapperClassName,
+  visible,
+  onToggleVisibility,
   ...props
 }: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const show = visible ?? revealed;
 
   return (
-    <div className={`relative ${wrapperClassName}`}>
-      <input
-        {...props}
-        type={visible ? 'text' : 'password'}
-        className={`${className} pr-8`}
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={visible ? '隐藏内容' : '显示明文'}
-        title={visible ? '隐藏内容' : '显示明文'}
-        onClick={() => setVisible((v) => !v)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] transition cursor-pointer"
-      >
-        {visible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-      </button>
-    </div>
+    <InputGroup className={wrapperClassName}>
+      <InputGroupInput {...props} type={show ? 'text' : 'password'} />
+      <InputGroupAddon align="inline-end">
+        <InputGroupButton
+          type="button"
+          size="icon-sm"
+          disabled={props.disabled}
+          aria-label={show ? '隐藏密码' : '显示密码'}
+          aria-pressed={show}
+          onClick={onToggleVisibility ?? (() => setRevealed((value) => !value))}
+        >
+          {show ? <EyeOff /> : <Eye />}
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
   );
 }

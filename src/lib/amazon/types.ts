@@ -68,6 +68,8 @@ export interface ProductAdMapping {
   adId: string;
   campaignId: string;
   campaignName?: string;
+  campaignStatus?: 'enabled' | 'paused';
+  dailyBudget?: number;
   asin: string;
   sku: string;
   state: 'ENABLED' | 'PAUSED' | 'ARCHIVED';
@@ -93,12 +95,14 @@ export interface NegativeKeywordMutationResult {
     | 'DRY_RUN_VALIDATED'
     | 'APPLIED_TO_AMAZON_ADS'
     | 'PARTIALLY_APPLIED'
+    | 'STATUS_UNVERIFIED'
     | 'FAILED_UPSTREAM'
     | 'NO_CHANGES_APPLIED';
   requestedTargetCount: number;
   succeededTargetCount: number;
   failedTargetCount: number;
   failedTargets?: MutationTargetFailure[];
+  unverifiedTargetIds?: string[];
   note?: string;
   connectorMode?: 'mock' | 'live';
   updatedAt: string;
@@ -111,13 +115,28 @@ export interface ListingIssueItem {
   attributeNames?: string[];
 }
 
+export interface CampaignBaseline {
+  campaignId: string;
+  name: string;
+  state: 'ENABLED' | 'PAUSED';
+  dailyBudget?: number;
+  adGroups?: { adGroupId: string; defaultBid: number }[];
+}
+
+export interface CampaignChange {
+  action: 'adjust_budget_bid' | 'pause' | 'enable';
+  campaignId: string;
+  newBid?: number;
+  newDailyBudget?: number;
+}
+
 export interface CampaignMutationResult {
   action: 'adjust_budget_bid' | 'pause' | 'enable';
   campaignId: string;
   campaignName: string;
   sku: string;
-  before: { bid: number; dailyBudget: number; status: string };
-  after: { bid: number; dailyBudget: number; status: string };
+  before: { bid?: number; dailyBudget?: number; status: string; adGroupIds?: string[] };
+  after: { bid?: number; dailyBudget?: number; status?: string };
   dryRun: boolean;
   /** 底层是否至少有 1 个目标成功写入亚马逊（空广告组或上游全失败时必须为 false） */
   applied?: boolean;
@@ -125,6 +144,7 @@ export interface CampaignMutationResult {
     | 'DRY_RUN_VALIDATED'
     | 'APPLIED_TO_AMAZON_ADS'
     | 'PARTIALLY_APPLIED'
+    | 'STATUS_UNVERIFIED'
     | 'FAILED_UPSTREAM'
     | 'NO_ELIGIBLE_AD_GROUPS'
     | 'NO_CHANGES_APPLIED';
@@ -133,6 +153,7 @@ export interface CampaignMutationResult {
   failedTargetCount?: number;
   updatedAdGroupCount?: number;
   failedTargets?: MutationTargetFailure[];
+  unverifiedTargetIds?: string[];
   note?: string;
   connectorMode?: 'mock' | 'live';
   updatedAt: string;
@@ -172,11 +193,19 @@ export interface ListingMutationResult {
   updatedAt: string;
 }
 
+export interface SkuSnapshot {
+  records: AmazonSkuRecord[];
+  inventoryNotes: string[];
+  adsNote?: string;
+}
+
 export interface AmazonConnector {
   readonly mode: 'mock' | 'live';
+  fetchSkuSnapshot(skuFilter?: string): Promise<SkuSnapshot>;
   fetchSkuRecords(skuFilter?: string): Promise<AmazonSkuRecord[]>;
   fetchStoreTotalSales30d?(): Promise<number | null>;
   fetchStoreAdsSummary30d?(): Promise<{
+    reportScope?: string;
     status: 'ready' | 'syncing' | 'not_configured';
     totalAdSpend30d?: number;
     totalAdSales30d?: number;
@@ -190,16 +219,13 @@ export interface AmazonConnector {
   fetchSearchTerms30d(campaignFilter?: string): Promise<{
     status: 'ready' | 'syncing' | 'not_configured';
     report?: AdsSearchTermsReport30d;
+    isStale?: boolean;
   }>;
   fetchCampaigns(onlyEnabled?: boolean): Promise<CampaignListItem[]>;
   fetchProductAds(campaignIds?: string[]): Promise<ProductAdMapping[]>;
   searchCompetitors(keywords: string): Promise<CompetitorItem[]>;
-  mutateCampaign(params: {
-    action: 'adjust_budget_bid' | 'pause' | 'enable';
-    campaignId: string;
-    newBid?: number;
-    newDailyBudget?: number;
-  }): Promise<CampaignMutationResult>;
+  fetchCampaignBaseline?(params: CampaignChange): Promise<CampaignBaseline>;
+  mutateCampaign(params: CampaignChange, baseline?: CampaignBaseline): Promise<CampaignMutationResult>;
   updateListing(params: {
     sku: string;
     newTitle: string;

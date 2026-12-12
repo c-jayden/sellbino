@@ -40,6 +40,7 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
         s30: it.totalSales30d,
         cvr: it.conversionRate,
         adSp: it.adSpend30d || undefined,
+        adSales: it.adSpend30d ? it.adSales30d : undefined,
         adClk: it.adClicks30d || undefined,
         sampleOk: it.adSpend30d ? it.adSampleSufficient : undefined,
         acos: it.acos,
@@ -66,11 +67,13 @@ const TOOL_RESULT_COMPACTORS: Record<string, ToolCompactorFn> = {
 
   check_inventory_risk: (result) => {
     const data = result as {
+      coverageNotes?: string[];
       thresholdDays?: number;
       atRiskCount?: number;
       items?: Array<Record<string, unknown>>;
     };
     return JSON.stringify({
+      coverageNotes: data.coverageNotes,
       thresholdDays: data.thresholdDays,
       atRiskCount: data.atRiskCount,
       items: (data.items ?? []).map((it) => ({

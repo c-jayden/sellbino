@@ -9,6 +9,15 @@
  */
 
 import assert from 'node:assert/strict';
+import { HarnessGuardrails } from '../src/lib/harness/guardrails';
+import { runDemoHarnessLoop } from '../src/lib/harness/engine/demo-runner';
+import { handleApprovalBatchResume } from '../src/lib/harness/engine/approval-handler';
+import { runWithRequestUser } from '../src/lib/auth/session';
+import { campaignImpact } from '../src/lib/harness/campaign-diff';
+import { queryAllSkuMetrics } from '../src/lib/harness/store';
+import { evalDiagnostics } from './eval-diagnostics';
+import { evaluateAdsReceipts } from './eval-ads-receipts';
+import { evalMarketplace } from './eval-marketplace';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -961,8 +970,55 @@ async function main() {
   }
   console.log('✅ 场景 9 通过：广告否定词 Dry-Run 隔离、HTTP 207 部分成功解析与审批子集防篡改全部通过');
 
+  // 早检的长提示包含“入仓”，应优先进入早检而非货件查询。
+  const guardrails = new HarnessGuardrails({ maxSteps: 6, tokenBudget: 8000 });
+  const batches: PendingApprovalBatch[] = [];
+  await runDemoHarnessLoop('帮我做今天的店铺早检，哪些货快断货要催入仓', guardrails, (event) => {
+    if (event.type === 'approvals_required') batches.push(event.batch);
+  });
+  const batch = batches[0];
+  assert.equal(batch.executionMode, 'mock');
+  assert.equal(batch.approvals.length, 2);
+  const [bid, pause] = batch.approvals;
+  const bidRow = bid.diffPreview?.find((row) => row.field === 'CPC 默认竞价');
+  assert.equal(bidRow?.beforeAmount, 1.85);
+  assert.equal(campaignImpact(bidRow.field, bidRow.beforeAmount, 1.7), '-8.1%');
+  const decisions = [bid, pause].map((item) => ({
+    toolName: item.toolName, callId: item.callId, approved: true,
+    modifiedArgs: item === bid ? { ...item.args, newBid: 1.7, newDailyBudget: 110 } : item.args,
+  }));
+  const receipts: unknown[] = [];
+  const config = { mode: 'demo' as const, maxSteps: 6, tokenBudget: 8000 };
+  await handleApprovalBatchResume(
+    { config, history: [], approvalBatch: { resumeToken: batch.resumeToken, decisions } },
+    guardrails,
+    (event) => { if (event.type === 'tool_result') receipts.push(event.result); }
+  );
+  assert.equal(receipts.length, 2);
+  const firstReceipt = receipts[0] as { dryRun: boolean; after: { bid: number; dailyBudget: number } };
+  assert.equal(firstReceipt.dryRun, true);
+  assert.equal(firstReceipt.after.bid, 1.7);
+  assert.equal(firstReceipt.after.dailyBudget, 110);
+  assert.equal(queryAllSkuMetrics('CMP-SP-8801')[0].currentBid, 1.85);
+  assert.equal(queryAllSkuMetrics('CMP-SP-8802')[0].campaignStatus, 'enabled');
+
+  const errors: string[] = [];
+  await runWithRequestUser({
+    id: workspaceUserId, workspaceUserId, role: 'user', isOwner: true, username: 'offline',
+    displayName: 'offline', parentUserId: null, canApproveActions: true, mustChangePassword: false,
+  }, () => handleApprovalBatchResume(
+    { config, history: [], approvalBatch: { resumeToken: 'res-remedy-test', decisions } },
+    guardrails,
+    (event) => { if (event.type === 'error') errors.push(event.message); }
+  ));
+  assert.match(errors[0], /原模型不可用/);
+  console.log('✅ 演示早检、调幅、回执和访客隔离通过');
+  await evalDiagnostics();
+  await evaluateAdsReceipts();
+  console.log('✅ 广告基线核对、部分提交和待核实回执通过');
+  await evalMarketplace();
   setTestD1Override(null);
-  console.log('\n🎉 全部 9 大端到端审批安全、自转闭环、记忆回流、否词写入与试点反馈验收场景 100% 通过！');
+  console.log('全部离线场景通过。');
 }
 
 main().catch((err) => {

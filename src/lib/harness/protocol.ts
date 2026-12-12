@@ -84,11 +84,13 @@ export interface PendingApproval {
   toolName: string;
   title: string;
   description: string;
+  blockedReason?: string;
   args: Record<string, unknown>;
   /** 审批前后的业务数据对比，辅助运营决策 */
   diffPreview?: {
     field: string;
     before: string;
+    beforeAmount?: number;
     after: string;
     impact: string;
   }[];
@@ -118,6 +120,7 @@ export interface HarnessCheckpoint {
 /** 批量人工审批挂起载荷（支持一轮推理同时拦截多个高危工具） */
 export interface PendingApprovalBatch {
   resumeToken: string;
+  executionMode?: 'mock' | 'dry_run' | 'live';
   approvals: PendingApproval[];
 }
 

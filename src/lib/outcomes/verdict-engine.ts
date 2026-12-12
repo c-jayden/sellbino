@@ -29,8 +29,18 @@ export function evaluateSingleDecision(
   decision: DecisionOutcomeRecord,
   ads: AdsReportMetrics30d | null,
   sp: SpSalesTrafficReport30d | null,
-  now: number
+  now: number,
+  reportScope?: string
 ): SingleDecisionEvalResult {
+  if (reportScope && decision.baseline?.reportScope !== reportScope) {
+    return {
+      ready: true,
+      nextStatus: 'uncomparable',
+      nextEvalDueAt: null,
+      evaluation: null,
+      summary: '无法比较：站点或授权已变更，或旧基线未记录站点，已停止本次自动评估。',
+    };
+  }
   const isListing = decision.toolName === 'propose_listing_update';
   const primaryReport = isListing ? sp : ads;
 

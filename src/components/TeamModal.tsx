@@ -1,12 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, Loader2, Plus, Users, X } from 'lucide-react';
+import { Check, Plus, Users } from 'lucide-react';
 import { TeamMemberForm } from './team/TeamMemberForm';
 import { TeamMemberRow } from './team/TeamMemberRow';
 import { buildInviteTemplate, type TeamMember } from './team/types';
-import { Tooltip } from './Tooltip';
+import { Alert, AlertDescription } from './ui/alert';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty';
+import { Spinner } from './ui/spinner';
+import { Separator } from './ui/separator';
 
 interface TeamModalProps {
   open: boolean;
@@ -104,27 +109,6 @@ export function TeamModal({
       requestAnimationFrame(() => usernameInputRef.current?.focus());
     }
   }, [adding]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (e.isComposing || e.keyCode === 229) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   const copyCredentials = async (member: TeamMember) => {
     if (!member.tempPassword) return;
@@ -280,54 +264,25 @@ export function TeamModal({
     }
   };
 
-  if (!open || typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-[6px] animate-sb-enter"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="sb-modal-surface w-full sm:w-[90vw] max-w-[880px] h-[94dvh] sm:h-[72vh] md:min-h-[500px] sm:max-h-[720px] rounded-2xl flex flex-col overflow-hidden"
-      >
-        {/* 极简顶栏 */}
-        <div className="px-4 sm:px-7 py-3 sm:py-4 hairline-b flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Users className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
-            <h2 className="text-[15px] font-semibold text-[var(--sb-text)]">团队管理</h2>
-            <span className="text-xs font-mono tabular-nums text-[var(--sb-text-subtle)]">
-              {members.length}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {!adding && (
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setAdding(true);
-                }}
-                style={{ background: 'var(--sb-accent)' }}
-                className="h-9 sm:h-8 px-3.5 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>添加子账号</span>
-              </button>
-            )}
-            <Tooltip content="关闭">
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭"
-                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </Tooltip>
-          </div>
-        </div>
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="flex h-[94dvh] max-h-[720px] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[78dvh] sm:max-w-[min(94vw,880px)]">
+        <DialogHeader className="min-h-14 shrink-0 flex-row items-center justify-between gap-2 border-b py-2 pr-12 pl-4 sm:pl-6">
+          <DialogTitle className="flex items-center gap-2">
+            <Users className="size-4 text-muted-foreground" />
+            团队管理
+            <Badge variant="secondary" className="tabular-nums">{members.length}</Badge>
+          </DialogTitle>
+          {!adding && (
+            <Button type="button" size="sm" className="min-h-10 sm:min-h-8" onClick={() => {
+              setError(null);
+              setAdding(true);
+            }}>
+              <Plus data-icon="inline-start" />
+              添加子账号
+            </Button>
+          )}
+        </DialogHeader>
 
         {/* 按需展开的新增条 */}
         {adding && (
@@ -337,10 +292,9 @@ export function TeamModal({
             canApprove={canApproveNew}
             busy={creating}
             submitLabel="创建"
-            displayPlaceholder="显示名称（选填，如 运营专员）"
+            displayPlaceholder="选填"
             usernameInputRef={usernameInputRef}
-            style={{ background: 'var(--sb-card-bg)' }}
-            className="px-4 sm:px-7 py-3.5 hairline-b shrink-0"
+            className="shrink-0 border-b bg-muted/50 px-4 py-3.5 sm:px-6"
             onUsernameChange={setUsername}
             onDisplayNameChange={setDisplayName}
             onCanApproveChange={setCanApproveNew}
@@ -353,56 +307,37 @@ export function TeamModal({
         )}
 
         {error && (
-          <div
-            style={{
-              background: 'var(--sb-danger-soft)',
-              border: '1px solid var(--sb-danger-border)',
-              color: 'var(--sb-danger)',
-            }}
-            className="mx-4 sm:mx-7 mt-4 rounded-xl px-3.5 py-2 text-xs shrink-0"
-          >
-            {error}
+          <div className="mx-4 mt-4 sm:mx-6">
+            <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
           </div>
         )}
 
         {/* 主体：细线分隔成员表 */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
           {loading && members.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-[var(--sb-text-subtle)] gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>加载中...</span>
+            <div className="h-full flex items-center justify-center text-xs text-muted-foreground gap-2">
+              <Spinner />
+              加载中...
             </div>
           ) : members.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center gap-3 py-12">
-              <div
-                style={{ background: 'var(--sb-pill-bg)' }}
-                className="w-11 h-11 rounded-2xl flex items-center justify-center text-[var(--sb-text-subtle)]"
-              >
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-[13px] font-medium text-[var(--sb-text)]">
-                  还没有团队子账号
-                </div>
-                <div className="text-xs text-[var(--sb-text-subtle)] mt-1">
-                  添加后系统将自动生成初始密码，点击复制图标即可发给家人或同事登录
-                </div>
-              </div>
+            <Empty className="h-full">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><Users /></EmptyMedia>
+                <EmptyTitle>还没有团队子账号</EmptyTitle>
+                <EmptyDescription>添加后系统将生成初始密码，可复制账号和密码发给团队成员。</EmptyDescription>
+              </EmptyHeader>
               {!adding && (
-                <button
-                  type="button"
-                  onClick={() => setAdding(true)}
-                  style={{ background: 'var(--sb-accent)' }}
-                  className="mt-1 h-9 px-4 rounded-xl text-xs font-medium text-white inline-flex items-center gap-1.5 hover:opacity-90 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>添加第一个子账号</span>
-                </button>
+                <EmptyContent>
+                  <Button type="button" onClick={() => setAdding(true)}>
+                    <Plus data-icon="inline-start" />
+                    添加第一个子账号
+                  </Button>
+                </EmptyContent>
               )}
-            </div>
+            </Empty>
           ) : (
             <div>
-              <div className="hidden md:grid md:grid-cols-[200px_86px_84px_136px_1fr] gap-4 pb-2.5 hairline-b text-[11px] font-medium text-[var(--sb-text-subtle)]">
+              <div className="hidden md:grid md:grid-cols-[minmax(120px,1fr)_82px_76px_116px_148px] gap-4 pb-2.5 text-xs font-medium text-muted-foreground">
                 <span>成员</span>
                 <span>权限</span>
                 <span>状态</span>
@@ -410,6 +345,7 @@ export function TeamModal({
                 <span className="text-right">操作</span>
               </div>
 
+              <Separator className="hidden md:block" />
               <div>
                 {members.map((m) =>
                   editingId === m.id ? (
@@ -421,8 +357,7 @@ export function TeamModal({
                       busy={editBusy}
                       submitLabel="保存"
                       displayPlaceholder="显示名称"
-                      monoUsername
-                      className="py-3 hairline-b"
+                      className="border-b py-3"
                       onUsernameChange={setEditUsername}
                       onDisplayNameChange={setEditDisplayName}
                       onCanApproveChange={setEditCanApprove}
@@ -474,24 +409,20 @@ export function TeamModal({
           )}
         </div>
 
-        {/* 底部静默说明 / 轻量操作反馈 */}
-        <div
-          style={{ borderTop: '0.5px solid var(--sb-divider)' }}
-          className="px-4 sm:px-7 py-3 flex items-center justify-between gap-4 text-[11px] shrink-0"
-        >
+        <Separator />
+        <div className="flex shrink-0 items-center gap-4 px-4 py-3 text-xs sm:px-6" role="status">
           {toast ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-500 animate-sb-enter">
+            <span className="inline-flex items-center gap-1.5 text-success animate-sb-enter">
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>{toast}</span>
             </span>
           ) : (
-            <span className="text-[var(--sb-text-subtle)]">
+            <span className="text-muted-foreground">
               子账号共享你的 AI 模型与亚马逊店铺数据，首次登录需修改初始密码，不可查看或修改系统设置。
             </span>
           )}
         </div>
-      </div>
-    </div>,
-    document.body
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,3 +1,4 @@
+import { amazonReportScope, getEffectiveAmazonSettings, verifiedAmazonConfig } from './amazon-settings-db';
 import { getD1 } from './d1';
 
 /**
@@ -23,6 +24,7 @@ export type DecisionOutcomeVerdict =
 
 export interface DecisionMetricSnapshot {
   capturedAt: number;
+  reportScope?: string;
   /** 仅精确匹配到目标广告活动（campaignId）或商品（SKU/ASIN）才记为可比口径；绝不拿全店汇总顶替 */
   metricScope: 'campaign' | 'sku' | 'unmatched';
   reportStartDate?: string;
@@ -41,6 +43,7 @@ export interface DecisionMetricSnapshot {
   sessions30d?: number;
   conversionRate?: number;
   beforeBid?: number;
+  beforeAdGroupIds?: string[];
   beforeDailyBudget?: number;
   beforeStatus?: string;
   /** 全店大盘仅作为背景参考保存，严禁参与单个活动/SKU 的效果结论判定 */
@@ -344,6 +347,12 @@ export async function claimDecisionOutcomeRemediation(
   }
 }
 
+/** 与报表使用同一站点和授权范围，缺少范围的历史记录不能作为当前店铺的决策依据。 */
+async function currentReportScope(workspaceUserId: string) {
+  const settings = await getEffectiveAmazonSettings(workspaceUserId, 'user');
+  return amazonReportScope(verifiedAmazonConfig(settings));
+}
+
 /** 查询工作区近期已真实提交的决策台账（用于对话与早检前置注入冷却期与回落教训） */
 export async function listRecentAppliedDecisionsByWorkspace(
   workspaceUserId: string,
@@ -358,10 +367,11 @@ export async function listRecentAppliedDecisionsByWorkspace(
          WHERE workspace_user_id = ?
            AND execution_mode = 'applied'
            AND created_at >= ?
+           AND json_extract(baseline_json, '$.reportScope') = ?
          ORDER BY created_at DESC
          LIMIT ?`
       )
-      .bind(workspaceUserId, sinceMs, limit)
+      .bind(workspaceUserId, sinceMs, await currentReportScope(workspaceUserId), limit)
       .all<RawDecisionRow>();
     return (res.results ?? []).map(mapRow);
   } catch {
@@ -382,7 +392,7 @@ export async function listRecentDecisionsForTarget(
   if (!camp && !sku && !asin) return [];
 
   const clauses: string[] = [];
-  const binds: Array<string | number> = [workspaceUserId, sinceMs];
+  const binds: string[] = [];
   if (camp) {
     clauses.push('campaign_id = ?');
     binds.push(camp);
@@ -395,8 +405,6 @@ export async function listRecentDecisionsForTarget(
     clauses.push('LOWER(asin) = LOWER(?)');
     binds.push(asin);
   }
-  binds.push(limit);
-
   try {
     const db = await getD1();
     const res = await db
@@ -405,11 +413,12 @@ export async function listRecentDecisionsForTarget(
          WHERE workspace_user_id = ?
            AND execution_mode = 'applied'
            AND created_at >= ?
+           AND json_extract(baseline_json, '$.reportScope') = ?
            AND (${clauses.join(' OR ')})
          ORDER BY created_at DESC
          LIMIT ?`
       )
-      .bind(...binds)
+      .bind(workspaceUserId, sinceMs, await currentReportScope(workspaceUserId), ...binds, limit)
       .all<RawDecisionRow>();
     return (res.results ?? []).map(mapRow);
   } catch {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchSellerProfile } from '@/lib/amazon/ads-profiles';
 import { fetchSpFbaInventory } from '@/lib/amazon/sp-api';
 import { AmazonLiveConfig, AmazonRegion } from '@/lib/amazon/types';
 import { requireOwnerAuth } from '@/lib/auth/session';
@@ -11,12 +12,6 @@ import {
 import { ensureUserSyncJob } from '@/lib/db/sync-jobs-db';
 import { resolveModelForExecution } from '@/lib/db/models-db';
 import { syncCustomSopInKb } from '@/lib/rag/service';
-
-const ADS_ENDPOINTS: Record<AmazonRegion, string> = {
-  NA: 'https://advertising-api.amazon.com',
-  EU: 'https://advertising-api-eu.amazon.com',
-  FE: 'https://advertising-api-fe.amazon.com',
-};
 
 /** 从回调 URL 或原始字符串中提取授权码 code */
 function extractAuthCode(rawInput: string): string {
@@ -32,46 +27,6 @@ function extractAuthCode(rawInput: string): string {
     }
   }
   return trimmed;
-}
-
-/** 用 access_token 拉取并匹配当前站点的卖家 Profile ID（同时校验 Ads API 连通性） */
-async function fetchMatchedProfileId(
-  region: AmazonRegion,
-  marketplaceId: string,
-  clientId: string,
-  accessToken: string
-): Promise<string> {
-  const profileRes = await fetch(`${ADS_ENDPOINTS[region]}/v2/profiles`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Amazon-Advertising-API-ClientId': clientId,
-      Accept: 'application/json',
-    },
-  });
-  if (!profileRes.ok) {
-    const text = await profileRes.text();
-    throw new Error(`拉取 Ads Profiles 失败 (${profileRes.status})：${text.slice(0, 200)}`);
-  }
-
-  const profiles = (await profileRes.json()) as Array<{
-    profileId: number | string;
-    accountInfo?: { marketplaceStringId?: string; type?: string };
-  }>;
-
-  const matched =
-    profiles.find(
-      (p) =>
-        p.accountInfo?.marketplaceStringId === marketplaceId &&
-        p.accountInfo?.type === 'seller'
-    ) ??
-    profiles.find((p) => p.accountInfo?.type === 'seller') ??
-    profiles[0];
-
-  if (!matched) {
-    throw new Error('当前站点下未找到可用的 Amazon Ads 店铺 Profile');
-  }
-  return String(matched.profileId);
 }
 
 /** 用授权码 code 一步换取长期 Refresh Token 并获取 Profile ID */
@@ -112,7 +67,7 @@ async function exchangeCodeForRefreshAndProfile(params: {
     throw new Error('Amazon LWA 未返回有效的 refresh_token，请重新打开授权链接并点击允许');
   }
 
-  const profileId = await fetchMatchedProfileId(
+  const { profileId } = await fetchSellerProfile(
     params.region,
     params.marketplaceId,
     params.clientId,
@@ -149,12 +104,13 @@ async function verifyAndResolveAdsProfileId(settings: StoredAmazonSettings): Pro
     throw new Error('Ads LWA 未返回有效的 access_token');
   }
 
-  return fetchMatchedProfileId(
+  const { profileId } = await fetchSellerProfile(
     settings.region,
     settings.marketplaceId,
     settings.adsClientId,
     tokenJson.access_token
   );
+  return profileId;
 }
 
 /** 校验 SP-API 凭证真实可用性（只读拉取 FBA 库存） */
@@ -204,9 +160,20 @@ export async function PUT(req: NextRequest) {
   try {
     const body = (await req.json()) as Partial<StoredAmazonSettings> & {
       verifyTarget?: 'sp' | 'ads';
+      expectedVersion?: number;
     };
-    const { verifyTarget, ...patch } = body;
+    const { verifyTarget, expectedVersion, ...patch } = body;
+    // 校验标志与投放目标只能来自服务端的站点验证结果。
+    delete patch.spVerified;
+    delete patch.adsVerified;
+    delete patch.adsProfileId;
     const current = await getEffectiveAmazonSettings(auth.user.id, auth.user.role);
+    if (expectedVersion !== undefined && current.updatedAt !== expectedVersion) {
+      return NextResponse.json(
+        { ok: false, error: '店铺配置已更新，请重新打开设置并核对站点' },
+        { status: 409 }
+      );
+    }
 
     const incomingAdsToken = patch.adsRefreshToken?.trim() || '';
     const isAuthCodeInput =
@@ -242,7 +209,7 @@ export async function PUT(req: NextRequest) {
           adsRefreshToken: exchanged.refreshToken,
           adsProfileId: exchanged.profileId,
           adsVerified: true,
-        });
+        }, current.updatedAt);
         await ensureUserSyncJob(auth.user.id, 'ads_report_30d');
         await ensureUserSyncJob(auth.user.id, 'ads_search_terms_30d');
 
@@ -252,7 +219,7 @@ export async function PUT(req: NextRequest) {
           ...patch,
           adsRefreshToken: undefined,
           adsVerified: false,
-        });
+        }, current.updatedAt);
         return NextResponse.json(
           {
             ok: false,
@@ -265,11 +232,11 @@ export async function PUT(req: NextRequest) {
     }
 
     // 2. 先保存常规字段（若带 verifyTarget 则先重置对应验证态，待真实接口通过后再置 true）
-    await updateAmazonSettings(auth.user.id, {
+    const saved = await updateAmazonSettings(auth.user.id, {
       ...patch,
       ...(verifyTarget === 'sp' ? { spVerified: false } : {}),
       ...(verifyTarget === 'ads' ? { adsVerified: false } : {}),
-    });
+    }, current.updatedAt);
 
     // 若通过主设置接口同步更新或清空了店铺专属 SOP，联动刷新 RAG 知识库索引
     if (patch.customSop !== undefined) {
@@ -293,14 +260,17 @@ export async function PUT(req: NextRequest) {
     const effective = await getEffectiveAmazonSettings(auth.user.id, auth.user.role);
 
     // 3. 按需执行对应接口的真实连通性验证
+    if (saved.updatedAt !== effective.updatedAt) {
+      throw new Error('店铺配置已更新，请重新核对站点后再验证');
+    }
     if (verifyTarget === 'sp') {
       try {
         await verifySpCredentials(effective);
-        const verified = await updateAmazonSettings(auth.user.id, { spVerified: true });
+        const verified = await updateAmazonSettings(auth.user.id, { spVerified: true }, effective.updatedAt);
         await ensureUserSyncJob(auth.user.id, 'sp_sales_traffic_30d');
         return NextResponse.json({ ok: true, settings: verified });
       } catch (err) {
-        const failed = await updateAmazonSettings(auth.user.id, { spVerified: false });
+        const failed = await getMaskedAmazonSettings(auth.user.id);
         return NextResponse.json(
           {
             ok: false,
@@ -318,12 +288,12 @@ export async function PUT(req: NextRequest) {
         const verified = await updateAmazonSettings(auth.user.id, {
           adsProfileId: resolvedProfileId,
           adsVerified: true,
-        });
+        }, effective.updatedAt);
         await ensureUserSyncJob(auth.user.id, 'ads_report_30d');
         await ensureUserSyncJob(auth.user.id, 'ads_search_terms_30d');
         return NextResponse.json({ ok: true, settings: verified });
       } catch (err) {
-        const failed = await updateAmazonSettings(auth.user.id, { adsVerified: false });
+        const failed = await getMaskedAmazonSettings(auth.user.id);
         return NextResponse.json(
           {
             ok: false,

@@ -14,10 +14,10 @@ export const checkInventoryRiskTool: RegisteredTool = {
   execute: async (rawArgs) => {
     const { warningThresholdDays = 14 } = rawArgs as { warningThresholdDays?: number };
     const connector = await getAmazonConnector();
-    const rawRecords = await connector.fetchSkuRecords();
-    const all = rawRecords.map(computeSkuMetrics);
+    const { records, inventoryNotes } = await connector.fetchSkuSnapshot();
+    const all = records.map(computeSkuMetrics);
     const risky = all
-      .filter((item) => item.daysOfSupply <= warningThresholdDays + 7)
+      .filter((item) => item.lifecycleStage !== 'clearance' && item.daysOfSupply <= warningThresholdDays + 7)
       .map((item) => ({
         sku: item.sku,
         asin: item.asin,
@@ -34,6 +34,7 @@ export const checkInventoryRiskTool: RegisteredTool = {
       }));
 
     return {
+      coverageNotes: inventoryNotes,
       thresholdDays: warningThresholdDays,
       atRiskCount: risky.length,
       items: risky,

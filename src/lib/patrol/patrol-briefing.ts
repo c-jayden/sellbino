@@ -10,7 +10,7 @@ import type {
   ToolCallRecord,
   TraceStep,
 } from '@/lib/harness/protocol';
-import type { PatrolAnomaly } from './types';
+import type { PatrolScanResult } from './types';
 
 /** 获取上海时区当前日期与时间（YYYY-MM-DD / HH:mm） */
 export function getShanghaiNow(): { dateStr: string; timeStr: string; shortLabel: string } {
@@ -38,9 +38,12 @@ export function getShanghaiNow(): { dateStr: string; timeStr: string; shortLabel
   };
 }
 
-export function buildPatrolPrompt(anomalies: PatrolAnomaly[], skuCount: number): string {
+export function buildPatrolPrompt({ anomalies, skuCount, coverageNotes }: PatrolScanResult): string {
+  const scope = `【系统主动巡检触发】已检查 ${skuCount} 个 SKU。${
+    coverageNotes.length ? `数据不完整，${coverageNotes.join('、')}。请先说明覆盖范围，禁止推断全店健康。` : ''
+  }`;
   if (anomalies.length === 0) {
-    return `【系统主动巡检触发】已扫描全店 ${skuCount} 个 SKU，当前未触发任何异常阈值。请简明生成一份今日健康经营早报，总结核心表现并给出 2 条增长建议。`;
+    return `${scope}已检查的项目未触发异常。请根据已有数据生成经营早报，说明仍需核对的项目。`;
   }
 
   const list = anomalies
@@ -51,11 +54,11 @@ export function buildPatrolPrompt(anomalies: PatrolAnomaly[], skuCount: number):
     .join('\n');
 
   return [
-    `【系统主动巡检触发】确定性规则引擎刚完成全店 ${skuCount} 个 SKU 扫描，共发现 ${anomalies.length} 项异常：`,
+    `${scope}共发现 ${anomalies.length} 项异常：`,
     list,
     '',
     '请你作为店铺老板身边懂行、说话利索的资深亚马逊运营搭档完成以下动作：',
-    '1. 用大白话 + 精确数据给出「今日异常巡检早报」：先用一句话点透全店整体健康度，再按轻重缓急列出最该盯的库存与广告问题（顺手把 ACOS/TACOS 翻译成老板一眼秒懂的盈亏体感，少说冷冰冰的免责套话）。',
+    '1. 按轻重缓急列出有数据支持的库存与广告问题。SKU 汇总花费不可归给单个活动，缺少对应活动报表、商品绑定或数据过期时，禁止提出调价或暂停申请。',
     '2. 针对最紧急的 1~2 项高耗广告或断货风险，先核对系统前置注入的「近期人工纠偏与冷却期台账」（已被标为误报的场景不再重复告警，T+10 冷却期内对象除非失控不重复调价），再按温和调价（10%~20%）或精准否定废词原则调用审批工具挂起等待人工确认，严禁越权。',
     '3. 在结尾给出 2~3 条今天立刻能动手的排查建议。',
   ].join('\n');
@@ -77,8 +80,7 @@ export async function pickPatrolModel(user: AuthUser, preferredModelId?: string)
 export async function executePatrolHarnessBriefing(params: {
   user: AuthUser;
   preferredModelId?: string;
-  anomalies: PatrolAnomaly[];
-  skuCount: number;
+  scan: PatrolScanResult;
 }): Promise<{
   model: Awaited<ReturnType<typeof pickPatrolModel>>;
   userMsg: HarnessMessage;
@@ -89,7 +91,8 @@ export async function executePatrolHarnessBriefing(params: {
   totalTokens: number;
 }> {
   const model = await pickPatrolModel(params.user, params.preferredModelId);
-  const prompt = buildPatrolPrompt(params.anomalies, params.skuCount);
+  const { scan } = params;
+  const prompt = buildPatrolPrompt(scan);
 
   const now = Date.now();
   const userMsg: HarnessMessage = {
@@ -225,14 +228,23 @@ export async function executePatrolHarnessBriefing(params: {
     },
   };
 
-  await runAgentHarness(harnessPayload, emit);
+  if (scan.connectorMode === 'live' && (model.mode !== 'llm' || !model.apiKey)) {
+    // 实店缺少模型时，保留规则引擎的实际结果，不以演示店的固定剧情代替。
+    assistantText = [
+      `已检查 ${scan.skuCount} 个 SKU，发现 ${scan.anomalies.length} 项异常。当前未配置模型，仅展示规则巡检结果。`,
+      ...scan.coverageNotes,
+      ...scan.anomalies.map((item) => `- **${item.title}**　${item.detail}`),
+    ].join('\n\n');
+  } else {
+    await runAgentHarness(harnessPayload, emit);
+  }
 
   const assistantMsg: HarnessMessage = {
     id: `msg-patrol-ai-${Date.now()}`,
     role: 'assistant',
     content:
       assistantText.trim() ||
-      `已完成全店异常扫描，共发现 ${params.anomalies.length} 项异常，请查看上方工具卡片与审批建议。`,
+      `已检查 ${scan.skuCount} 个 SKU，发现 ${scan.anomalies.length} 项异常。${scan.coverageNotes.join('、')}`,
     createdAt: Date.now(),
     toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
     followups,

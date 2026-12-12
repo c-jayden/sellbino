@@ -2,6 +2,14 @@
 
 import { useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Empty, EmptyDescription } from '@/components/ui/empty';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatAcos } from '@/lib/amazon/ad-metrics';
+import { cn } from '@/lib/utils';
 import type { SearchTermRow } from '@/lib/db/reports-cache-db';
 
 export interface SearchTermsResult {
@@ -22,14 +30,14 @@ export function SearchTermsCard({
   durationMs?: number;
 }) {
   const [tab, setTab] = useState<'wasted' | 'converting'>('wasted');
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
   if (data.status !== 'ready') {
     return (
-      <div className="rounded-2xl glass-card p-4 text-xs text-[var(--sb-text-muted)] flex items-center gap-2">
-        <Search style={{ color: 'var(--sb-accent)' }} className="w-4 h-4 shrink-0" />
-        <span>{data.note || '广告搜索词报表后台同步中，完成后即可查看。'}</span>
-      </div>
+      <Alert role="status">
+        <Search />
+        <AlertDescription>{data.note || '广告搜索词报表正在同步，完成后即可查看。'}</AlertDescription>
+      </Alert>
     );
   }
 
@@ -38,149 +46,85 @@ export function SearchTermsCard({
   const rows = tab === 'wasted' ? wasted : converting;
 
   const handleCopyTerms = async () => {
-    const text = rows.map((r) => r.searchTerm).join('\n');
-    if (!text) return;
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(rows.map((row) => row.searchTerm).join('\n'));
+      setCopyState('copied');
     } catch {
-      // ignore
+      setCopyState('error');
     }
+    setTimeout(() => setCopyState('idle'), 1800);
   };
 
   return (
-    <div className="rounded-2xl glass-card p-4">
-      {/* 顶栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Search className="w-4 h-4 text-[var(--sb-text-muted)] shrink-0" strokeWidth={1.75} />
-          <span className="text-xs font-semibold text-[var(--sb-text)]">
-            广告搜索词诊断
-          </span>
-          {data.filteredBy && (
-            <span
-              title={data.filteredBy}
-              style={{ background: 'var(--sb-pill-bg)' }}
-              className="px-2 py-0.5 text-[11px] rounded-md text-[var(--sb-text-muted)] max-w-[180px] truncate"
-            >
-              筛选：{data.filteredBy}
-            </span>
-          )}
-          {durationMs !== undefined && (
-            <span className="text-[11px] font-mono tabular-nums text-[var(--sb-text-subtle)]">
-              {durationMs}ms
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div
-            style={{
-              background: 'var(--sb-pill-bg)',
-              border: '1px solid var(--sb-card-border)',
-            }}
-            className="inline-flex p-0.5 rounded-lg text-[11px] tabular-nums"
-          >
-            <button
-              type="button"
-              onClick={() => setTab('wasted')}
-              style={{
-                background: tab === 'wasted' ? 'var(--sb-pill-active-bg)' : 'transparent',
-                color: tab === 'wasted' ? 'var(--sb-danger)' : 'var(--sb-text-muted)',
-              }}
-              className="px-2 py-0.5 rounded-md font-medium transition cursor-pointer"
-            >
-              烧钱 0 出单 ({wasted.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('converting')}
-              style={{
-                background: tab === 'converting' ? 'var(--sb-pill-active-bg)' : 'transparent',
-                color: tab === 'converting' ? 'var(--sb-success)' : 'var(--sb-text-muted)',
-              }}
-              className="px-2 py-0.5 rounded-md font-medium transition cursor-pointer"
-            >
-              高转化出单词 ({converting.length})
-            </button>
-          </div>
-
-          {rows.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleCopyTerms()}
-              style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium hover:opacity-85 transition cursor-pointer"
-            >
-              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              {copied ? '已复制' : tab === 'wasted' ? '复制否定词' : '复制词表'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 列表 */}
-      {rows.length === 0 ? (
-        <div className="rounded-xl glass-card p-4 text-center text-xs text-[var(--sb-text-muted)]">
-          {data.filteredBy
-            ? `活动「${data.filteredBy}」近 30 天暂无${tab === 'wasted' ? '高花费零出单' : '出单'}搜索词记录`
-            : tab === 'wasted'
-              ? '暂无高花费零出单的搜索词'
-              : '暂无出单搜索词记录'}
-        </div>
-      ) : (
-        <div className="space-y-1.5">
-          {rows.slice(0, 8).map((r, idx) => (
-            <div
-              key={`${r.campaignId}-${r.searchTerm}-${idx}`}
-              className="rounded-xl glass-card px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 text-xs"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {tab === 'converting' && (
-                    <span
-                      style={{ background: 'var(--sb-success)' }}
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                    />
-                  )}
-                  <span title={r.searchTerm} className="font-medium text-[var(--sb-text)] truncate">
-                    {r.searchTerm}
-                  </span>
+    <Card className="@container">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
+          <Search aria-hidden className="size-4" />
+          <span>广告搜索词诊断</span>
+          {durationMs !== undefined && <Badge variant="secondary">{durationMs} ms</Badge>}
+          {data.filteredBy && <Badge variant="outline" className="h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]">筛选 · {data.filteredBy}</Badge>}
+        </CardTitle>
+        <Button
+          type="button" size="sm" variant="outline" disabled={!rows.length}
+          className="min-h-11 w-28 sm:min-h-8"
+          onClick={handleCopyTerms}
+          aria-live="polite"
+        >
+          {copyState === 'copied' ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
+          {copyState === 'copied' ? '已复制' : copyState === 'error' ? '复制失败' : tab === 'wasted' ? '复制否定词' : '复制词表'}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <Tabs
+          value={tab}
+          onValueChange={(next) => {
+            if (next === 'wasted' || next === 'converting') {
+              setTab(next);
+              setCopyState('idle');
+            }
+          }}
+        >
+          <TabsList aria-label="按转化情况筛选" className="min-h-11 max-w-full sm:min-h-8">
+            <TabsTrigger value="wasted">高花费零出单 {wasted.length}</TabsTrigger>
+            <TabsTrigger value="converting">高转化 {converting.length}</TabsTrigger>
+          </TabsList>
+          {(['wasted', 'converting'] as const).map((key) => (
+            <TabsContent key={key} value={key} className="min-w-0 divide-y">
+              {key === tab && !rows.length && (
+                <Empty className="p-3">
+                  <EmptyDescription>
+                    {data.filteredBy && `活动「${data.filteredBy}」`}暂无{tab === 'wasted' ? '高花费零出单' : '出单'}搜索词
+                  </EmptyDescription>
+                </Empty>
+              )}
+              {key === tab && rows.map((row, idx) => (
+                <div
+                  key={`${row.campaignId}-${row.searchTerm}-${idx}`}
+                  className="flex flex-col gap-2 py-3 last:pb-0 @min-[580px]:flex-row @min-[580px]:items-center"
+                >
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <div className="font-medium">{row.searchTerm}</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">{row.campaignName || row.campaignId}</div>
+                  </div>
+                  <dl className={cn(
+                    'grid gap-2 text-right tabular-nums [overflow-wrap:anywhere] [&_dt]:text-xs [&_dt]:text-muted-foreground',
+                    tab === 'wasted' ? 'grid-cols-2 @min-[580px]:w-44' : 'grid-cols-4 @min-[580px]:w-80'
+                  )}>
+                    <div><dt>花费</dt><dd className={cn(tab === 'wasted' && 'text-destructive')}>${row.spend.toFixed(2)}</dd></div>
+                    <div><dt>点击</dt><dd>{row.clicks}</dd></div>
+                    {tab === 'converting' && (
+                      <>
+                        <div><dt>归因</dt><dd className="text-success">${row.sales.toFixed(2)}</dd></div>
+                        <div><dt>ACOS</dt><dd>{formatAcos(row.acos, row.spend, row.sales)}</dd></div>
+                      </>
+                    )}
+                  </dl>
                 </div>
-                <div className="text-[11px] text-[var(--sb-text-subtle)] truncate mt-0.5">
-                  {r.campaignName || r.campaignId}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 font-mono tabular-nums text-[11px] pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--sb-divider)]">
-                <div className="text-right">
-                  <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">花费</div>
-                  <span style={{ color: tab === 'wasted' ? 'var(--sb-danger)' : 'var(--sb-text)' }}>
-                    ${r.spend.toFixed(2)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">点击</div>
-                  <span className="text-[var(--sb-text-muted)]">{r.clicks}</span>
-                </div>
-                {tab === 'converting' && (
-                  <>
-                    <div className="text-right">
-                      <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">归因</div>
-                      <span style={{ color: 'var(--sb-success)' }}>${r.sales.toFixed(2)}</span>
-                    </div>
-                    <div className="text-right w-12">
-                      <div className="text-[11px] text-[var(--sb-text-subtle)] font-sans">ACOS</div>
-                      <span className="text-[var(--sb-text)]">{r.acos ?? 0}%</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+              ))}
+            </TabsContent>
           ))}
-        </div>
-      )}
-    </div>
+        </Tabs>
+      </CardContent>
+    </Card>
   );
 }

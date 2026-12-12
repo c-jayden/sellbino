@@ -1,4 +1,9 @@
 import crypto from 'node:crypto';
+import type { CampaignBaseline } from '@/lib/amazon/types';
+import { buildCampaignPreview } from '@/lib/harness/tools/mutate-campaign';
+import {
+  amazonApprovalScope, amazonExecutionMode, amazonReportScope, getEffectiveAmazonSettings, verifiedAmazonConfig,
+} from '@/lib/db/amazon-settings-db';
 import { extractApprovalTargetKey } from '@/lib/db/approval-executions-db';
 import {
   claimDecisionOutcomeRemediation,
@@ -29,92 +34,45 @@ export interface RemediationTriggerResult {
  * - 调价/调预算且基线存有 beforeBid / beforeDailyBudget → 建议恢复至变更前竞价/预算；
  * - 暂停广告（pause）→ 建议重新启用（enable）。
  */
-function buildOptionalRollbackProposal(
-  decision: DecisionOutcomeRecord
-): { approval: PendingApproval; toolArgs: Record<string, unknown> } | null {
-  if (decision.toolName !== 'mutate_ad_campaign' || !decision.campaignId) {
-    return null;
-  }
+function buildOptionalRollbackProposal(decision: DecisionOutcomeRecord) {
+  const { campaignId, baseline, action, args } = decision;
+  if (decision.toolName !== 'mutate_ad_campaign' || !campaignId || !baseline ||
+      decision.executionStatus !== 'APPLIED_TO_AMAZON_ADS' ||
+      (action !== 'pause' && action !== 'adjust_budget_bid')) return null;
+
+  const pause = action === 'pause';
+  const bid = !pause && baseline.beforeBid && baseline.beforeBid > 0 ? baseline.beforeBid : undefined;
+  const budget = !pause && baseline.beforeDailyBudget && baseline.beforeDailyBudget > 0
+    ? baseline.beforeDailyBudget : undefined;
+  if (!pause && !bid && !budget) return null;
 
   const callId = `rollback-${decision.decisionId}-${crypto.randomUUID().slice(0, 6)}`;
-  const targetLabel = decision.campaignName || decision.campaignId;
-
-  if (decision.action === 'pause') {
-    const toolArgs = {
-      action: 'enable',
-      campaignId: decision.campaignId,
-      reason: `T+10 后窗观察显示暂停后指标承压，按基线建议人工确认是否恢复投放（原决策 ${decision.decisionId}）`,
-    };
-    return {
-      toolArgs,
-      approval: {
-        callId,
-        toolName: 'mutate_ad_campaign',
-        title: `回滚建议：重新启用广告活动 (${targetLabel})`,
-        description: toolArgs.reason,
-        args: toolArgs,
-        diffPreview: [
-          {
-            field: '广告投放状态',
-            before: '已暂停 (Paused)',
-            after: '恢复投放 (Enabled)',
-            impact: '恢复原广告流量（需人工确认当前库存充足）',
-          },
-        ],
-      },
-    };
-  }
-
-  if (decision.action === 'adjust_budget_bid') {
-    const beforeBid = decision.baseline?.beforeBid;
-    const beforeBudget = decision.baseline?.beforeDailyBudget;
-    const hasBid = typeof beforeBid === 'number' && beforeBid > 0;
-    const hasBudget = typeof beforeBudget === 'number' && beforeBudget > 0;
-    if (!hasBid && !hasBudget) return null;
-
-    const toolArgs: Record<string, unknown> = {
-      action: 'adjust_budget_bid',
-      campaignId: decision.campaignId,
-      ...(hasBid ? { newBid: beforeBid } : {}),
-      ...(hasBudget ? { newDailyBudget: beforeBudget } : {}),
-      reason: `T+10 后窗观察显示指标回落，建议人工审核是否恢复变更前基线参数（原决策 ${decision.decisionId}）`,
-    };
-
-    const diffPreview: Array<{ field: string; before: string; after: string; impact: string }> = [];
-    if (hasBid) {
-      const currentBid = typeof decision.args.newBid === 'number' ? `$${decision.args.newBid}` : '当前值';
-      diffPreview.push({
-        field: 'CPC 默认竞价',
-        before: currentBid,
-        after: `$${beforeBid.toFixed(2)}`,
-        impact: '恢复变更前基线竞价（可审批前微调）',
-      });
-    }
-    if (hasBudget) {
-      const currentBudget =
-        typeof decision.args.newDailyBudget === 'number' ? `$${decision.args.newDailyBudget}` : '当前值';
-      diffPreview.push({
-        field: '每日广告预算',
-        before: currentBudget,
-        after: `$${beforeBudget}`,
-        impact: '恢复变更前基线预算（可审批前微调）',
-      });
-    }
-
-    return {
-      toolArgs,
-      approval: {
-        callId,
-        toolName: 'mutate_ad_campaign',
-        title: `回滚建议：恢复变更前竞价/预算 (${targetLabel})`,
-        description: toolArgs.reason as string,
-        args: toolArgs,
-        diffPreview,
-      },
-    };
-  }
-
-  return null;
+  const toolArgs = {
+    action: pause ? 'enable' as const : 'adjust_budget_bid' as const,
+    campaignId,
+    ...(bid ? { newBid: bid } : {}),
+    ...(budget ? { newDailyBudget: budget } : {}),
+    reason: `观察期内指标回落。按上次提交值预览，执行前将再次核对当前值。原决策 ${decision.decisionId}`,
+  };
+  const lastBid = args.newBid;
+  const expected: CampaignBaseline = {
+    campaignId,
+    name: decision.campaignName || campaignId,
+    state: pause || baseline.beforeStatus === 'paused' ? 'PAUSED' : 'ENABLED',
+    dailyBudget: typeof args.newDailyBudget === 'number' ? args.newDailyBudget : undefined,
+    adGroups: bid && typeof lastBid === 'number'
+      ? baseline.beforeAdGroupIds?.map((adGroupId) => ({ adGroupId, defaultBid: lastBid }))
+      : undefined,
+  };
+  const preview = buildCampaignPreview(toolArgs, expected);
+  const approval: PendingApproval = {
+    ...preview,
+    title: `回滚建议 · ${preview.title}`,
+    callId,
+    toolName: 'mutate_ad_campaign',
+    args: toolArgs,
+  };
+  return { toolArgs, approval, campaignBaseline: approval.blockedReason ? undefined : expected };
 }
 
 /**
@@ -144,13 +102,17 @@ export async function triggerRegressedRemediation(params: {
   const targetLabel =
     decision.campaignName || decision.sku || decision.asin || decision.targetId;
   const createdDate = new Date(decision.createdAt).toISOString().slice(0, 10);
-  const rollback = buildOptionalRollbackProposal(decision);
+  const settings = await getEffectiveAmazonSettings(decision.workspaceUserId, 'user');
+  const rollback = decision.baseline?.reportScope === amazonReportScope(verifiedAmazonConfig(settings))
+    ? buildOptionalRollbackProposal(decision)
+    : null;
 
   let pendingApprovalBatch: PendingApprovalBatch | null = null;
   if (rollback) {
     const resumeToken = `res-remedy-${now}-${crypto.randomUUID().slice(0, 6)}`;
     await saveSuspendedRun({
       resumeToken,
+      approvalScope: amazonApprovalScope(settings),
       workspaceUserId: decision.workspaceUserId,
       mode: 'llm',
       stepIndex: 1,
@@ -174,6 +136,7 @@ export async function triggerRegressedRemediation(params: {
           toolName: rollback.approval.toolName,
           targetKey: extractApprovalTargetKey(rollback.approval.toolName, rollback.toolArgs),
           args: rollback.toolArgs,
+          campaignBaseline: rollback.campaignBaseline,
         },
       ],
       completedToolResults: [],
@@ -181,6 +144,7 @@ export async function triggerRegressedRemediation(params: {
     });
     pendingApprovalBatch = {
       resumeToken,
+      executionMode: amazonExecutionMode(settings),
       approvals: [rollback.approval],
     };
   }

@@ -4,8 +4,10 @@
  * 结合简历《亚马逊电商 AI 运营中台》真实业务场景：
  * - 区分广告归因销售（Ad Sales）与总销售（Total Sales）
  * - 计算 ACOS、TACOS、ROAS、库存周转天数（Days of Supply）
- * - 支持经由 HITL 人工审批后，真实修改内存中的广告竞价与预算状态
+ * - 演练只生成变更前后对比，不修改其他访客共享的样本数据
  */
+
+import { adCostPercent, formatAcos } from '../amazon/ad-metrics';
 
 export type SkuLifecycleStage = 'launch' | 'growth' | 'mature' | 'clearance';
 
@@ -73,9 +75,9 @@ export interface AmazonSkuRecord {
   /** 关联的 Sponsored Products 广告活动 */
   campaignId: string;
   campaignName: string;
-  campaignStatus: 'enabled' | 'paused';
-  currentBid: number;
-  dailyBudget: number;
+  campaignStatus?: 'enabled' | 'paused';
+  currentBid?: number;
+  dailyBudget?: number;
   targetAcos: number;
   /** 标记是否已录入真实采购/FBA成本（为 false 时不输出虚假的 100% 毛利率） */
   hasCostData?: boolean;
@@ -87,7 +89,13 @@ export interface AmazonSkuRecord {
   conversionRate?: number;
 }
 
-const INITIAL_STORE_DATA: AmazonSkuRecord[] = [
+type DemoSkuRecord = AmazonSkuRecord & {
+  currentBid: number;
+  dailyBudget: number;
+  campaignStatus: 'enabled' | 'paused';
+};
+
+const INITIAL_STORE_DATA: readonly DemoSkuRecord[] = [
   {
     sku: 'SB-ERG-MOUSE-01',
     asin: 'B09X7K2M4P',
@@ -153,20 +161,8 @@ const INITIAL_STORE_DATA: AmazonSkuRecord[] = [
   },
 ];
 
-// 使用 globalThis 保持 Next.js dev HMR 期间内存状态稳定
-const globalForStore = globalThis as unknown as {
-  sellbinoStore?: AmazonSkuRecord[];
-};
-
-function getStore(): AmazonSkuRecord[] {
-  if (!globalForStore.sellbinoStore) {
-    globalForStore.sellbinoStore = structuredClone(INITIAL_STORE_DATA);
-  }
-  return globalForStore.sellbinoStore;
-}
-
 /** 确定性指标计算：消除大模型算术幻觉（含真实保本 ACOS、生命周期分层、样本量守门与参考目标竞价） */
-export function computeSkuMetrics(item: AmazonSkuRecord) {
+export function computeSkuMetrics<T extends AmazonSkuRecord>(item: T) {
   const adSynced = item.hasAdMetrics !== false;
   const costAvailable =
     item.hasCostData !== false && (item.unitCost > 0 || item.fbaFee > 0);
@@ -185,26 +181,9 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
       ? Math.max(0, item.inboundShippingCost)
       : 0;
 
-  const acos = !adSynced
-    ? null
-    : item.adSales30d > 0
-      ? Number(((item.adSpend30d / item.adSales30d) * 100).toFixed(1))
-      : item.adSpend30d > 0
-        ? 999
-        : 0;
-  const acos7d =
-    !adSynced || item.adSpend7d === undefined
-      ? null
-      : (item.adSales7d ?? 0) > 0
-        ? Number(((item.adSpend7d / (item.adSales7d ?? 1)) * 100).toFixed(1))
-        : item.adSpend7d > 0
-          ? 999
-          : 0;
-  const tacos = !adSynced
-    ? null
-    : item.totalSales30d > 0
-      ? Number(((item.adSpend30d / item.totalSales30d) * 100).toFixed(1))
-      : 0;
+  const acos = adSynced ? adCostPercent(item.adSpend30d, item.adSales30d) : null;
+  const acos7d = adSynced ? adCostPercent(item.adSpend7d, item.adSales7d) : null;
+  const tacos = adSynced ? adCostPercent(item.adSpend30d, item.totalSales30d) : null;
   const roas = !adSynced
     ? null
     : item.adSpend30d > 0
@@ -217,7 +196,7 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
     adSynced &&
     (item.adSpend30d >= minSpendSample || (item.adClicks30d ?? 0) >= 15);
 
-  const dailyUnits = Number((item.totalUnits30d / 30).toFixed(1));
+  const dailyUnits = item.totalUnits30d / 30;
   const daysOfSupply = dailyUnits > 0 ? Number((item.fbaStock / dailyUnits).toFixed(1)) : 999;
 
   // 真实广告前单件净毛利：售价 × (1 - 平台佣金率 - 退货损耗率) - 采购成本 - FBA 费 - 头程运费
@@ -258,14 +237,14 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
   const issues: string[] = [];
 
   // ACOS 诊断：严格结合样本量与生命周期阶段，避免小样本或新品期误报
-  if (acos !== null && item.adSpend30d > 0) {
-    const acosLabel = acos >= 999 ? '∞ (0出单)' : `${acos}%`;
+  if (adSynced && item.adSpend30d > 0) {
+    const acosLabel = formatAcos(acos, item.adSpend30d, item.adSales30d);
     if (!adSampleSufficient) {
       issues.push(
-        `广告样本量偏小（花费 $${item.adSpend30d.toFixed(1)}），${acos >= 999 ? '暂未出单' : `ACOS ${acosLabel}`}，暂作观察`
+        `广告样本量偏小（花费 $${item.adSpend30d.toFixed(1)}），${acos === null ? '暂无归因销售' : `ACOS ${acosLabel}`}，暂作观察`
       );
     } else if (lifecycleStage === 'launch') {
-      if (acos > Math.max(100, item.targetAcos * 2.5)) {
+      if (acos === null || acos > Math.max(100, item.targetAcos * 2.5)) {
         healthStatus = 'warning';
         issues.push(`新品推广期 ACOS 偏高 (${acosLabel})，建议排查无效废词与转化率`);
       }
@@ -274,13 +253,17 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
         breakevenAcos !== null && breakevenAcos > 0
           ? Math.max(item.targetAcos + 5, breakevenAcos)
           : item.targetAcos + 8;
-      if (acos > alertLine) {
+      if (acos === null || acos > alertLine) {
         healthStatus = 'critical';
-        issues.push(
-          breakevenAcos !== null
-            ? `ACOS 超越真实保本线 (${acosLabel} vs 保本 ${breakevenAcos}% / 目标 ${item.targetAcos}%)`
-            : `ACOS 严重超标 (${acosLabel} vs 目标 ${item.targetAcos}%)`
-        );
+        if (acos === null) {
+          issues.push(`广告已花费 $${item.adSpend30d.toFixed(2)}，暂无归因销售额`);
+        } else {
+          issues.push(
+            breakevenAcos !== null
+              ? `ACOS 超越真实保本线 (${acosLabel} vs 保本 ${breakevenAcos}% / 目标 ${item.targetAcos}%)`
+              : `ACOS 严重超标 (${acosLabel} vs 目标 ${item.targetAcos}%)`
+          );
+        }
       }
     }
   }
@@ -289,7 +272,9 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
   if (lifecycleStage !== 'clearance') {
     if (daysOfSupply < 14) {
       healthStatus = 'critical';
-      issues.push(`断货风险极高（仅剩 ${daysOfSupply} 天可售，在途 ${item.inboundStock} 件）`);
+      issues.push(item.fbaStock === 0
+        ? `FBA 已断货，在途 ${item.inboundStock} 件`
+        : `断货风险极高（仅剩 ${daysOfSupply} 天可售，在途 ${item.inboundStock} 件）`);
     } else if (daysOfSupply < 21) {
       if (healthStatus === 'healthy') healthStatus = 'warning';
       issues.push(`库存偏紧（剩余 ${daysOfSupply} 天可售，建议温和控速）`);
@@ -307,7 +292,7 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
     tacos,
     roas,
     adSampleSufficient,
-    dailyUnits,
+    dailyUnits: Number(dailyUnits.toFixed(2)),
     daysOfSupply,
     grossMarginPerUnit,
     grossMarginRate,
@@ -319,7 +304,7 @@ export function computeSkuMetrics(item: AmazonSkuRecord) {
 }
 
 export function queryAllSkuMetrics(skuFilter?: string) {
-  const list = getStore();
+  const list = INITIAL_STORE_DATA;
   const filtered = skuFilter
     ? list.filter(
         (s) =>
@@ -338,7 +323,7 @@ export function updateCampaignBid(params: {
   newBid: number;
   newDailyBudget?: number;
 }) {
-  const list = getStore();
+  const list = INITIAL_STORE_DATA;
   const target = list.find((s) => s.campaignId === params.campaignId);
   if (!target) {
     throw new Error(`未找到广告活动 ${params.campaignId}`);
@@ -349,19 +334,14 @@ export function updateCampaignBid(params: {
     dailyBudget: target.dailyBudget,
   };
 
-  target.currentBid = Number(params.newBid.toFixed(2));
-  if (typeof params.newDailyBudget === 'number') {
-    target.dailyBudget = Math.round(params.newDailyBudget);
-  }
-
   return {
     campaignId: target.campaignId,
     campaignName: target.campaignName,
     sku: target.sku,
     before,
     after: {
-      bid: target.currentBid,
-      dailyBudget: target.dailyBudget,
+      bid: Number(params.newBid.toFixed(2)),
+      dailyBudget: params.newDailyBudget ?? target.dailyBudget,
     },
     updatedAt: new Date().toISOString(),
   };
@@ -369,24 +349,19 @@ export function updateCampaignBid(params: {
 
 /** 高危写操作：暂停广告活动（防止即将断货的 SKU 继续放量导致断货降权） */
 export function pauseCampaign(params: { campaignId: string }) {
-  const list = getStore();
+  const list = INITIAL_STORE_DATA;
   const target = list.find((s) => s.campaignId === params.campaignId);
   if (!target) {
     throw new Error(`未找到广告活动 ${params.campaignId}`);
   }
   const beforeStatus = target.campaignStatus;
-  target.campaignStatus = 'paused';
   return {
     campaignId: target.campaignId,
     campaignName: target.campaignName,
     sku: target.sku,
     beforeStatus,
-    afterStatus: target.campaignStatus,
+    afterStatus: 'paused' as const,
     fbaStock: target.fbaStock,
     updatedAt: new Date().toISOString(),
   };
-}
-
-export function resetStoreData() {
-  globalForStore.sellbinoStore = structuredClone(INITIAL_STORE_DATA);
 }

@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { Tooltip } from '../Tooltip';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
 
 interface GlassStepperInputProps {
+  id: string;
   value: number;
   min: number;
   max: number;
@@ -14,6 +15,7 @@ interface GlassStepperInputProps {
 
 /** 极简数字步进器（带最小/最大边界钳制与即时 Tooltip） */
 export function GlassStepperInput({
+  id,
   value,
   min,
   max,
@@ -34,38 +36,31 @@ export function GlassStepperInput({
   };
 
   return (
-    <div className="inline-flex w-full items-center rounded-xl hairline-input px-1 py-0.5 sm:py-1">
-      <Tooltip content="减少">
-        <button
-          type="button"
-          onClick={() => commit(String(value - step))}
-          aria-label="减少"
-          className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer shrink-0"
-        >
-          <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-        </button>
-      </Tooltip>
-      <input
-        type="text"
+    <InputGroup>
+      <InputGroupAddon align="inline-start">
+        <InputGroupButton size="icon-xs" aria-label="减少" disabled={value <= min} onClick={() => commit(String(value - step))}>
+          <Minus />
+        </InputGroupButton>
+      </InputGroupAddon>
+      <InputGroupInput
+        id={id}
         inputMode="numeric"
         value={displayValue}
         onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))}
         onBlur={() => commit(displayValue)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
         }}
-        className="w-full bg-transparent text-center font-mono text-[13px] sm:text-xs text-[var(--sb-text)] focus:outline-none"
+        className="min-w-0 px-0 text-center tabular-nums"
       />
-      <Tooltip content="增加">
-        <button
-          type="button"
-          onClick={() => commit(String(value + step))}
-          aria-label="增加"
-          className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg inline-flex items-center justify-center text-[var(--sb-text-subtle)] hover:text-[var(--sb-text)] hover:bg-slate-400/10 transition cursor-pointer shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-        </button>
-      </Tooltip>
-    </div>
+      <InputGroupAddon align="inline-end">
+        <InputGroupButton size="icon-xs" aria-label="增加" disabled={value >= max} onClick={() => commit(String(value + step))}>
+          <Plus />
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
   );
 }

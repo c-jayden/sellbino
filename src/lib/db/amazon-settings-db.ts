@@ -1,4 +1,5 @@
-import type { AmazonRegion } from '../amazon/types';
+import { createHash } from 'node:crypto';
+import type { AmazonLiveConfig, AmazonRegion } from '../amazon/types';
 import type { SkuLifecycleStage, SkuStrategyProfile } from '../harness/store';
 import { decryptSecret, encryptSecret } from '../security/crypto';
 import type { UserRole } from './auth-db';
@@ -48,6 +49,48 @@ export interface MaskedAmazonSettings {
   skuProfiles: SkuStrategyProfile[];
   customSop: string;
   updatedAt: number;
+}
+
+/** 已保存的令牌可供重新验证。只有当前站点通过验证的连接才可用于读写和同步。 */
+export function verifiedAmazonConfig(s: StoredAmazonSettings): AmazonLiveConfig {
+  return {
+    region: s.region,
+    marketplaceId: s.marketplaceId,
+    dryRun: s.dryRun,
+    spClientId: s.spClientId,
+    spClientSecret: s.spClientSecret,
+    spRefreshToken: s.spVerified ? s.spRefreshToken : '',
+    adsClientId: s.adsClientId,
+    adsClientSecret: s.adsClientSecret,
+    adsRefreshToken: s.adsVerified && s.adsProfileId ? s.adsRefreshToken : '',
+    adsProfileId: s.adsVerified ? s.adsProfileId : '',
+  };
+}
+
+/** 同站点也可能改绑卖家。只保存连接指纹，不把令牌放进缓存键或审批快照。 */
+export function amazonReportScope(config: AmazonLiveConfig): string {
+  return createHash('sha256')
+    .update(JSON.stringify([
+      config.region, config.marketplaceId, config.adsProfileId || '',
+      config.spClientId || '', config.spRefreshToken || '',
+      config.adsClientId || '', config.adsRefreshToken || '',
+    ]))
+    .digest('hex');
+}
+
+export function amazonExecutionMode(s?: StoredAmazonSettings | null) {
+  if (s?.connectorMode !== 'live') return 'mock';
+  return s.dryRun === false ? 'live' : 'dry_run';
+}
+
+export function amazonApprovalScope(s: StoredAmazonSettings): string {
+  return `${amazonExecutionMode(s)}:${amazonReportScope(verifiedAmazonConfig(s))}`;
+}
+
+/** 异步同步任务需传入启动时的 scope，防止切站后旧任务回写到新站。 */
+export async function amazonReportKey(userId: string, scope?: string): Promise<string> {
+  const current = scope ?? amazonReportScope(verifiedAmazonConfig(await getEffectiveAmazonSettings(userId, 'user')));
+  return `${userId}:${current}`;
 }
 
 function normalizeLifecycle(raw?: string): SkuLifecycleStage {
@@ -174,7 +217,7 @@ export async function getMaskedAmazonSettings(userId: string): Promise<MaskedAma
     hasAdsClientSecret: Boolean(s.adsClientSecret),
     hasAdsRefreshToken: Boolean(s.adsRefreshToken),
     adsProfileId: s.adsProfileId,
-    adsVerified: s.adsVerified && Boolean(s.adsRefreshToken),
+    adsVerified: s.adsVerified && Boolean(s.adsRefreshToken && s.adsProfileId),
     skuProfiles: s.skuProfiles,
     customSop: s.customSop,
     updatedAt: s.updatedAt,
@@ -187,9 +230,12 @@ export async function getMaskedAmazonSettings(userId: string): Promise<MaskedAma
  */
 export async function updateAmazonSettings(
   userId: string,
-  patch: Partial<StoredAmazonSettings>
+  patch: Partial<StoredAmazonSettings>,
+  expectedVersion?: number
 ): Promise<MaskedAmazonSettings> {
   const current = await getEffectiveAmazonSettings(userId, 'user');
+  const conflict = '店铺配置已更新，请重新打开设置并核对站点';
+  if (expectedVersion !== undefined && expectedVersion !== current.updatedAt) throw new Error(conflict);
   const next: StoredAmazonSettings = {
     connectorMode: patch.connectorMode ?? current.connectorMode,
     dryRun: patch.dryRun ?? current.dryRun,
@@ -222,8 +268,21 @@ export async function updateAmazonSettings(
         : current.skuProfiles,
     customSop:
       patch.customSop !== undefined ? String(patch.customSop).slice(0, 2000) : current.customSop,
-    updatedAt: Date.now(),
+    updatedAt: Math.max(Date.now(), current.updatedAt + 1),
   };
+
+  const changedSite = next.region !== current.region || next.marketplaceId !== current.marketplaceId;
+  if (changedSite) next.dryRun = true;
+  if (changedSite || next.spClientId !== current.spClientId ||
+      next.spClientSecret !== current.spClientSecret || next.spRefreshToken !== current.spRefreshToken) {
+    next.spVerified = patch.spVerified === true;
+  }
+  if (changedSite || next.adsClientId !== current.adsClientId ||
+      next.adsClientSecret !== current.adsClientSecret || next.adsRefreshToken !== current.adsRefreshToken ||
+      next.adsProfileId !== current.adsProfileId) {
+    next.adsVerified = patch.adsVerified === true && Boolean(patch.adsProfileId?.trim());
+  }
+  if (!next.adsVerified) next.adsProfileId = '';
 
   const persisted: StoredAmazonSettings = {
     ...next,
@@ -234,16 +293,34 @@ export async function updateAmazonSettings(
   };
 
   const db = await getD1();
-  await db
+  const save = db
     .prepare(
       `INSERT INTO user_amazon_settings (user_id, payload_json, updated_at)
        VALUES (?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          payload_json = excluded.payload_json,
-         updated_at = excluded.updated_at`
+         updated_at = excluded.updated_at
+       WHERE user_amazon_settings.updated_at = ?`
     )
-    .bind(userId, JSON.stringify(persisted), next.updatedAt)
-    .run();
+    .bind(userId, JSON.stringify(persisted), next.updatedAt, current.updatedAt);
+
+  // 切站或换授权后，新报表立即到期。与配置写入共用一个事务，旧轮询的 updated_at 不再有效。
+  const scopeChanged = amazonReportScope(verifiedAmazonConfig(current)) !==
+    amazonReportScope(verifiedAmazonConfig(next));
+  const write = scopeChanged
+    ? (await db.batch([
+        db.prepare(
+          `UPDATE scheduled_sync_jobs
+           SET status = 'idle', pending_external_id = NULL, pending_meta_json = NULL,
+               last_run_at = NULL, last_error = NULL, next_run_at = ?, updated_at = MAX(updated_at + 1, ?)
+           WHERE user_id = ? AND COALESCE(
+             (SELECT updated_at FROM user_amazon_settings WHERE user_id = ?), 0
+           ) = ?`
+        ).bind(Date.now(), next.updatedAt, userId, userId, current.updatedAt),
+        save,
+      ]))[1]
+    : await save.run();
+  if (write.meta.changes === 0) throw new Error(conflict);
 
   return getMaskedAmazonSettings(userId);
 }

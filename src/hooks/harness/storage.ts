@@ -1,4 +1,4 @@
-import { BUILTIN_DEMO_MODEL, HarnessSessionRecord, ModelRegistryState } from './types';
+import { BUILTIN_DEMO_MODEL, type HarnessSessionRecord, type ModelRegistryState } from './types';
 
 /**
  * Storage Adapter：集中管理浏览器 URL ?session= 参数与 localStorage 本地记忆
@@ -55,42 +55,52 @@ function pendingAdsSyncStorageKey(userId: string | null): string {
     : PENDING_ADS_SYNC_SESSION_PREFIX;
 }
 
-/** 读取本机近期由对话显式触发的异步广告报表绑定 sessionId（超时自动失效） */
-export function loadPendingAdsSyncSessionId(userId: string | null): string | null {
+export interface PendingAdsSync {
+  sessionId: string;
+  reportScope: string;
+  createdAt: number;
+}
+
+/** 刷新后仅恢复仍能确认站点和会话的监听。 */
+export function loadPendingAdsSync(userId: string | null): PendingAdsSync | null {
   if (typeof window === 'undefined' || !userId) return null;
   try {
     const raw = window.localStorage.getItem(pendingAdsSyncStorageKey(userId));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { sessionId?: string; createdAt?: number };
+    const parsed = JSON.parse(raw) as PendingAdsSync;
     if (
       !parsed?.sessionId ||
+      typeof parsed.reportScope !== 'string' || !parsed.reportScope ||
       typeof parsed.createdAt !== 'number' ||
       Date.now() - parsed.createdAt > PENDING_ADS_SYNC_TTL_MS
     ) {
       window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
       return null;
     }
-    return parsed.sessionId;
+    return parsed;
   } catch {
     return null;
   }
 }
 
-export function savePendingAdsSyncSessionId(userId: string | null, sessionId: string) {
-  if (typeof window === 'undefined' || !userId || !sessionId) return;
+export function savePendingAdsSync(userId: string | null, binding: PendingAdsSync) {
+  if (typeof window === 'undefined' || !userId || !binding.sessionId || !binding.reportScope) return;
   try {
     window.localStorage.setItem(
       pendingAdsSyncStorageKey(userId),
-      JSON.stringify({ sessionId, createdAt: Date.now() })
+      JSON.stringify(binding)
     );
   } catch {
     // ignore
   }
 }
 
-export function clearPendingAdsSyncSessionId(userId: string | null) {
+export function clearPendingAdsSync(userId: string | null, binding: PendingAdsSync) {
   if (typeof window === 'undefined' || !userId) return;
   try {
+    const current = loadPendingAdsSync(userId);
+    if (current?.sessionId !== binding.sessionId || current.reportScope !== binding.reportScope ||
+        current.createdAt !== binding.createdAt) return;
     window.localStorage.removeItem(pendingAdsSyncStorageKey(userId));
   } catch {
     // ignore

@@ -11,10 +11,12 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth.error) return auth.error;
 
-  if (auth.user.role === 'demo') {
+  // 无站点标识的旧版监听无法确认归属，停止通知。
+  const expectedScope = req.headers.get('X-SellBino-Report-Scope');
+  if (auth.user.role === 'demo' || !expectedScope) {
     return NextResponse.json({ ok: true, status: 'idle' });
   }
 
-  const state = await pollAdsSyncStatusForUser(auth.user.workspaceUserId);
+  const state = await pollAdsSyncStatusForUser(auth.user.workspaceUserId, expectedScope);
   return NextResponse.json({ ok: true, ...state });
 }

@@ -1,3 +1,4 @@
+import { runWithApprovalScope } from '@/lib/amazon';
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import {
   claimApprovalCallExecution,
@@ -48,16 +49,21 @@ export async function handleApprovalBatchResume(
   }
 
   const reqUser = getCurrentRequestUser();
-  const isDemoMode = !reqUser || reqUser.role === 'demo' || payload.config.mode === 'demo';
-  if (isDemoMode) {
+  // 演示剧本没有服务端断点。真实提案不能因为原模型下线就被当成演练。
+  if (!reqUser || reqUser.role === 'demo' || batch.resumeToken.startsWith('demo-')) {
     await handleDemoApprovalBatch(batch.decisions, guardrails, emit);
+    return;
+  }
+
+  if (payload.config.mode === 'demo' && batch.decisions.some((d) => d.approved)) {
+    emit({ type: 'error', message: '原模型不可用，未执行任何变更。请选用可用的模型并重新发起审批。' });
     return;
   }
 
   const workspaceUserId = reqUser.workspaceUserId;
   const suspended = await consumeSuspendedRun(batch.resumeToken, workspaceUserId);
 
-  if (!suspended) {
+  if (!suspended?.approvalScope) {
     const existingExecs = await listApprovalExecutionsByToken(workspaceUserId, batch.resumeToken);
     if (existingExecs.length > 0) {
       emit({
@@ -80,11 +86,12 @@ export async function handleApprovalBatchResume(
     emit({
       type: 'error',
       message:
-        '该审批会话已失效、已被处理或不属于当前工作区，为防止重复或越权写操作已拦截执行；如需调整请重新发起诊断并生成新的审批提案。',
+        '该审批已处理、已失效、工作区不匹配，或站点、授权、演练模式已变更。已拦截本次执行，请重新发起诊断。',
     });
     return;
   }
 
+  const { approvalScope } = suspended;
   const serverPendingMap = extractServerPendingMap(suspended);
   const stepIndex = (suspended.stepIndex ?? 0) + 1;
 
@@ -225,17 +232,20 @@ export async function handleApprovalBatchResume(
     let durationMs = 0;
     let uiComponent: ToolCallRecord['uiComponent'];
     try {
-      const execRes = await executeToolViaGateway(serverItem.toolName, safeArgs);
+      const execRes = await runWithApprovalScope(approvalScope, () =>
+        executeToolViaGateway(serverItem.toolName, safeArgs, serverItem.campaignBaseline)
+      );
       result = execRes.result;
       durationMs = execRes.durationMs;
       uiComponent = execRes.uiComponent;
     } catch (err) {
+      unverifiedCount += 1;
       const errMsg = err instanceof Error ? err.message : String(err);
       await finalizeApprovalCallExecution({
         callId: serverItem.callId,
         workspaceUserId,
-        executionMode: 'pending',
-        executionStatus: 'FAILED',
+        executionMode: 'unverified',
+        executionStatus: 'STATUS_UNVERIFIED',
         errorMessage: errMsg,
       });
       batchToolResults.push({
@@ -245,13 +255,13 @@ export async function handleApprovalBatchResume(
         output: {
           type: 'text',
           value: JSON.stringify({
-            status: 'EXECUTION_FAILED',
+            status: 'STATUS_UNVERIFIED',
             error: errMsg,
-            message: '写操作调用失败，未生效，请向运营如实说明报错原因。',
+            message: '未取得完整执行回执。请说明报错原因，核实执行状态后再决定是否重试。',
           }),
         },
       });
-      summaryLines.push(`- ⚠️ **执行失败** \`${serverItem.toolName}\`：${errMsg}`);
+      summaryLines.push(`- ⚠️ **状态待核实** \`${serverItem.toolName}\`：${errMsg}`);
       continue;
     }
 
@@ -301,6 +311,7 @@ export async function handleApprovalBatchResume(
     try {
       decisionRecord = await recordApprovalDecisionOutcome({
         workspaceUserId,
+        approvalScope,
         actorUserId: reqUser.id,
         callId: serverItem.callId,
         toolName: serverItem.toolName,
@@ -336,17 +347,7 @@ export async function handleApprovalBatchResume(
       // 知识库归档异常由定时任务按 kb_synced = 0 自动补写
     }
 
-    summaryLines.push(
-      `- ${
-        classification.isDryRun
-          ? '🧪'
-          : classification.isNotApplied
-            ? '⏭️'
-            : classification.isApplied
-              ? '✅'
-              : '❓'
-      } **${classification.summaryPrefix}** \`${serverItem.toolName}\`（状态：\`${classification.executionStatus}\`，入参：\`${JSON.stringify(safeArgs)}\`）`
-    );
+    summaryLines.push(`- **${classification.summaryPrefix}** · ${targetKey}`);
   }
 
   if (suspended.mode === 'llm' && payload.config.apiKey) {
@@ -373,7 +374,7 @@ export async function handleApprovalBatchResume(
       ? `本次审批处理完成：${summaryNotes.join('，')}。`
       : '本次审批队列已全部拒绝，未对任何广告或商品做修改。';
 
-  const finalMessage = `### 批量 HITL 审批执行回执\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
+  const finalMessage = `### 审批结果\n\n${summaryLines.join('\n')}\n\n${footerNote}`;
   emit({ type: 'text_delta', delta: finalMessage });
   emit({
     type: 'run_completed',

@@ -25,6 +25,10 @@ export class MockAmazonConnector implements AmazonConnector {
     return queryAllSkuMetrics(skuFilter);
   }
 
+  async fetchSkuSnapshot(skuFilter?: string) {
+    return { records: await this.fetchSkuRecords(skuFilter), inventoryNotes: [] };
+  }
+
   async fetchInboundShipments(skuFilter?: string): Promise<InboundShipmentRecord[]> {
     const mockShipments: InboundShipmentRecord[] = [
       {

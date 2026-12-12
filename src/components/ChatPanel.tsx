@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowDown, Loader2 } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import type { DiagnosticFeedbackRating } from '@/lib/db/feedback-db';
 import {
   ApprovalDecisionItem,
@@ -9,8 +9,8 @@ import {
   HarnessRunStatus,
   PendingApprovalBatch,
 } from '@/lib/harness/protocol';
-import { ModelProfile } from '@/hooks/useHarnessSession';
-import { ApprovalCard } from './ApprovalCard';
+import type { HarnessSessionRecord, ModelProfile } from '@/hooks/useHarnessSession';
+import { ApprovalCard, type ApprovalDrafts } from './ApprovalCard';
 import { ChatComposer } from './chat/ChatComposer';
 import { ChatWelcomeScreen } from './chat/ChatWelcomeScreen';
 import { MessageItem } from './chat/MessageItem';
@@ -22,13 +22,24 @@ import {
   TIME_DIVIDER_GAP_MS,
 } from './chat/message-utils';
 import { DEMO_QUICK_PROMPTS, LIVE_QUICK_PROMPTS } from './chat/slash-commands';
-import { useChatScrollLock } from './chat/useChatScrollLock';
-import { Tooltip } from './Tooltip';
+import { Button } from './ui/button';
+import { Marker, MarkerContent, MarkerIcon } from './ui/marker';
+import { Spinner } from './ui/spinner';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from './ui/message-scroller';
 
 interface ChatPanelProps {
   userId?: string;
   sessionId?: string | null;
   draftReady?: boolean;
+  sessions: HarnessSessionRecord[];
+  onOpenSession: (id: string) => void;
   sessionTitle: string;
   messages: HarnessMessage[];
   pendingApprovalBatch: PendingApprovalBatch | null;
@@ -54,11 +65,13 @@ interface ChatPanelProps {
   canApproveActions?: boolean;
 }
 
-/** 主对话面板（组合模式：欢迎卡片 + MessageItem 列表 + ApprovalCard + 悬浮按钮 + ChatComposer） */
+/** https://ui.shadcn.com/docs/ai-elements/base/chat — 保留业务事件和批量审批状态。 */
 export function ChatPanel({
   userId,
   sessionId = null,
   draftReady = true,
+  sessions,
+  onOpenSession,
   sessionTitle,
   messages,
   pendingApprovalBatch,
@@ -83,6 +96,8 @@ export function ChatPanel({
   canOpenSettings = true,
   canApproveActions = true,
 }: ChatPanelProps) {
+  // 按批次暂存编辑，切换会话不会丢失，退出工作台即清除。
+  const [approvalDrafts, setApprovalDrafts] = useState<Record<string, ApprovalDrafts>>({});
   const [copiedActionKey, setCopiedActionKey] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<
     Record<string, { rating: DiagnosticFeedbackRating; note: string }>
@@ -102,25 +117,7 @@ export function ChatPanel({
     }));
   }, []);
 
-  const isEmpty = messages.length === 0;
-  const {
-    scrollContainerRef,
-    contentWrapperRef,
-    endRef,
-    showScrollBottom,
-    handleScroll,
-    scrollToBottom,
-    cancelScrollAnim,
-    markPinnedForSend,
-  } = useChatScrollLock({
-    sessionId,
-    isEmpty,
-    messages,
-    pendingApprovalBatch,
-    status,
-    queuedCount: queuedPrompts.length,
-  });
-
+  const isEmpty = messages.length === 0 && !pendingApprovalBatch;
   useEffect(() => {
     let cancelled = false;
     if (!sessionId) return;
@@ -196,14 +193,21 @@ export function ChatPanel({
 
   const quickPrompts = activeModel.mode === 'demo' ? DEMO_QUICK_PROMPTS : LIVE_QUICK_PROMPTS;
   const busy = status === 'running' || status === 'self_healing';
-  const showMobileInspectorFab = Boolean(onOpenMobileInspector && messages.length > 0 && !busy);
+  const approvalRef = React.useRef<HTMLDivElement>(null);
+  // 打开带审批的会话时，从变更单首行开始核对。
+  const pendingToken = pendingApprovalBatch?.resumeToken;
+  useEffect(() => {
+    if (!pendingToken) return;
+    const frame = requestAnimationFrame(() => approvalRef.current?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, [pendingToken]);
+
   const tokenBudget = Math.max(1, activeModel.tokenBudget);
   const tokenPct = Math.min(100, Math.round((totalTokens / tokenBudget) * 100));
 
   const submitPrompt = (text: string, steerNow = false) => {
     const val = text.trim();
     if (!val) return;
-    markPinnedForSend();
     if (!val.startsWith('/')) {
       setGlobalHistory((prev) => {
         const next = [val, ...prev.filter((item) => item !== val)].slice(0, MAX_PROMPT_HISTORY);
@@ -227,168 +231,141 @@ export function ChatPanel({
   };
 
   return (
-    <main className="flex-1 flex flex-col min-w-0 glass-panel rounded-2xl overflow-hidden">
-      {/* 极简会话头 */}
-      <div className="h-12 shrink-0 hairline-b px-4 sm:px-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
+    <main className="flex-1 flex flex-col min-w-0 border bg-card text-card-foreground shadow-xs dark:shadow-none rounded-2xl overflow-hidden">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-sm font-medium">{sessionTitle}</h1>
           {busy && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] animate-pulse shrink-0" />
-          )}
-          {status === 'waiting_approval' && (
-            <span
-              style={{ background: 'var(--sb-warn)' }}
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-            />
-          )}
-          <span className="text-xs font-medium text-[var(--sb-text)] truncate">{sessionTitle}</span>
-          {busy && (
-            <span className="text-[11px] text-[var(--sb-text-subtle)] shrink-0">
-              {isCompacting
-                ? '· 正在优化上下文'
-                : status === 'self_healing'
-                ? '· 自愈修复中'
-                : '· 处理中'}
-            </span>
-          )}
-          {status === 'waiting_approval' && (
-            <span style={{ color: 'var(--sb-warn)' }} className="text-[11px] shrink-0">
-              · 等待审批
+            <span role="status" className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <Spinner aria-hidden />
+              {isCompacting ? '正在优化上下文' : status === 'self_healing' ? '正在修复' : '处理中'}
             </span>
           )}
         </div>
-      </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {pendingApprovalBatch && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => approvalRef.current?.scrollIntoView({ block: 'start' })}
+            >
+              <span className="text-warning">待审批 {pendingApprovalBatch.approvals.length} 项</span>
+            </Button>
+          )}
+          {!isEmpty && onOpenMobileInspector && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                onOpenMobileInspector();
+              }}
+              aria-label="打开执行轨迹与沙盒"
+              aria-haspopup="dialog"
+              className="relative -mr-2 size-11 lg:hidden"
+            >
+              <Activity />
+              {hasInspectorActivity && <span className="absolute right-2 top-2 size-1.5 rounded-full bg-primary" />}
+            </Button>
+          )}
+        </div>
+      </header>
 
-      {/* 主对话流 + 底部悬浮按钮（移动/平板端底部预留 pb-16 避免悬浮按钮遮挡最后一条消息） */}
-      <div className="flex-1 min-h-0 relative flex flex-col">
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          onWheel={cancelScrollAnim}
-          onTouchStart={cancelScrollAnim}
-          className={`flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-6 ${
-            isEmpty
-              ? 'sb-scrollbar-none flex flex-col justify-start sm:justify-center pt-5 pb-4 sm:pt-8 sm:pb-14'
-              : `pt-4 sm:pt-5 ${showMobileInspectorFab ? 'pb-16 lg:pb-5' : 'pb-5'}`
-          }`}
+      {/* shadcn AI Elements / Chat：空态从顶部开始，消息滚动由 MessageScroller 管理。 */}
+      {isEmpty ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 pt-5 pb-4 sm:px-6 sm:pt-8 sm:pb-12 [@media(max-height:500px)]:pt-2">
+          <ChatWelcomeScreen
+            quickPrompts={quickPrompts}
+            sessions={sessions}
+            onOpenSession={onOpenSession}
+            onSelectPrompt={submitPrompt}
+          />
+        </div>
+      ) : (
+        <MessageScrollerProvider
+          key={sessionId}
+          autoScroll={!pendingApprovalBatch}
+          defaultScrollPosition={pendingApprovalBatch ? 'last-anchor' : 'end'}
+          scrollPreviousItemPeek={8}
         >
-          {isEmpty ? (
-            <ChatWelcomeScreen quickPrompts={quickPrompts} onSelectPrompt={submitPrompt} />
-          ) : (
-            <div ref={contentWrapperRef} className="space-y-4">
-              {messages.map((msg, idx) => {
-                const prev = idx > 0 ? messages[idx - 1] : null;
-                const showTimeDivider =
-                  !msg.isCompactionBoundary &&
-                  Boolean(prev?.createdAt && msg.createdAt) &&
-                  msg.createdAt - (prev?.createdAt ?? 0) >= TIME_DIVIDER_GAP_MS;
-
-                return (
-                  <React.Fragment key={msg.id}>
-                    {showTimeDivider && (
-                      <div className="max-w-3xl mx-auto flex justify-center py-1 select-none animate-sb-enter">
-                        <span className="text-[11px] font-mono text-[var(--sb-text-subtle)] opacity-75">
-                          {formatMessageTime(msg.createdAt)}
-                        </span>
-                      </div>
-                    )}
-                    <MessageItem
-                      msg={msg}
-                      isLatest={idx === messages.length - 1}
-                      busy={busy}
-                      status={status}
-                      hasPendingApproval={Boolean(pendingApprovalBatch)}
-                      copiedActionKey={copiedActionKey}
-                      onCopy={(k, t) => void copyMessageContent(k, t)}
-                      onOpenSandbox={onOpenSandbox}
-                      onSelectFollowup={(p) => submitPrompt(p)}
-                      onRetry={onRetryMessage}
-                      feedback={feedbackMap[msg.id]}
-                      onSubmitFeedback={handleSubmitFeedback}
+          <MessageScroller className="flex-1">
+            <MessageScrollerViewport aria-label="运营会话">
+              <MessageScrollerContent
+                aria-busy={busy}
+                data-approval={pendingApprovalBatch ? 'pending' : undefined}
+                className="mx-auto max-w-[51rem] gap-4 px-3.5 py-5 sm:px-6 data-[approval=pending]:*:[content-visibility:visible]"
+              >
+                {messages.map((msg, idx) => {
+                  const prev = messages[idx - 1];
+                  const showTime = !msg.isCompactionBoundary && prev?.createdAt && msg.createdAt &&
+                    msg.createdAt - prev.createdAt >= TIME_DIVIDER_GAP_MS;
+                  return (
+                    <MessageScrollerItem
+                      key={msg.id}
+                      messageId={msg.id}
+                      scrollAnchor={msg.role === 'user'}
+                    >
+                      {Boolean(showTime) && (
+                        <Marker variant="separator" className="mb-4">
+                          <MarkerContent>{formatMessageTime(msg.createdAt)}</MarkerContent>
+                        </Marker>
+                      )}
+                      <MessageItem
+                        msg={msg}
+                        isLatest={idx === messages.length - 1}
+                        busy={busy}
+                        status={status}
+                        hasPendingApproval={Boolean(pendingApprovalBatch)}
+                        copiedActionKey={copiedActionKey}
+                        onCopy={(k, t) => void copyMessageContent(k, t)}
+                        onOpenSandbox={onOpenSandbox}
+                        onSelectFollowup={(p) => submitPrompt(p)}
+                        onRetry={onRetryMessage}
+                        feedback={feedbackMap[msg.id]}
+                        onSubmitFeedback={handleSubmitFeedback}
+                      />
+                    </MessageScrollerItem>
+                  );
+                })}
+                {pendingApprovalBatch && canApproveActions && (
+                  <MessageScrollerItem ref={approvalRef} messageId="pending-approval" scrollAnchor className="scroll-mt-3">
+                    <ApprovalCard
+                      key={pendingApprovalBatch.resumeToken}
+                      batch={pendingApprovalBatch}
+                      disabled={busy}
+                      modelUnavailable={!pendingApprovalBatch.resumeToken.startsWith('demo-') &&
+                        (activeModel.mode === 'demo' || !activeModel.hasApiKey)}
+                      drafts={approvalDrafts[pendingApprovalBatch.resumeToken] ?? {}}
+                      onChange={(drafts) => setApprovalDrafts((prev) => ({
+                        ...prev, [pendingApprovalBatch.resumeToken]: drafts,
+                      }))}
+                      onSubmitBatch={(decisions) => {
+                        setApprovalDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[pendingApprovalBatch.resumeToken];
+                          return next;
+                        });
+                        onSubmitApprovalBatch(decisions);
+                      }}
                     />
-                  </React.Fragment>
-                );
-              })}
-
-              {pendingApprovalBatch && canApproveActions && (
-                <div className="max-w-3xl mx-auto animate-sb-enter">
-                  <ApprovalCard
-                    key={pendingApprovalBatch.resumeToken}
-                    batch={pendingApprovalBatch}
-                    disabled={busy}
-                    canApprove={canApproveActions}
-                    onSubmitBatch={onSubmitApprovalBatch}
-                  />
-                </div>
-              )}
-
-              {isCompacting && (
-                <div className="max-w-3xl mx-auto flex items-center gap-3 py-1 animate-sb-enter">
-                  <div className="flex-1 h-px" style={{ background: 'var(--sb-divider)' }} />
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--sb-accent)] px-2.5 py-0.5 rounded-full glass-card">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    正在优化上下文...
-                  </span>
-                  <div className="flex-1 h-px" style={{ background: 'var(--sb-divider)' }} />
-                </div>
-              )}
-
-              <div ref={endRef} />
-            </div>
-          )}
-        </div>
-
-        {/* 居中悬浮回底按钮 */}
-        {!isEmpty && (
-          <div
-            className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-20 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              showScrollBottom
-                ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
-                : 'opacity-0 translate-y-2 scale-95 pointer-events-none'
-            }`}
-          >
-            <Tooltip content="回到底部最新消息">
-              <button
-                type="button"
-                tabIndex={showScrollBottom ? 0 : -1}
-                aria-label="回到底部最新消息"
-                onClick={() => scrollToBottom(false)}
-                className="sb-float-surface w-10 h-10 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
-              >
-                <ArrowDown className="w-4 h-4" />
-              </button>
-            </Tooltip>
-          </div>
-        )}
-
-        {/* 移动 / 平板端右下角悬浮检查器按钮：未开聊前隐藏，首轮有输出/结束后渐显 */}
-        {onOpenMobileInspector && (
-          <div
-            className={`lg:hidden absolute bottom-3 right-3 z-20 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              showMobileInspectorFab
-                ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-                : 'opacity-0 scale-90 translate-y-2 pointer-events-none'
-            }`}
-          >
-            <Tooltip content="执行轨迹 / 隔离沙盒 / 快照" side="left">
-              <button
-                type="button"
-                tabIndex={showMobileInspectorFab ? 0 : -1}
-                aria-label="打开执行轨迹与沙盒"
-                onClick={onOpenMobileInspector}
-                className="sb-float-surface relative w-10 h-10 rounded-full flex items-center justify-center text-[var(--sb-text-muted)] hover:text-[var(--sb-text)] transition-colors cursor-pointer"
-              >
-                <Activity className="w-4 h-4" />
-                {hasInspectorActivity && (
-                  <span
-                    style={{ background: 'var(--sb-accent)' }}
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full"
-                  />
+                  </MessageScrollerItem>
                 )}
-              </button>
-            </Tooltip>
-          </div>
-        )}
-      </div>
+                {isCompacting && (
+                  <MessageScrollerItem messageId="compacting">
+                    <Marker variant="separator">
+                      <MarkerIcon><Spinner /></MarkerIcon>
+                      <MarkerContent>正在优化上下文</MarkerContent>
+                    </Marker>
+                  </MessageScrollerItem>
+                )}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            {!pendingApprovalBatch && <MessageScrollerButton aria-label="回到底部最新消息" />}
+          </MessageScroller>
+        </MessageScrollerProvider>
+      )}
 
       <ChatComposer
         userId={userId}
@@ -397,7 +374,7 @@ export function ChatPanel({
         busy={busy}
         hasPendingApproval={Boolean(pendingApprovalBatch)}
         isCompacting={isCompacting}
-        canCompact={tokenPct >= 50 && !busy && !isCompacting && messages.length > 2}
+        canCompact={!pendingApprovalBatch && tokenPct >= 50 && !busy && !isCompacting && messages.length > 2}
         totalTokens={totalTokens}
         tokenBudget={tokenBudget}
         tokenPct={tokenPct}

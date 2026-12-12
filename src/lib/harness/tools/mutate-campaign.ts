@@ -1,132 +1,123 @@
 import { z } from 'zod';
 import { getAmazonConnector } from '../../amazon';
+import type { CampaignBaseline, CampaignChange } from '../../amazon/types';
+import {
+  campaignBlockReason,
+  campaignImpact,
+  MAX_CAMPAIGN_BID,
+  MAX_DAILY_BUDGET,
+  MIN_CAMPAIGN_BID,
+  MIN_DAILY_BUDGET,
+} from '../campaign-diff';
 import { queryAllSkuMetrics } from '../store';
 import type { RegisteredTool } from './types';
 
-/**
- * 统一广告变更工具（合并原 adjust_ad_campaign_bid 与 pause_sku_campaign）
- *
- * 设计亮点：
- * 底层均操作 Amazon Ads PUT /sp/campaigns，通过 action 枚举统一收口：
- * - adjust_budget_bid: 调整 CPC 竞价 / 每日预算
- * - pause: 暂停广告（防断货降权或止血）
- * - enable: 重新启用广告
- * 统一绑定 riskLevel: 'require_approval'，由 HITL 批量网关集中审批与审计。
- */
+const campaignParameters = z.object({
+  action: z.enum(['adjust_budget_bid', 'pause', 'enable'])
+    .describe('调价/调预算、暂停或启用广告活动。仅调价/调预算动作可带金额。'),
+  campaignId: z.string().trim().min(1).describe('目标广告活动 ID'),
+  newBid: z.number().min(MIN_CAMPAIGN_BID).max(MAX_CAMPAIGN_BID).multipleOf(0.01)
+    .optional().describe('启用广告组的目标默认竞价（美元）'),
+  newDailyBudget: z.number().min(MIN_DAILY_BUDGET).max(MAX_DAILY_BUDGET).multipleOf(0.01)
+    .optional().describe('目标每日预算（美元）'),
+  reason: z.string().describe('经营或库存依据，金额与调幅由系统计算'),
+});
+
+type CampaignArgs = z.infer<typeof campaignParameters>;
+
+export function buildCampaignPreview(args: CampaignArgs, baseline?: CampaignBaseline) {
+  const blockedReason = campaignBlockReason(args, baseline);
+  const target = baseline?.name && baseline.name !== args.campaignId
+    ? `${baseline.name} (${args.campaignId})`
+    : args.campaignId;
+  const common = { blockedReason, description: args.reason };
+  if (args.action !== 'adjust_budget_bid') {
+    const pause = args.action === 'pause';
+    return {
+      ...common,
+      title: `${pause ? '暂停' : '启用'}广告活动 · ${target}`,
+      diffPreview: [{
+        field: '广告投放状态',
+        before: !baseline ? '未取得原值' : baseline.state === 'PAUSED' ? '已暂停' : '投放中',
+        after: pause ? '已暂停' : '投放中',
+        impact: pause ? '停止此活动投放' : '恢复此活动投放',
+      }],
+    };
+  }
+
+  const groups = baseline?.adGroups ?? [];
+  const bids = groups.map((g) => g.defaultBid);
+  const mixed = new Set(bids).size > 1;
+  const amountRow = (field: string, beforeAmount: number | undefined, next?: number) => ({
+    field,
+    beforeAmount,
+    before: beforeAmount === undefined ? '未取得原值' : `$${beforeAmount.toFixed(2)}`,
+    after: next === undefined ? '保持不变' : `$${next.toFixed(2)}`,
+    impact: next === undefined ? '不调整' : beforeAmount === undefined
+      ? '无法计算调幅'
+      : campaignImpact(field, beforeAmount, next),
+  });
+  const bidRow = amountRow('CPC 默认竞价', mixed ? undefined : bids[0], args.newBid);
+  if (mixed) {
+    bidRow.before = `$${Math.min(...bids).toFixed(2)} – $${Math.max(...bids).toFixed(2)}`;
+  }
+  return {
+    ...common,
+    title: `调整广告${args.newBid === undefined ? '预算' : args.newDailyBudget === undefined ? '竞价' : '竞价与预算'} · ${target}`,
+    diffPreview: [
+      ...(args.newBid === undefined ? [] : [bidRow]),
+      ...(args.newDailyBudget === undefined ? [] : [amountRow('每日广告预算', baseline?.dailyBudget, args.newDailyBudget)]),
+      ...(groups.length > 1 ? [{
+        field: '启用广告组',
+        before: `${groups.length} 个`,
+        after: mixed ? '需分别核对' : '统一调整默认竞价',
+        impact: '影响全部启用广告组',
+      }] : []),
+    ],
+  };
+}
+
+export function buildDemoCampaignPreview(rawArgs: CampaignChange & { reason: string }) {
+  const target = queryAllSkuMetrics(rawArgs.campaignId).find((c) => c.campaignId === rawArgs.campaignId);
+  return buildCampaignPreview(rawArgs, target ? {
+    campaignId: target.campaignId,
+    name: target.campaignName,
+    state: target.campaignStatus === 'paused' ? 'PAUSED' : 'ENABLED',
+    dailyBudget: target.dailyBudget,
+    adGroups: target.currentBid ? [{ adGroupId: target.campaignId, defaultBid: target.currentBid }] : [],
+  } : undefined);
+}
+
+/** 仅服务端获取基线，不接受模型或客户端提供的旧值。 */
+export async function prepareCampaignApproval(rawArgs: Record<string, unknown>) {
+  const args = campaignParameters.parse(rawArgs);
+  const connector = await getAmazonConnector();
+  if (connector.mode === 'mock') return { preview: buildDemoCampaignPreview(args) };
+  const baseline = await connector.fetchCampaignBaseline?.(args).catch(() => undefined);
+  const preview = buildCampaignPreview(args, baseline);
+  return { preview, baseline: preview.blockedReason ? undefined : baseline };
+}
+
 export const mutateAdCampaignTool: RegisteredTool = {
   name: 'mutate_ad_campaign',
   description:
-    '向运营人员发起一条亚马逊 Sponsored Products 广告变更审批提案，支持三种动作：adjust_budget_bid（调整竞价/日预算）、pause（暂停广告）、enable（重新启用广告）。注意：不会直接生效，权限网关会自动在前端弹出审批卡片等待确认或微调。',
+    '向运营发起 Sponsored Products 变更审批，支持调整默认竞价或日预算、暂停、重新启用。审批通过前不执行。',
   riskLevel: 'require_approval',
   uiComponent: 'bid_approval_diff',
-  parameters: z.object({
-    action: z
-      .enum(['adjust_budget_bid', 'pause', 'enable'])
-      .describe('变更动作：adjust_budget_bid（调价/调预算）| pause（暂停）| enable（启用）'),
-    campaignId: z.string().describe('目标广告活动 ID'),
-    newBid: z.number().min(0.1).max(20).optional().describe('当 action=adjust_budget_bid 时的目标 CPC 竞价（美元）'),
-    newDailyBudget: z.number().min(10).max(5000).optional().describe('目标每日预算（美元）'),
-    reason: z.string().describe('本次变更的经营/库存依据与预期收益'),
-  }),
-  buildApprovalPreview: (rawArgs) => {
-    const args = rawArgs as {
-      action: 'adjust_budget_bid' | 'pause' | 'enable';
-      campaignId: string;
-      newBid?: number;
-      newDailyBudget?: number;
-      reason: string;
-    };
-    const [target] = queryAllSkuMetrics(args.campaignId);
-    const oldBid = target?.currentBid ?? 1.85;
-    const oldBudget = target?.dailyBudget ?? 120;
-
-    if (args.action === 'pause' || args.action === 'enable') {
-      const toPaused = args.action === 'pause';
-      return {
-        title: `审批高危操作：${toPaused ? '暂停' : '启用'}广告活动 (${args.campaignId})`,
-        description: args.reason,
-        diffPreview: [
-          {
-            field: '广告投放状态',
-            before: toPaused ? '投放中 (Enabled)' : '已暂停 (Paused)',
-            after: toPaused ? '已暂停 (Paused)' : '投放中 (Enabled)',
-            impact: toPaused ? '停止曝光保库存' : '恢复广告流量',
-          },
-          {
-            field: '关联 SKU',
-            before: target ? `${target.sku} (${target.daysOfSupply} 天可售)` : args.campaignId,
-            after: toPaused ? '防断货降权保护' : '恢复推广',
-            impact: '高风险状态变更',
-          },
-        ],
-      };
-    }
-
-    const nextBid = args.newBid ?? oldBid;
-    const bidDeltaNum = ((nextBid - oldBid) / oldBid) * 100;
-    const bidDeltaPct = bidDeltaNum.toFixed(1);
-    const isAggressiveBid = Math.abs(bidDeltaNum) > 25;
-    const bidImpact = isAggressiveBid
-      ? `${bidDeltaNum > 0 ? '+' : ''}${bidDeltaPct}% ⚠️ 调幅超 25%，可能断流或剧烈波动，建议微调 10%~20%`
-      : `${bidDeltaNum > 0 ? '+' : ''}${bidDeltaPct}%（温和安全区间）`;
-
-    const nextBudget = args.newDailyBudget ?? oldBudget;
-    const budgetDeltaNum = oldBudget > 0 ? ((nextBudget - oldBudget) / oldBudget) * 100 : 0;
-    const budgetImpact =
-      args.newDailyBudget && args.newDailyBudget !== oldBudget
-        ? Math.abs(budgetDeltaNum) > 35
-          ? `${budgetDeltaNum > 0 ? '+' : ''}${budgetDeltaNum.toFixed(0)}% ⚠️ 预算变动较大`
-          : `${budgetDeltaNum > 0 ? '+' : ''}${budgetDeltaNum.toFixed(0)}%`
-        : '保持不变';
-
-    return {
-      title: `审批高危操作：调整广告竞价/预算 (${args.campaignId})`,
-      description: args.reason,
-      diffPreview: [
-        {
-          field: 'CPC 默认竞价',
-          before: `$${oldBid.toFixed(2)}`,
-          after: `$${nextBid.toFixed(2)}`,
-          impact: bidImpact,
-        },
-        {
-          field: '每日广告预算',
-          before: `$${oldBudget}`,
-          after: `$${nextBudget}`,
-          impact: budgetImpact,
-        },
-      ],
-    };
-  },
-  execute: async (rawArgs) => {
-    const args = rawArgs as {
-      action: 'adjust_budget_bid' | 'pause' | 'enable';
-      campaignId: string;
-      newBid?: number;
-      newDailyBudget?: number;
-      reason: string;
-    };
+  parameters: campaignParameters,
+  buildApprovalPreview: (rawArgs) => buildCampaignPreview(campaignParameters.parse(rawArgs)),
+  execute: async (rawArgs, baseline) => {
+    const { reason, ...change } = rawArgs as CampaignArgs;
     const connector = await getAmazonConnector();
-    const updated = await connector.mutateCampaign({
-      action: args.action,
-      campaignId: args.campaignId,
-      newBid: args.newBid,
-      newDailyBudget: args.newDailyBudget,
-    });
-    const isDryRun = connector.mode === 'mock' || updated.dryRun === true;
-    const finalStatus = isDryRun
-      ? 'DRY_RUN_VALIDATED'
-      : updated.applied === false
-        ? updated.status || 'NO_CHANGES_APPLIED'
-        : updated.status || 'APPLIED_TO_AMAZON_ADS';
-
+    const updated = await connector.mutateCampaign(change, baseline);
+    const dryRun = connector.mode === 'mock' || updated.dryRun;
     return {
       ...updated,
-      dryRun: isDryRun,
-      applied: isDryRun ? false : updated.applied !== false,
+      dryRun,
+      applied: !dryRun && updated.applied === true,
       connectorMode: connector.mode,
-      reason: args.reason,
-      status: finalStatus,
+      reason,
+      status: dryRun ? 'DRY_RUN_VALIDATED' : updated.status ?? 'STATUS_UNVERIFIED',
     };
   },
 };

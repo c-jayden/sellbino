@@ -34,7 +34,7 @@ export async function runSessionContextCompaction(params: RunSessionContextCompa
   } = params;
 
   const currentSess = getSession();
-  if (!currentSess) return null;
+  if (!currentSess || currentSess.pendingApprovalBatch) return null;
 
   const effectiveMsgs = buildEffectiveLlmHistory(currentSess.messages);
   if (effectiveMsgs.length <= 2) return null;
@@ -80,7 +80,6 @@ export async function runSessionContextCompaction(params: RunSessionContextCompa
         ...s,
         messages: [...s.messages, boundaryMsg],
         totalTokens: afterTokens,
-        pendingApprovalBatch: null,
         traces: [
           ...s.traces,
           {

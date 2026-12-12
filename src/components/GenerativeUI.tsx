@@ -1,6 +1,11 @@
 'use client';
 
-import { Code2, Loader2 } from 'lucide-react';
+import { AlertTriangle, Code2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
+import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
 import { ToolCallRecord } from '@/lib/harness/protocol';
 import { BidAppliedCard, BidAppliedResult } from './generative/BidAppliedCard';
 import { CampaignPausedCard, CampaignPausedResult } from './generative/CampaignPausedCard';
@@ -36,33 +41,25 @@ export function GenerativeUIRenderer({
   call,
   onOpenSandbox,
 }: GenerativeUIRendererProps) {
-  if (call.status === 'pending') {
-    const label = TOOL_LOADING_LABELS[call.toolName] ?? `正在查询店铺数据 (${call.toolName})...`;
+  if (call.status === 'pending' || call.status === 'failed') {
+    const failed = call.status === 'failed';
+    const label = failed
+      ? call.error || `工具调用失败（${call.toolName}）`
+      : TOOL_LOADING_LABELS[call.toolName] ?? `正在查询店铺数据（${call.toolName}）`;
     return (
-      <>
-        {/* 移动端：极简三圆点加载 + 纯文字胶囊，不渲染占屏大骨架卡片 */}
-        <div className="sm:hidden inline-flex items-center gap-2.5 glass-card rounded-2xl px-3.5 py-2 text-xs text-[var(--sb-text-muted)] animate-sb-enter">
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--sb-accent)] sb-dot" />
+      <Trace role="status">
+        <TraceLine status={failed ? 'error' : 'running'}>
+          <TraceIcon>{failed ? <AlertTriangle /> : <Spinner />}</TraceIcon>
+          <TraceTitle className="whitespace-normal [overflow-wrap:anywhere]">{label}</TraceTitle>
+        </TraceLine>
+        {!failed && call.uiComponent && (
+          <div className="hidden grid-cols-3 gap-2 sm:grid" aria-hidden>
+            <Skeleton className="h-11" />
+            <Skeleton className="h-11" />
+            <Skeleton className="h-11" />
           </div>
-          <span className="leading-snug">{label}</span>
-        </div>
-
-        {/* 桌面/平板端：完整骨架屏占位卡片 */}
-        <div className="hidden sm:block glass-card rounded-2xl p-4 animate-pulse">
-          <div style={{ color: 'var(--sb-accent)' }} className="flex items-center gap-2 text-xs font-medium">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>{label}</span>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <div className="h-11 rounded-xl bg-slate-400/15" />
-            <div className="h-11 rounded-xl bg-slate-400/15" />
-            <div className="h-11 rounded-xl bg-slate-400/15" />
-          </div>
-        </div>
-      </>
+        )}
+      </Trace>
     );
   }
 
@@ -100,31 +97,18 @@ export function GenerativeUIRenderer({
 
   if (call.uiComponent === 'sandbox_artifact') {
     return (
-      <div className="glass-card rounded-2xl p-3.5 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div
-            style={{ background: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' }}
-            className="p-1.5 rounded-lg"
-          >
-            <Code2 className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-xs font-medium text-[var(--sb-text)]">已推送交互式组件至右侧隔离沙盒</div>
-            <div className="text-[11px] text-[var(--sb-text-muted)]">
-              {String(call.args.title || '自定义运营模拟看板')}
-            </div>
-          </div>
-        </div>
+      <Item variant="outline">
+        <ItemMedia variant="icon"><Code2 /></ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle>沙盒已生成交互式看板</ItemTitle>
+          <ItemDescription>{String(call.args.title || '自定义运营模拟看板')}</ItemDescription>
+        </ItemContent>
         {onOpenSandbox && (
-          <button
-            onClick={onOpenSandbox}
-            style={{ background: 'var(--sb-accent)' }}
-            className="px-3 py-1.5 rounded-xl hover:opacity-90 text-xs font-medium text-white transition cursor-pointer"
-          >
-            查看沙盒
-          </button>
+          <ItemActions>
+            <Button type="button" onClick={onOpenSandbox} className="min-h-11 sm:min-h-8">查看沙盒</Button>
+          </ItemActions>
         )}
-      </div>
+      </Item>
     );
   }
 

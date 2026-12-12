@@ -6,6 +6,8 @@
  * 返回的 access_token 有效期 3600 秒，这里提前 60 秒自动续期。
  */
 
+import { createHash } from 'node:crypto';
+
 interface CachedToken {
   accessToken: string;
   expiresAt: number;
@@ -33,7 +35,9 @@ export async function getLwaAccessToken(params: {
   refreshToken: string;
 }): Promise<string> {
   const cache = getCache();
-  const cached = cache.get(params.cacheKey);
+  // 多个卖家可使用同一个 Client ID。令牌只在本次授权内复用。
+  const key = `${params.cacheKey}:${createHash('sha256').update(params.refreshToken).digest('hex')}`;
+  const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now() + 60_000) {
     return cached.accessToken;
   }
@@ -82,7 +86,7 @@ export async function getLwaAccessToken(params: {
   const data = (await res.json()) as { access_token: string; expires_in?: number };
   const expiresInMs = (data.expires_in ?? 3600) * 1000;
 
-  cache.set(params.cacheKey, {
+  cache.set(key, {
     accessToken: data.access_token,
     expiresAt: Date.now() + expiresInMs,
   });

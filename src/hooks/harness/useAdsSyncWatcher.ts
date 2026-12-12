@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { notifyUnauthorized } from '@/hooks/useAuth';
+import { formatAcos } from '@/lib/amazon/ad-metrics';
 import { HarnessMessage } from '@/lib/harness/protocol';
 import {
-  clearPendingAdsSyncSessionId,
-  loadPendingAdsSyncSessionId,
-  savePendingAdsSyncSessionId,
+  clearPendingAdsSync,
+  loadPendingAdsSync,
+  type PendingAdsSync,
+  savePendingAdsSync,
 } from './storage';
 import { HarnessSessionRecord } from './types';
 
@@ -29,83 +31,78 @@ export function useAdsSyncWatcher({
   updateSessionById,
   markUnreadIfBackground,
 }: UseAdsSyncWatcherOptions) {
-  const [watching, setWatching] = useState(false);
-  const targetSessionIdRef = useRef<string | null>(null);
+  const [watching, setWatching] = useState<(PendingAdsSync & { userId: string }) | null>(null);
 
   const startWatching = useCallback(
-    (sessionId: string) => {
-      targetSessionIdRef.current = sessionId;
-      savePendingAdsSyncSessionId(userId, sessionId);
-      setWatching(true);
+    (sessionId: string, reportScope: string) => {
+      if (!userId || !reportScope) return;
+      const binding = { sessionId, reportScope, createdAt: Date.now() };
+      savePendingAdsSync(userId, binding);
+      setWatching({ ...binding, userId });
     },
     [userId]
   );
 
-  const resetWatcher = useCallback(() => {
-    setWatching(false);
-    targetSessionIdRef.current = null;
-  }, []);
+  const resetWatcher = useCallback(() => setWatching(null), []);
 
-  /** 冷启动续接：仅当本机近期有明确由对话触发的异步报表任务时才恢复轮询 */
+  /** 恢复和新建监听共用同一条校验路径，不可仅凭会话 ID 推送金额。 */
   const resumeIfPending = useCallback(
-    async (validSessionIds: Set<string>, isCancelled: () => boolean) => {
-      const pendingSyncSid = loadPendingAdsSyncSessionId(userId);
-      if (!pendingSyncSid) return;
-      if (!validSessionIds.has(pendingSyncSid)) {
-        clearPendingAdsSyncSessionId(userId);
+    (validSessionIds: Set<string>, isCancelled: () => boolean) => {
+      if (!userId || isCancelled()) return;
+      const binding = loadPendingAdsSync(userId);
+      if (!binding) return;
+      if (!validSessionIds.has(binding.sessionId)) {
+        clearPendingAdsSync(userId, binding);
         return;
       }
-      try {
-        const syncRes = await fetch('/api/amazon/ads-sync');
-        if (syncRes.ok && !isCancelled()) {
-          const syncJson = (await syncRes.json()) as { ok?: boolean; status?: string };
-          if (syncJson.ok && syncJson.status === 'syncing') {
-            targetSessionIdRef.current = pendingSyncSid;
-            setWatching(true);
-          } else {
-            clearPendingAdsSyncSessionId(userId);
-          }
-        }
-      } catch {
-        // ignore
-      }
+      setWatching({ ...binding, userId });
     },
     [userId]
   );
 
   useEffect(() => {
-    if (!watching || !userId) return;
-
+    if (!watching || watching.userId !== userId) return;
+    const { sessionId: targetSessionId, reportScope } = watching;
     let cancelled = false;
+    let polling = false;
     const poll = async () => {
+      if (polling || cancelled) return;
+      polling = true;
       try {
-        const res = await fetch('/api/amazon/ads-sync');
+        const res = await fetch('/api/amazon/ads-sync', {
+          cache: 'no-store',
+          headers: { 'X-SellBino-Report-Scope': reportScope },
+        });
+        if (cancelled) return;
         if (res.status === 401) {
           notifyUnauthorized();
           return;
         }
-        if (!res.ok || cancelled) return;
+        if (!res.ok) return;
         const json = (await res.json()) as {
           ok?: boolean;
+          reportScope?: string;
           status?: 'idle' | 'syncing' | 'ready' | 'error';
           error?: string;
           summary?: {
             totalAdSpend30d: number;
             totalAdSales30d: number;
-            blendedAcos: number;
+            blendedAcos: number | null;
             startDate: string;
             endDate: string;
           };
         };
-        if (cancelled) return;
+        if (cancelled || !json.ok) return;
+        if (json.reportScope === reportScope && json.status === 'syncing') return;
+
+        cancelled = true;
+        setWatching((current) => current === watching ? null : current);
+        clearPendingAdsSync(userId, watching);
+        if (json.reportScope !== reportScope) return;
 
         if (json.status === 'ready' && json.summary) {
-          setWatching(false);
-          clearPendingAdsSyncSessionId(userId);
           const s = json.summary;
-          const targetSessionId = targetSessionIdRef.current;
-          targetSessionIdRef.current = null;
-          if (!targetSessionId) return;
+          const acos = formatAcos(s.blendedAcos, s.totalAdSpend30d, s.totalAdSales30d);
 
           const proactiveMsg: HarnessMessage = {
             id: `ast-sync-${Date.now()}`,
@@ -115,7 +112,7 @@ export function useAdsSyncWatcher({
               `**亚马逊近 30 天广告归因报表已同步完成**（统计周期 \`${s.startDate} ~ ${s.endDate}\`）：\n\n` +
               `- **全店广告花费**：\`$${s.totalAdSpend30d.toLocaleString()}\`\n` +
               `- **广告归因销售额**：\`$${s.totalAdSales30d.toLocaleString()}\`\n` +
-              `- **综合广告 ACOS**：\`${s.blendedAcos}%\`\n\n` +
+              `- **综合广告 ACOS**：\`${acos}\`\n\n` +
               `数据已缓存 6 小时，是否需要我结合最新广告数据为你重新做一次完整的店铺早检？`,
             followups: [
               '结合最新广告数据重新做一次店铺早检',
@@ -135,7 +132,7 @@ export function useAdsSyncWatcher({
                   stepIndex: sess.traces.length + 1,
                   type: 'thought',
                   title: '自主 Agent 通知：Amazon Ads 30 天归因报表已同步完成',
-                  detail: `广告花费 $${s.totalAdSpend30d} · 归因销售 $${s.totalAdSales30d} · ACOS ${s.blendedAcos}%`,
+                  detail: `广告花费 $${s.totalAdSpend30d} · 归因销售 $${s.totalAdSales30d} · ACOS ${acos}`,
                   timestamp: Date.now(),
                   status: 'success',
                 },
@@ -145,12 +142,6 @@ export function useAdsSyncWatcher({
           );
           markUnreadIfBackground(targetSessionId);
         } else if (json.status === 'error') {
-          setWatching(false);
-          clearPendingAdsSyncSessionId(userId);
-          const targetSessionId = targetSessionIdRef.current;
-          targetSessionIdRef.current = null;
-          if (!targetSessionId) return;
-
           updateSessionById(
             targetSessionId,
             (sess) => ({
@@ -169,16 +160,15 @@ export function useAdsSyncWatcher({
             { immediatePersist: true, bumpToTop: true }
           );
           markUnreadIfBackground(targetSessionId);
-        } else if (json.status === 'idle') {
-          setWatching(false);
-          clearPendingAdsSyncSessionId(userId);
-          targetSessionIdRef.current = null;
         }
       } catch {
         // ignore transient network errors
+      } finally {
+        polling = false;
       }
     };
 
+    void poll();
     const timer = window.setInterval(() => {
       void poll();
     }, 5000);

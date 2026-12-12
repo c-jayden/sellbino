@@ -1,3 +1,4 @@
+import { buildDemoCampaignPreview } from '../tools/mutate-campaign';
 import { getCurrentRequestUser } from '@/lib/auth/session';
 import type { HarnessGuardrails } from '../guardrails';
 import { executeToolViaGateway, TOOL_REGISTRY } from '../tools';
@@ -14,6 +15,7 @@ import { type EmitFn, sleep } from './types';
 type DemoScenarioFn = (guardrails: HarnessGuardrails, emit: EmitFn) => Promise<void>;
 
 const DEMO_SCENARIOS: Array<{ pattern: RegExp; run: DemoScenarioFn }> = [
+  { pattern: /店铺早检|每日早检|全店早检|^\/check$/i, run: runStoreDiagnosisHitlDemo },
   { pattern: /熔断|死循环|guardrail/i, run: runLoopGuardrailDemo },
   { pattern: /沙盒|模拟器|推演|sandbox/i, run: runSandboxSelfHealDemo },
   { pattern: /搜索词|否定词|烧钱|不出单|search term/i, run: runSearchTermsDemo },
@@ -161,7 +163,7 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
     ],
     blockedBrands: ['ErgoPro', 'DeskLuxe'],
     rationale:
-      '前置核心大词 Ergonomic Wireless Vertical Mouse / Silent Click / Rechargeable，剔除竖线杂乱符号，避开竞品商标且严格满足 200 字符上限。',
+      '前置核心大词 Ergonomic Wireless Vertical Mouse / Silent Click / Rechargeable，剔除竖线杂乱符号，避开竞品商标且将标题控制在 200 字符内。',
   };
 
   const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
@@ -185,6 +187,7 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
     type: 'approvals_required',
     stepIndex: 2,
     batch: {
+      executionMode: 'mock',
       resumeToken: `demo-listing-${Date.now()}`,
       approvals: [
         {
@@ -201,7 +204,7 @@ async function runListingOptimizationDemo(guardrails: HarnessGuardrails, emit: E
 
   emit({
     type: 'text_delta',
-    delta: `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。原创优化文案已通过 **200 字符上限 + 违禁词 + 防侵权** 三重确定性护栏校验，请在下方审批卡片中点击「批准」并微调标题后提交。`,
+    delta: `已完成类目竞品词根调研，并自动过滤竞品商标词（\`ErgoPro\`、\`DeskLuxe\`）。请核对下方的新标题和全部卖点，确认后再批准。`,
   });
 }
 
@@ -275,19 +278,19 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
     newBid: 1.35,
     newDailyBudget: 95,
     reason:
-      '无线人体工学鼠标（SB-ERG-MOUSE-01）当前 ACOS 44.0% 远超目标 25%，建议下调 CPC 竞价 27% 并收紧日预算。',
+      '无线人体工学鼠标（SB-ERG-MOUSE-01）的 ACOS 为 44.0%，高于目标 25%。建议降低竞价和日预算。',
   };
 
   const proposedPauseArgs = {
     action: 'pause' as const,
     campaignId: 'CMP-SP-8802',
     reason:
-      '11合1 雷电4 扩展坞（SB-USB-HUB-02）FBA 仅剩 86 件（8.3 天可售）且无在途库存，建议紧急暂停广告防止断货降权。',
+      '11合1 雷电4 扩展坞（SB-USB-HUB-02）FBA 仅剩 86 件（8.3 天可售）且无在途库存，建议暂停广告，降低断货风险。',
   };
 
   const canApproveActions = getCurrentRequestUser()?.canApproveActions !== false;
   if (!canApproveActions) {
-    const finalMsg = `### 已完成全店早检与风险优先级排序\n\n1. **【P0 广告止血】** \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价（\`$1.85 → $1.35\`）并将每日预算从 \`$120\` 收紧至 \`$95\`。\n2. **【P0 断货保护】** \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告（\`CMP-SP-8802\`）防止断货降权。\n\n> 当前账号为**仅查看**权限，仅输出诊断与参数建议，不触发高危审批动作；如需执行上述变更，请联系主账号处理或开通审批权限。`;
+    const finalMsg = `### 店铺早检发现 2 项风险\n\n1. **广告成本偏高**  \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价（\`$1.85 → $1.35\`）并将每日预算从 \`$120\` 收紧至 \`$95\`。\n2. **库存不足**  \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告（\`CMP-SP-8802\`）防止断货降权。\n\n> 当前账号为**仅查看**权限，仅输出诊断与参数建议，不触发高危审批动作；如需执行上述变更，请联系主账号处理或开通审批权限。`;
     emit({ type: 'text_delta', delta: finalMsg });
     emit({
       type: 'run_completed',
@@ -310,19 +313,21 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
   });
   await sleep(240);
 
-  const bidPreview = TOOL_REGISTRY.mutate_ad_campaign.buildApprovalPreview!(proposedBidArgs);
-  const pausePreview = TOOL_REGISTRY.mutate_ad_campaign.buildApprovalPreview!(proposedPauseArgs);
+  const bidPreview = buildDemoCampaignPreview(proposedBidArgs);
+  const pausePreview = buildDemoCampaignPreview(proposedPauseArgs);
 
   emit({
     type: 'approvals_required',
     stepIndex: 3,
     batch: {
+      executionMode: 'mock',
       resumeToken: `demo-res-${Date.now()}`,
       approvals: [
         {
           callId: `call-bid-${Date.now()}`,
           toolName: 'mutate_ad_campaign',
           title: bidPreview.title,
+          blockedReason: bidPreview.blockedReason,
           description: bidPreview.description,
           args: proposedBidArgs,
           diffPreview: bidPreview.diffPreview,
@@ -331,6 +336,7 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
           callId: `call-pause-${Date.now() + 1}`,
           toolName: 'mutate_ad_campaign',
           title: pausePreview.title,
+          blockedReason: pausePreview.blockedReason,
           description: pausePreview.description,
           args: proposedPauseArgs,
           diffPreview: pausePreview.diffPreview,
@@ -341,6 +347,6 @@ async function runStoreDiagnosisHitlDemo(guardrails: HarnessGuardrails, emit: Em
 
   emit({
     type: 'text_delta',
-    delta: `### 已完成全店早检与风险优先级排序\n\n1. **【P0 广告止血】** \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价。\n2. **【P0 断货保护】** \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议紧急暂停广告保权重。\n\nHarness 权限网关已将上述 **2 项高危写操作** 打包挂起（默认拒绝），请在下方审批队列中显式勾选「批准」或微调参数后提交。`,
+    delta: `### 店铺早检发现 2 项风险\n\n1. **广告成本偏高**  \`SB-ERG-MOUSE-01\` ACOS 高达 **44.0%**（目标 25%），建议下调 CPC 竞价。\n2. **库存不足**  \`SB-USB-HUB-02\` 仅剩 **8.3 天可售** 且无在途库存，建议暂停广告，降低断货风险。\n\n请在下方核对两项广告变更。你可以先调整金额，再分别决定是否批准。`,
   });
 }
